@@ -191,7 +191,7 @@ func TestHandleMobileCert_InjectsConfiguredAccent(t *testing.T) {
 			t.Errorf("mobile_cert.html missing %q", want)
 		}
 	}
-	for _, bad := range []string{"#38bdf8", "__ACCENT__"} {
+	for _, bad := range []string{DefaultAccentHex, "#38bdf8", "__ACCENT__"} {
 		if strings.Contains(html, bad) {
 			t.Errorf("mobile_cert.html should not contain %q after accent override", bad)
 		}

@@ -6,12 +6,25 @@ function virtColSig(cols){
   for(let i=0;i<cl.length;i++) a.push(cl[i].key || cl[i].cls || '');
   return a.join('|');
 }
+function flowSemanticRowClass(f){
+  if(!f) return '';
+  const sc = Number(f.statusCode) || 0;
+  if(sc >= 500) return 'row-err';
+  if(sc === 429 || (sc >= 400 && sc < 500)) return 'row-warn';
+  return '';
+}
+function flowRowFullClass(f){
+  const base = flowRowClass(f) || '';
+  const sem = flowSemanticRowClass(f);
+  if(!sem) return base;
+  return base ? (base + ' ' + sem) : sem;
+}
 // 一行 = 一个 <tr>。只用于「窗口重建」；增量插入那几条路径仍走 flowRowHTML 的 HTML 片段。
 function flowRowNode(f, cols){
   const cl = cols || visibleColumns();
   const tr = document.createElement('tr');
   tr.dataset.id = String(f.id);
-  const cls = flowRowClass(f);
+  const cls = flowRowFullClass(f);
   if(cls) tr.className = cls;
   for(let i=0;i<cl.length;i++){
     const c = cl[i], td = document.createElement('td');
@@ -32,9 +45,9 @@ function flowRowNode(f, cols){
   tr._flow = f;               // 记住「这个节点画的是哪份数据」：引用相等就跳过所有单元格重写
   return tr;
 }
-// 行级 class 同步：flowRowClass 是唯一来源，但 row-hover 是持久 class（不归它管），要保住。
+// 行级 class 同步：flowRowClass 是唯一来源，叠加语义状态色类，并保留持久 class row-hover。
 function syncRowClass(tr, f){
-  let cls = flowRowClass(f);
+  let cls = flowRowFullClass(f);
   if(tr.classList.contains('row-hover')) cls = cls ? (cls + ' row-hover') : 'row-hover';
   if(tr.className !== cls) tr.className = cls;
 }
@@ -273,7 +286,7 @@ function virtRecycleRow(tr, f, cols){
     const v = c.val ? String(c.val(f)) : '';
     if(td._v !== v){ td.innerHTML = v; td._v = v; }
   }
-  const cls = flowRowClass(f) || '';
+  const cls = flowRowFullClass(f);
   const hov = !!(_hoverRowId && String(f.id) === String(_hoverRowId));
   tr.className = hov ? (cls ? cls + ' row-hover' : 'row-hover') : cls;
   tr._flow = f;

@@ -168,16 +168,15 @@
 </div>
 
 <style>
-  /* 旧 detail_rules.css:633-658 的 /qr 段逐字搬移（#qwPage/body.qrwin 的门控属于旧
-     多窗共页机制，新前端入口粒度下不需要；qrp-sel 的原生 select 样式在 QSEL 增强下
-     不可见，随布局保真保留）。 */
+  /* DESIGN.md (Airy Daylight Studio) alignment: spatial canvas + floating rounded card */
   .qr-root {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
-    color: var(--fg);
+    padding: var(--gutter-xs);
+    background: var(--surface-canvas);
+    color: var(--on-surface);
     font-size: var(--fs-2);
   }
   .qrp-body {
@@ -187,6 +186,10 @@
     flex-direction: column;
     padding: 12px 14px 14px;
     gap: 8px;
+    background: var(--surface-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-card);
   }
   .qrp-row {
     display: flex;
@@ -195,8 +198,9 @@
     gap: 6px 8px;
   }
   .qrp-lbl {
-    color: var(--fg3);
+    color: var(--on-surface-variant);
     font-size: var(--fs-1);
+    font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -206,20 +210,25 @@
   .qrp-icon {
     width: 26px;
     height: 26px;
-    border: 0;
+    border: 1px solid transparent;
     background: transparent;
-    color: var(--fg2);
+    color: var(--on-surface-variant);
     cursor: pointer;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-xs);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0;
-    transition: background-color var(--m-micro) var(--ease-enter), color var(--m-micro) var(--ease-enter);
+    transition: background-color var(--dur-state) ease-out, color var(--dur-state) ease-out, border-color var(--dur-state) ease-out;
   }
   .qrp-icon:hover {
-    background: var(--hover);
-    color: var(--fg);
+    background: var(--surface-container);
+    color: var(--on-surface);
+  }
+  .qrp-icon:focus-visible {
+    outline: none;
+    border-color: var(--brand-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent) 16%, transparent);
   }
   .qrp-icon :global(svg) {
     width: var(--ico-sm);
@@ -227,14 +236,14 @@
   }
   .qrp-box {
     position: relative;
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--bg2);
-    transition: border-color var(--m-micro) var(--ease-enter), box-shadow var(--m-micro) var(--ease-enter);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--r-sm);
+    background: var(--surface-low);
+    transition: border-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out;
   }
   .qrp-box:focus-within {
-    border-color: var(--accent);
-    box-shadow: var(--ring);
+    border-color: var(--brand-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent) 16%, transparent);
   }
   .qrp-box textarea {
     width: 100%;
@@ -243,7 +252,7 @@
     resize: none;
     border: 0;
     background: transparent;
-    color: var(--fg);
+    color: var(--on-surface);
     font-family: var(--font-mono);
     font-size: var(--fs-2);
     padding: 8px 10px 20px;
@@ -251,28 +260,32 @@
     line-height: 1.5;
     display: block;
   }
+  .qrp-box textarea::placeholder {
+    color: var(--outline);
+  }
   .qrp-count {
     position: absolute;
     right: 8px;
-    bottom: 3px;
-    font-size: var(--fs-1);
-    color: var(--fg3);
+    bottom: 4px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-0);
+    color: var(--outline);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
   /* QSEL 触发器在组件内（scoped 够不着），且旧页这条在 QSEL 增强下本就不可见
      （.qsel-btn.qsel-btn 双类 specificity 更高）——随布局保真以全局形态保留 */
   :global(.qrp-sel) {
-    background: var(--bg2);
-    border: 1px solid var(--line);
+    background: var(--surface-lowest);
+    border: 1px solid var(--outline-variant);
     border-radius: var(--r-sm);
-    color: var(--fg);
+    color: var(--on-surface);
     padding: 3px 8px;
     font-size: var(--fs-2);
     outline: none;
   }
   :global(.qrp-sel:focus) {
-    border-color: var(--accent);
+    border-color: var(--brand-accent);
   }
   .qrp-stage {
     flex: 1;
@@ -280,7 +293,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--line);
+    border: 1px solid var(--outline-variant);
     border-radius: var(--r-md);
     background: #fff;
     overflow: auto;

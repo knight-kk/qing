@@ -1,10 +1,10 @@
 /* --qm-* 令牌已收口至 web/css/tokens.css */
-/* ---- 容器（菜单 + 全站通用下拉/选择浮层统一液态玻璃真源） ---- */
+/* ---- 容器（菜单 + 全站通用下拉/选择浮层统一液态玻璃 / 简约实体双档真源） ---- */
 .menu-drop,.md-sub,.colmenu,.bpmenu,.cmenu,.ai-plusmenu,.qsmenu{
   background-color:var(--glass-bg);background-image:var(--glass-sheen);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  border:1px solid var(--glass-bd);border-radius:var(--qm-r);
-  box-shadow:var(--qm-sh);padding:4px;color:var(--fg);font-size:var(--fs-2);
+  border:1px solid var(--glass-bd);border-radius:var(--r-lg);
+  box-shadow:var(--qm-sh);padding:4px;color:var(--on-surface);font-size:var(--fs-2);
   min-width:200px;max-height:calc(100vh - 16px);overflow-y:auto;overflow-x:hidden;
   overscroll-behavior:contain;
   isolation:isolate;
@@ -14,8 +14,17 @@
 .qsel-pop,.qmsel-pop,.qcombo-pop,.qtime-pop,.qcolor-pop,.fontpick-pop,.thdev-pop,.ai-modelpop,.ai-trigpop,.ai-plan-menu,.grpc-method-pop,.rest-ac-menu,.rest-var-pop{
   background-color:var(--glass-bg);background-image:var(--glass-sheen);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  border:1px solid var(--glass-bd);border-radius:var(--qm-r);
-  box-shadow:var(--qm-sh);color:var(--fg);isolation:isolate;
+  border:1px solid var(--glass-bd);border-radius:var(--r-lg);
+  box-shadow:var(--qm-sh);color:var(--on-surface);isolation:isolate;
+}
+/* 简约实体档：对齐 DESIGN.md 悬浮卡片与弹出层阴影 */
+body[data-surface="solid"] :is(.menu-drop,.md-sub,.colmenu,.bpmenu,.cmenu,.ai-plusmenu,.qsmenu,.qsel-pop,.qmsel-pop,.qcombo-pop,.qtime-pop,.qcolor-pop,.fontpick-pop,.thdev-pop,.ai-modelpop,.ai-trigpop,.ai-plan-menu,.grpc-method-pop,.rest-ac-menu,.rest-var-pop){
+  background-color:var(--surface-lowest);
+  background-image:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border-color:var(--outline-variant);
+  box-shadow:var(--sh-popover);
 }
 .menu-drop,.md-sub,.colmenu.sub{min-width:170px}
 .menu-drop{max-height:none;overflow:visible}
@@ -47,17 +56,18 @@
 .menu-drop .md-item,.md-sub .md-item,.colmenu .item,.bpmenu .mi,.cmenu .cmi,
 .ai-plusmenu .ai-plusitem,.qsmenu .mi{
   display:flex;align-items:center;gap:8px;height:var(--qm-h);padding:0 10px;
-  border:0;border-radius:var(--r-sm);background:transparent;color:var(--fg);
+  border:0;border-radius:var(--r-xs);background:transparent;color:var(--on-surface);
   font:inherit;font-size:var(--fs-2);line-height:1.35;text-align:left;width:100%;
   white-space:nowrap;cursor:default;
+  transition:background-color var(--dur-state) ease-out,color var(--dur-state) ease-out;
 }
 .menu-drop .md-item:hover,.md-sub .md-item:hover,.colmenu .item:hover,.bpmenu .mi:hover,
 .cmenu .cmi:hover,.ai-plusmenu .ai-plusitem:hover,.qsmenu .mi:hover{
-  background:var(--qm-hover);color:var(--fg);
+  background:var(--qm-hover);color:var(--on-surface);
 }
 /* 键盘高亮（与 hover 同色） */
 .menu-drop .qm-hi,.md-sub .qm-hi,.colmenu .qm-hi,.bpmenu .qm-hi,.cmenu .qm-hi,
-.ai-plusmenu .qm-hi,.qsmenu .qm-hi{background:var(--qm-hover);color:var(--fg)}
+.ai-plusmenu .qm-hi,.qsmenu .qm-hi{background:var(--qm-hover);color:var(--on-surface)}
 
 /* ---- 禁用 ---- */
 .colmenu .item.disabled,.colmenu .item.dis,.bpmenu .mi.dis,.qsmenu .mi.dis,.cmenu .cmi.dis,

@@ -7,12 +7,12 @@
    ══════════════════════════════════════════════════════════════════════ */
 select.qsel-hidden{display:none !important}
 .qsel-btn.qsel-btn{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 8px;min-width:92px;max-width:100%;
-  background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);color:var(--fg);
+  background:var(--surface-lowest);border:1px solid var(--outline-variant);border-radius:var(--r-sm);color:var(--on-surface);
   font:13px/1.35 var(--font-ui);cursor:pointer;box-sizing:border-box;text-align:left;
-  transition:border-color var(--m-micro) var(--ease-enter),background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),box-shadow var(--m-micro) var(--ease-enter)}
-.qsel-btn.qsel-btn:hover:not(.is-dis){border-color:var(--hb);background-color:var(--hover)}
-.qsel-btn.qsel-btn:active:not(.is-dis){background-color:var(--btn-press)}
-.qsel-btn.qsel-btn.on,.qsel-btn.qsel-btn:focus-visible{border-color:var(--accent);box-shadow:var(--btn-ring-inset);outline:none}
+  transition:border-color var(--dur-state) ease-out,background-color var(--dur-state) ease-out,color var(--dur-state) ease-out,box-shadow var(--dur-state) ease-out}
+.qsel-btn.qsel-btn:hover:not(.is-dis){border-color:var(--outline);background-color:var(--surface-low)}
+.qsel-btn.qsel-btn:active:not(.is-dis){background-color:var(--surface-container)}
+.qsel-btn.qsel-btn.on,.qsel-btn.qsel-btn:focus-visible{border-color:var(--brand-accent);box-shadow:0 0 0 2px color-mix(in srgb, var(--brand-accent) 16%, transparent);outline:none}
 /* 紧凑变体：统计工具条 / AI 控件行等高密度区域（24 高） */
 .qsel-btn.qsel-btn.qsel-sm{height:24px;font-size:var(--fs-1);padding:0 6px;min-width:0}
 .qsel-btn.qsel-btn.is-dis{opacity:.45;cursor:not-allowed}
@@ -44,10 +44,10 @@ select.qsel-hidden{display:none !important}
 .qsel-scroll{max-height:238px;overflow:auto}
 .qsel-scroll::-webkit-scrollbar{width:10px}
 .qsel-scroll::-webkit-scrollbar-thumb{background:var(--sb-thumb,transparent);border-radius:var(--r-xs)}
-.qsel-item{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:var(--r-sm);
-  font:13px/1.35 var(--font-ui);color:var(--fg2);cursor:default;white-space:nowrap;
-  transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
-.qsel-item .ck{flex:0 0 16px;width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2)}
+.qsel-item{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:var(--r-xs);
+  font:13px/1.35 var(--font-ui);color:var(--on-surface-variant);cursor:default;white-space:nowrap;
+  transition:background-color var(--dur-state) ease-out,color var(--dur-state) ease-out}
+.qsel-item .ck{flex:0 0 16px;width:16px;text-align:center;color:var(--brand-accent);font-size:var(--fs-2)}
 .qsel-item .tx{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;padding-block:1px;margin-block:-1px}
 .qmsel-del{flex:0 0 auto;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--fg3);border-radius:var(--r-sm);cursor:pointer;opacity:0;padding:0;
   transition:opacity var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),background-color var(--m-micro) var(--ease-enter)}

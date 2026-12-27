@@ -1,5 +1,7 @@
 {
   "desktop.status.sel_init_html": "총 <b>0</b>개 (<b>0</b>개 선택)",
   "desktop.status.shown_0": "표시: 0",
+  "desktop.status.ssl_off": "SSL 복호화 꺼짐",
+  "desktop.status.ssl_on": "SSL 복호화 켜짐",
   "desktop.status.total_0": "전체: 0"
 }

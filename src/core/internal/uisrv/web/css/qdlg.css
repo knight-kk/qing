@@ -14,7 +14,7 @@
   -webkit-backdrop-filter:var(--glass-blur);
   backdrop-filter:var(--glass-blur);
   border:1px solid var(--glass-bd);
-  border-radius:var(--r-xl);
+  border-radius:var(--r-lg);
   box-shadow:var(--glass-sh-pop);
   isolation:isolate;
   contain:paint;
@@ -29,6 +29,15 @@
   border-radius:var(--r-lg);
   box-shadow:var(--glass-sh-float);
   isolation:isolate;
+}
+/* 简约实体档（solid）：对齐 DESIGN.md 10px 浮层圆角、1px outline-variant 与 --sh-popover 阴影 */
+body[data-surface="solid"] :is(.rpd, .redlg, .namedlg, .cgdlg, .bpdlgmask .bpdlg, .bpdlg, .thdlgmask .thdlg, #thDlgMask .thdlg, #gwDlg, .qr-dialog, .cp-box, #qsMask .box, .qs-env-mask .box, #qdDecodePopover, #qdIpPopover, #qdStatusPopover, #qdAutoBypassPopover, .edx-find.qfind-float, .toast, .dw-picker-pop, .dw-noise-pop, .dw-find-float){
+  background-color:var(--surface-lowest);
+  background-image:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border-color:var(--outline-variant);
+  box-shadow:var(--sh-popover);
 }
 #aiIndepStrip{
   border-radius:0;
@@ -94,13 +103,13 @@ body.dragging-file::after{
 :is(.rpd-head,.bpdlg-h,.thdlg-h) > .dlg-x{margin-left:auto}
 /* 键值展开框使用实底单层边框，避免半透明玻璃与底层单元格选中态叠色 */
 #qkvOverlay{
-  background-color:var(--bg);
+  background-color:var(--surface-lowest);
   background-image:none;
   -webkit-backdrop-filter:none;
   backdrop-filter:none;
-  border:1px solid var(--accent);
-  border-radius:var(--r-sm);
-  box-shadow:var(--sh-2);
+  border:1px solid var(--brand-accent);
+  border-radius:var(--r-lg);
+  box-shadow:var(--sh-popover);
   isolation:isolate;
 }
 #qkvOverlay .qkv-ro, #qkvOverlay .qkv-ta{

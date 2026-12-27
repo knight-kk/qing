@@ -11,6 +11,9 @@
   "desktop.tb.clear_flows": {
     "desc": "清空会话提示"
   },
+  "desktop.tb.edit_listen_cfg": {
+    "desc": "顶栏代理监听胶囊按钮提示：编辑监听配置"
+  },
   "desktop.tb.edit_port": {
     "desc": "顶栏修改端口号"
   },
@@ -26,6 +29,9 @@
   "desktop.tb.qr": {
     "desc": "顶栏证书二维码"
   },
+  "desktop.tb.refresh_port": {
+    "desc": "顶栏代理监听胶囊按钮提示：刷新端口"
+  },
   "desktop.tb.rw_off": {
     "desc": "重写已禁用"
   },
@@ -40,6 +46,12 @@
   },
   "desktop.tb.sysproxy_off": {
     "desc": "系统代理未设置"
+  },
+  "desktop.tb.tip_enabled_rules": {
+    "desc": "工具栏悬停浮层状态文案：已开启并显示生效规则条数"
+  },
+  "desktop.tb.tip_quick_tool": {
+    "desc": "工具栏悬停浮层状态文案：非开关类快捷工具"
   },
   "desktop.tb.upstream_off_tip": {
     "desc": "二级代理未启用提示"

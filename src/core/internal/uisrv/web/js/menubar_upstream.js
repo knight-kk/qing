@@ -103,7 +103,23 @@ const MENU_DEFS = {
       k:'Shift+Ctrl+]', act:()=>applyLayout(state.layout === 'horizontal' ? 'vertical' : 'horizontal', true) },
     { scId:'view.zen', get t(){ return t('menu.view.zen'); }, k:'F11', tick:()=>!!(typeof zenOn !== 'undefined' && zenOn), act:()=>toggleZenMode() },
     { sep:true },
-    { scId:'view.quickbar', get t(){ return t('menu.view.quickbar'); }, act:()=>{ if(typeof openQuickBarDlg==='function') openQuickBarDlg(); } },
+    { id:'view_tb_display', get t(){ return t('menu.view.toolbar_display'); },
+      sub:[
+        { id:'auto', get t(){ return t('menu.view.toolbar_mode_auto'); } },
+        { id:'icon', get t(){ return t('menu.view.toolbar_mode_icon'); } },
+        { id:'text', get t(){ return t('menu.view.toolbar_mode_text'); } },
+        { sep:true },
+        { id:'customize', get t(){ return t('menu.view.toolbar_customize'); } },
+      ],
+      subActive:() => (typeof window.qbGetDisplayMode === 'function' ? window.qbGetDisplayMode() : 'auto'),
+      onSub:(id) => {
+        if(id === 'customize'){
+          if(typeof openQuickBarDlg === 'function') openQuickBarDlg();
+          return;
+        }
+        if(typeof window.qbSetDisplayMode === 'function') window.qbSetDisplayMode(id);
+      }
+    },
     { scId:'view.shortcuts', get t(){ return t('menu.view.shortcuts'); }, act:()=>{ if(typeof openShortcutDrawer==='function') openShortcutDrawer(); } },
     { sep:true },
     { scId:'view.zoomIn', get t(){ return t('menu.view.zoom_in'); }, k:'Ctrl+=', act:()=>zoomStep(1) },

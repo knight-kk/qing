@@ -263,6 +263,21 @@
   "desktop.menu.view.shortcuts": {
     "desc": "自定义快捷键"
   },
+  "desktop.menu.view.toolbar_customize": {
+    "desc": "视图菜单：打开自定义工具栏排序与显隐浮层"
+  },
+  "desktop.menu.view.toolbar_display": {
+    "desc": "视图菜单：工具栏显示方式子菜单/分组标题"
+  },
+  "desktop.menu.view.toolbar_mode_auto": {
+    "desc": "视图菜单：工具栏自动显示模式（窄屏收起文字）"
+  },
+  "desktop.menu.view.toolbar_mode_icon": {
+    "desc": "视图菜单：工具栏仅图标模式"
+  },
+  "desktop.menu.view.toolbar_mode_text": {
+    "desc": "视图菜单：工具栏图标和文字模式"
+  },
   "desktop.menu.view.toolbox": {
     "desc": "菜单：工具箱"
   },
