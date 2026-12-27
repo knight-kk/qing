@@ -1,4 +1,24 @@
 {
+  "desktop.al.act_error": {
+    "desc": "Script output action badge: execution error",
+    "dynamic": true
+  },
+  "desktop.al.act_killed": {
+    "desc": "Script output action badge: flow aborted/killed",
+    "dynamic": true
+  },
+  "desktop.al.act_mock": {
+    "desc": "Script output action badge: mocked response",
+    "dynamic": true
+  },
+  "desktop.al.act_modified": {
+    "desc": "Script output action badge: request or response modified",
+    "dynamic": true
+  },
+  "desktop.al.act_noop": {
+    "desc": "Script output action badge: output only with no mutation",
+    "dynamic": true
+  },
   "desktop.al.act_scripts": {
     "desc": "异常卡片快捷跳转按钮：打开脚本管理窗口",
     "dynamic": true
@@ -59,8 +79,17 @@
   "desktop.al.copy_all": {
     "desc": "异常与警告页签顶栏复制全部按钮"
   },
+  "desktop.al.error_label": {
+    "desc": "Header label for script traceback error block"
+  },
   "desktop.al.filter_all": {
     "desc": "会话提醒顶栏级别筛选：全部"
+  },
+  "desktop.al.head_alerts_scripts": {
+    "desc": "Console header summary when both runtime notices and script outputs are present"
+  },
+  "desktop.al.head_scripts": {
+    "desc": "Console header summary when only script outputs are present"
   },
   "desktop.al.head_total": {
     "desc": "异常与警告页签顶栏总计条数"
@@ -79,5 +108,17 @@
   },
   "desktop.al.no_win_tip": {
     "desc": "异常卡片快捷操作无法在当前窗口打开目标管理器时的提示"
+  },
+  "desktop.al.open_script": {
+    "desc": "Action button on a script output block to open the script in the editor"
+  },
+  "desktop.al.script_unnamed": {
+    "desc": "Fallback title when a script execution entry has no ruleName"
+  },
+  "desktop.al.sec_alerts": {
+    "desc": "Console section header for runtime notices"
+  },
+  "desktop.al.sec_script": {
+    "desc": "Console section header for script execution outputs"
   }
 }

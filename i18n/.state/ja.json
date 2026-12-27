@@ -9416,5 +9416,17 @@
   "desktop.sc.intel_snip_defreq": "56538147e54f",
   "desktop.sc.intel_snip_defresp": "0260c13ed2ea",
   "desktop.sc.intel_snip_mockjson": "465c8bcd1a07",
-  "desktop.sc.intel_snip_patchjson": "8a3c34abfb42"
+  "desktop.sc.intel_snip_patchjson": "8a3c34abfb42",
+  "desktop.al.head_scripts": "b13449b45864",
+  "desktop.al.head_alerts_scripts": "f5d5923ae374",
+  "desktop.al.sec_alerts": "e84a5c6f1b64",
+  "desktop.al.sec_script": "d221b7a1e2fd",
+  "desktop.al.script_unnamed": "2a05a0f56381",
+  "desktop.al.act_modified": "c920e429e2df",
+  "desktop.al.act_mock": "3bba2a47ccf4",
+  "desktop.al.act_killed": "5c174784ba7d",
+  "desktop.al.act_noop": "08f61b057201",
+  "desktop.al.act_error": "d66349f6128b",
+  "desktop.al.open_script": "3bc976023c85",
+  "desktop.al.error_label": "f5990190d3de"
 }

@@ -1652,6 +1652,12 @@ body.motion-reduced .qd-status-chip {
   color: var(--fg2);
   overflow-wrap: anywhere;
   word-break: break-word;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  transition: background-color var(--m-micro) var(--ease-enter);
+}
+.qal-msg:hover {
+  background: var(--hover);
 }
 .qal-code {
   font-family: var(--font-mono);

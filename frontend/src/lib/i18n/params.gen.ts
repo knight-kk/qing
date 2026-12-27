@@ -101,6 +101,8 @@ export interface I18nParams {
   'ait.task_run_fail': { msg: string | number };
   'ait.tool_calls_n': { n: string | number };
   'al.card_title': { cat: string | number; lvl: string | number };
+  'al.head_alerts_scripts': { a: string | number; s: string | number };
+  'al.head_scripts': { n: string | number };
   'al.head_total': { n: string | number };
   'be.abort_all_confirm': { n: string | number; side: string | number };
   'be.aborted_n': { fail: string | number; ok: string | number };

@@ -223,6 +223,7 @@ function detFlowFingerprint(f){
     String((f.reqHeaders && f.reqHeaders.length) || 0),
     String((f.respHeaders && f.respHeaders.length) || 0),
     String((f.notes && f.notes.length) || 0),
+    String((f.scriptLogs && f.scriptLogs.length) || 0),
     String((f.reqBody && f.reqBody.length) || 0),
     String((f.respBody && f.respBody.length) || 0),
     String((f._reqBytes && f._reqBytes.length) || 0),
@@ -864,13 +865,15 @@ function renderDetailStatus(f, opts){
     window._QDetail.syncAutoBypassChip(f);
   }
 
-  const reqAlerts = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'req') : [];
-  const respAlerts = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'resp') : [];
-  const hasReqAlert = reqAlerts.some(it => it.level === 'err' || it.level === 'warn');
-  const hasRespAlert = respAlerts.some(it => it.level === 'err' || it.level === 'warn');
+  const hasReqConsoleAlert = (typeof flowConsoleHasWarnOrErr === 'function')
+    ? flowConsoleHasWarnOrErr(f, 'req')
+    : ((typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'req').some(it => it.level === 'err' || it.level === 'warn') : false);
+  const hasRespConsoleAlert = (typeof flowConsoleHasWarnOrErr === 'function')
+    ? flowConsoleHasWarnOrErr(f, 'resp')
+    : ((typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'resp').some(it => it.level === 'err' || it.level === 'warn') : false);
 
-  detDot('#reqTabs .subtab[data-rtab="console"]', hasReqAlert && detHasDot(id, 'req:console'));
-  detDot('#respTabs .subtab[data-stab="console"]', hasRespAlert && detHasDot(id, 'resp:console'));
+  detDot('#reqTabs .subtab[data-rtab="console"]', hasReqConsoleAlert && detHasDot(id, 'req:console'));
+  detDot('#respTabs .subtab[data-stab="console"]', hasRespConsoleAlert && detHasDot(id, 'resp:console'));
   detDot('#respTabs .subtab[data-stab="ws"]', false);
   detDot('#respTabs .subtab[data-stab="body"]', !!_detStatusModels.resp && detHasDot(id, 'resp:body'));
   detDot('#reqTabs .subtab[data-rtab="body"]', !!_detStatusModels.req && detHasDot(id, 'req:body'));
@@ -1000,13 +1003,9 @@ document.addEventListener('click', function(e){
   if(qalCopyAll){
     e.preventDefault();
     const side = qalCopyAll.getAttribute('data-qal-copy-all') || 'all';
-    let items = [];
-    if(typeof qalVisibleItems === 'function'){
-      items = qalVisibleItems(state._detailCache, side).visible.map(x => x.item);
-    } else if(typeof flowAlertsBySide === 'function'){
-      items = flowAlertsBySide(state._detailCache, side);
-    }
-    const txt = items.map(it => it.raw).filter(Boolean).join('\n');
+    const txt = (typeof formatConsoleCopyAll === 'function')
+      ? formatConsoleCopyAll(state._detailCache, side)
+      : ((typeof flowAlertsBySide === 'function') ? flowAlertsBySide(state._detailCache, side).map(it => it.raw).filter(Boolean).join('\n') : '');
     if(txt){
       qCopyText(txt, QI18N.t('al.copied_all'));
       flashQalCopied(qalCopyAll, '');
@@ -1020,10 +1019,38 @@ document.addEventListener('click', function(e){
     const sep = spec.indexOf(':');
     const side = sep >= 0 ? spec.slice(0, sep) : 'all';
     const idx = sep >= 0 ? Number(spec.slice(sep + 1)) : -1;
-    const items = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(state._detailCache, side) : [];
+    const items = (typeof flowConsoleData === 'function')
+      ? flowConsoleData(state._detailCache, side).alerts
+      : ((typeof flowAlertsBySide === 'function') ? flowAlertsBySide(state._detailCache, side) : []);
     if(idx >= 0 && items[idx] && items[idx].raw){
       qCopyText(items[idx].raw, QI18N.t('common.copied'));
       flashQalCopied(qalCopy, qalCopy.getAttribute('data-tip') || QI18N.t('common.copy'));
+    }
+    return;
+  }
+  const qscCopy = t.closest('[data-qsc-copy]');
+  if(qscCopy){
+    e.preventDefault();
+    const spec = String(qscCopy.getAttribute('data-qsc-copy') || '');
+    const sep = spec.indexOf(':');
+    const side = sep >= 0 ? spec.slice(0, sep) : 'all';
+    const idx = sep >= 0 ? Number(spec.slice(sep + 1)) : -1;
+    const logs = (typeof flowConsoleData === 'function')
+      ? flowConsoleData(state._detailCache, side).scriptLogs
+      : ((typeof flowScriptLogsBySide === 'function') ? flowScriptLogsBySide(state._detailCache, side) : []);
+    if(idx >= 0 && logs[idx]){
+      const txt = (typeof formatScriptLogBlockCopy === 'function') ? formatScriptLogBlockCopy(logs[idx], false) : '';
+      if(txt) qCopyText(txt, QI18N.t('common.copied'));
+    }
+    return;
+  }
+  const qscOpen = t.closest('[data-qsc-open]');
+  if(qscOpen){
+    e.preventDefault();
+    const ruleId = String(qscOpen.getAttribute('data-qsc-open') || '').trim();
+    const ruleName = String(qscOpen.getAttribute('data-qsc-name') || '');
+    if(ruleId && typeof openInterceptorTarget === 'function'){
+      openInterceptorTarget('script', ruleId, ruleName);
     }
     return;
   }
@@ -1170,10 +1197,12 @@ function detFlowTabMeta(f){
   const respH = Array.isArray(f.respHeaders) ? f.respHeaders : null;
   const itc = f.interceptorHits || null;
   const notes = Array.isArray(f.notes) ? f.notes : null;
+  const slogs = Array.isArray(f.scriptLogs) ? f.scriptLogs : null;
   const reqLen = reqH ? reqH.length : 0;
   const respLen = respH ? respH.length : 0;
   const itcLen = itc ? itc.length : 0;
   const notesLen = notes ? notes.length : 0;
+  const slogsLen = slogs ? slogs.length : 0;
   const scVal = Number(f.statusCode || 0);
   const reqHCnt = f.reqHeaderCount;
   const respHCnt = f.respHeaderCount;
@@ -1183,7 +1212,7 @@ function detFlowTabMeta(f){
   const hit = _detTabMetaCache.get(f);
   if(hit && hit.url === url && hit.reqH === reqH && hit.reqLen === reqLen &&
      hit.respH === respH && hit.respLen === respLen && hit.itc === itc && hit.itcLen === itcLen &&
-     hit.notes === notes && hit.notesLen === notesLen && hit.scVal === scVal &&
+     hit.notes === notes && hit.notesLen === notesLen && hit.slogs === slogs && hit.slogsLen === slogsLen && hit.scVal === scVal &&
      hit.reqHCnt === reqHCnt && hit.respHCnt === respHCnt &&
      hit.reqCCnt === reqCCnt && hit.respSCCnt === respSCCnt && hit.metaLoading === metaLoading){
     return hit.meta;
@@ -1226,7 +1255,7 @@ function detFlowTabMeta(f){
     reqCntUnknown: reqCntUnknown,
     respCntUnknown: respCntUnknown,
   };
-  _detTabMetaCache.set(f, { url, reqH, reqLen, respH, respLen, itc, itcLen, notes, notesLen, scVal, reqHCnt, respHCnt, reqCCnt, respSCCnt, metaLoading, meta });
+  _detTabMetaCache.set(f, { url, reqH, reqLen, respH, respLen, itc, itcLen, notes, notesLen, slogs, slogsLen, scVal, reqHCnt, respHCnt, reqCCnt, respSCCnt, metaLoading, meta });
   return meta;
 }
 
@@ -1279,7 +1308,7 @@ function syncSubTabCounts(f, animSide){
       else if(tab === 'trailers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_trailers', { n: nRT }));
       else if(tab === 'cookies') _setSubTabTextPreserveDot(t, `Cookie(${m.reqCntUnknown ? '—' : nC})`);
       else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHReq }));
-      else if(tab === 'console') _setSubTabTextPreserveDot(t, nAlertReq > 0 ? QI18N.t('ds.tab_cnt_alerts', { n: nAlertReq }) : QI18N.t('detail.tab_console'));
+      else if(tab === 'console') _setSubTabTextPreserveDot(t, QI18N.t('detail.tab_console'));
     });
     syncDetailTabAria(reqTabsEl, state.reqTab, 'rtab', 'reqWrap');
     const _rb = document.getElementById('reqItcBadges');
@@ -1297,7 +1326,7 @@ function syncSubTabCounts(f, animSide){
       else if(tab === 'setCookie') _setSubTabTextPreserveDot(t, `Set-Cookie(${m.respCntUnknown ? '—' : nSC})`);
       else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHResp }));
       else if(tab === 'earlyHint') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_early_hint', { n: nEH }));
-      else if(tab === 'console') _setSubTabTextPreserveDot(t, nAlertResp > 0 ? QI18N.t('ds.tab_cnt_alerts', { n: nAlertResp }) : QI18N.t('detail.tab_console'));
+      else if(tab === 'console') _setSubTabTextPreserveDot(t, QI18N.t('detail.tab_console'));
     });
     syncDetailTabAria(respTabsEl, state.respTab, 'stab', 'respWrap');
     const _sb = document.getElementById('respItcBadges');

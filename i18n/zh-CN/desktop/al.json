@@ -1,4 +1,9 @@
 {
+  "desktop.al.act_error": "出错",
+  "desktop.al.act_killed": "已中止",
+  "desktop.al.act_mock": "Mock",
+  "desktop.al.act_modified": "已修改",
+  "desktop.al.act_noop": "仅输出",
   "desktop.al.act_scripts": "打开脚本管理",
   "desktop.al.act_tun_bypass": "打开 TUN 绕过设置",
   "desktop.al.act_upstream": "打开上游代理设置",
@@ -15,10 +20,17 @@
   "desktop.al.copied_all": "已复制全部记录",
   "desktop.al.copied_btn": "已复制",
   "desktop.al.copy_all": "复制全部",
+  "desktop.al.error_label": "执行异常",
   "desktop.al.filter_all": "全部",
+  "desktop.al.head_alerts_scripts": "{a} 条提醒 · {s} 条脚本输出",
+  "desktop.al.head_scripts": "共 {n} 条脚本输出",
   "desktop.al.head_total": "共 {n} 条记录",
   "desktop.al.lvl_err": "错误",
   "desktop.al.lvl_info": "提示",
   "desktop.al.lvl_warn": "警告",
-  "desktop.al.no_win_tip": "当前窗口暂不支持直接打开该设置"
+  "desktop.al.no_win_tip": "当前窗口暂不支持直接打开该设置",
+  "desktop.al.open_script": "打开脚本",
+  "desktop.al.script_unnamed": "未命名脚本",
+  "desktop.al.sec_alerts": "运行提醒",
+  "desktop.al.sec_script": "脚本输出"
 }
