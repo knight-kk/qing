@@ -91,13 +91,11 @@
   }
 
   function qbEsc(s){
+    if(typeof qEsc === 'function') return qEsc(s);
     if(typeof esc === 'function') return esc(s);
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+    const d = document.createElement('div');
+    d.textContent = String(s == null ? '' : s);
+    return d.innerHTML;
   }
 
   function qbIsMain(){

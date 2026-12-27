@@ -90,10 +90,20 @@ func TestScriptLogsStrippingAndDetailPreservation(t *testing.T) {
 		t.Fatalf("liteFlows mutated original Flow.ScriptLogs")
 	}
 
-	// 3. liteFlowDetail (GET /api/flow/{id}?lite=1) preserves ScriptLogs while stripping bodies.
-	detail := liteFlowDetail(f)
+	// 3. liteFlowDetailStripOnly strips bodies strictly while preserving ScriptLogs;
+	// liteFlowDetail strips bodies above liteInlineMaxBytes while preserving ScriptLogs.
+	stripDetail := liteFlowDetailStripOnly(f)
+	if stripDetail.RespBody != "" || !stripDetail.RespBodyLite {
+		t.Fatalf("liteFlowDetailStripOnly must strip RespBody, got %+v", stripDetail)
+	}
+	if len(stripDetail.ScriptLogs) != 1 || stripDetail.ScriptLogs[0].RuleName != "logger" || stripDetail.ScriptLogs[0].Logs[0] != "hi" {
+		t.Fatalf("liteFlowDetailStripOnly must preserve ScriptLogs, got %+v", stripDetail)
+	}
+	large := *f
+	large.RespBody = strings.Repeat("x", liteInlineMaxBytes+64)
+	detail := liteFlowDetail(&large)
 	if detail.RespBody != "" || !detail.RespBodyLite {
-		t.Fatalf("liteFlowDetail must strip RespBody, got %+v", detail)
+		t.Fatalf("liteFlowDetail must strip oversized RespBody, got len=%d lite=%v", len(detail.RespBody), detail.RespBodyLite)
 	}
 	if len(detail.ScriptLogs) != 1 || detail.ScriptLogs[0].RuleName != "logger" || detail.ScriptLogs[0].Logs[0] != "hi" {
 		t.Fatalf("liteFlowDetail must preserve ScriptLogs, got %+v", detail.ScriptLogs)

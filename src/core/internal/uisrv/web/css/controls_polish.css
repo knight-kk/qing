@@ -952,7 +952,7 @@ body.rewritewin .bptable{
   height:20px;
 }
 .toolrail .tool:hover{
-  background:var(--surface-container-low);
+  background:var(--surface-container);
   color:var(--on-surface);
 }
 .toolrail .tool.active{

@@ -304,11 +304,12 @@ func TestScriptIntelliSenseBundleIntegration(t *testing.T) {
 	if len(refKeys) == 0 {
 		t.Fatal("expected sc.intel_* key references in script_intellisense.js / rules_scripts.js")
 	}
-	locales := []string{"zh-CN", "zh-TW", "en", "ja", "ko"}
+	locales := []string{"zh-CN", "en", "ja", "ko"}
 	maps := make(map[string]map[string]string, len(locales))
 	for _, loc := range locales {
 		maps[loc] = loadJSONStringMap(t, filepath.Join(root, "i18n", loc, "desktop", "sc.json"))
 	}
+	zhTWWeb := loadJSONStringMap(t, filepath.Join(root, "src", "core", "internal", "uisrv", "web", "i18n", "zh-TW.json"))
 	for _, k := range refKeys {
 		fullKey := "desktop." + k
 		zhVal, ok := maps["zh-CN"][fullKey]
@@ -327,6 +328,12 @@ func TestScriptIntelliSenseBundleIntegration(t *testing.T) {
 			if !sliceEqual(zhPH, locPH) {
 				t.Errorf("%s %s placeholders=%v != zh-CN %v", loc, fullKey, locPH, zhPH)
 			}
+		}
+		twVal, ok := zhTWWeb[k]
+		if !ok || strings.TrimSpace(twVal) == "" {
+			t.Errorf("missing or empty derived zh-TW web key %q", k)
+		} else if twPH := extractPlaceholders(twVal); !sliceEqual(zhPH, twPH) {
+			t.Errorf("zh-TW %s placeholders=%v != zh-CN %v", k, twPH, zhPH)
 		}
 	}
 
