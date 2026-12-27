@@ -76,7 +76,7 @@ async function imgBytes(f){
     e.kind = 'nobytes';
     throw e;
   }
-  const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
+  const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
   if(!r.ok){
     const d = await r.json().catch(() => ({}));
     const e = new Error((d && d.error) || ('HTTP ' + r.status));
@@ -135,7 +135,7 @@ async function copyImageBlob(bytes, mime, deg){
   // 首选：交内核用 Win32 写剪贴板（CF_DIB + CF_HDROP）—— 桌面/资源管理器/微信都认。
   try{
     const buf = await pngBlob.arrayBuffer();
-    const r = await fetch(CORE + '/api/clipboard/image', {
+    const r = await coreFetch(CORE + '/api/clipboard/image', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ pngBase64: bytesToBase64(new Uint8Array(buf)) })
     });
@@ -591,7 +591,7 @@ function reqImgRotate(d){
 async function reqImgBytes(f){
   // 去截断 / lite：请求体被剥离或内存副本不完整时直接走端点取全量字节
   if(f && (isReqBodyLite(f) || f.bodyLite || reqPartial(f))){
-    const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
+    const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
     if(!r.ok){
       const d = await r.json().catch(() => ({}));
       const e = new Error((d && d.error) || ('HTTP ' + r.status));
@@ -867,7 +867,7 @@ async function pollSseEvents(f, host, rawBody){
   const after = _ssePanel.events.length ? (_ssePanel.events[_ssePanel.events.length - 1].seq + 1) : 0;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(f.id, typeof flowSource === 'function' ? flowSource(f) : '') : `/api/flow/${encodeURIComponent(f.id)}`;
-    const resp = await fetch(`${base}/sse?after=${after}`);
+    const resp = await coreFetch(`${base}/sse?after=${after}`);
     if(resp.ok){
       const d = await resp.json();
       if(!_ssePanel || _ssePanel.flowId !== f.id || !document.body.contains(host)) return;
@@ -1102,7 +1102,7 @@ async function pollTcpChunks(f, host){
   const after = _tcpPanel.chunks.length ? (_tcpPanel.chunks[_tcpPanel.chunks.length - 1].seq + 1) : 0;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(f.id, typeof flowSource === 'function' ? flowSource(f) : '') : `/api/flow/${encodeURIComponent(f.id)}`;
-    const resp = await fetch(`${base}/tcp?after=${after}`);
+    const resp = await coreFetch(`${base}/tcp?after=${after}`);
     if(resp.ok){
       const d = await resp.json();
       if(!_tcpPanel || _tcpPanel.flowId !== f.id || !document.body.contains(host)) return;
@@ -1505,7 +1505,7 @@ function wsBinModeOf(m){
 function wsCheckProtoMatch(panel){
   if(!panel || !panel.host) return;
   const url = '/api/proto/match?host=' + encodeURIComponent(panel.host) + '&path=' + encodeURIComponent(panel.path || '');
-  fetch(url, { cache: 'no-store' })
+  coreFetch(url, { cache: 'no-store' })
     .then(r => r.ok ? r.json() : null)
     .then(d => {
       if(!d || wsPanel !== panel) return;
@@ -1549,7 +1549,7 @@ function wsDecodeProtoMsg(m, key){
     return loadB64.then(b64 => {
       if(wsPanel !== panel) return;
       const side = m.dir === 'up' ? 'req' : 'resp';
-      return fetch('/api/proto/decode', {
+      return coreFetch('/api/proto/decode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1848,7 +1848,7 @@ function wsFetch(){
   if(!wsPanel || wsPanel.pending || wsPanel.clearing || wsPanel.reloading) return;   // 校正/重取期间不拉，避免回填
   const panel = wsPanel;
   wsPanel.pending = true;
-  fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws' + (isBatchTab() ? '' : '?after=' + wsPanel.count))
+  coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws' + (isBatchTab() ? '' : '?after=' + wsPanel.count))
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(data => {
       if(wsPanel !== panel) return;
@@ -2066,7 +2066,7 @@ async function wsFullBytes(m){
   const sz = Number(m.size || m.fileLen || 0);
   if(sz > 32 * 1024 * 1024){ toast(QI18N.t('di.ws_too_big_toast', { size: fmtSize(sz) })); return wsMsgBytes(m); }
   try{
-    const r = await fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/wsmsg?seq=' + encodeURIComponent(m.seq));
+    const r = await coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/wsmsg?seq=' + encodeURIComponent(m.seq));
     if(!r.ok){ const d = await r.json().catch(() => ({})); toast(QI18N.t('di.ws_full_fail', { msg: (d && d.error) || ('HTTP ' + r.status) })); return wsMsgBytes(m); }
     const u8 = new Uint8Array(await r.arrayBuffer());
     m._fullBytes = u8;

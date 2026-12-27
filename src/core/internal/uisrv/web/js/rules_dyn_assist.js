@@ -866,7 +866,7 @@
       q: String(st.recentKw || '').trim(),
     });
     try{
-      const r = await fetch(CORE + '/api/rewrite/dynamic/recent?' + qs.toString(), { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/rewrite/dynamic/recent?' + qs.toString(), { cache: 'no-store' });
       if(!r.ok) return;
       const j = await r.json();
       const items = (j && Array.isArray(j.items)) ? j.items : [];
@@ -924,7 +924,7 @@
       template: '',
     };
     try{
-      const r = await fetch(CORE + '/api/rewrite/dynamic/inspect', {
+      const r = await coreFetch(CORE + '/api/rewrite/dynamic/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1027,7 +1027,7 @@
       return;
     }
     try{
-      const r = await fetch(CORE + '/api/rewrite/dynamic/inspect', {
+      const r = await coreFetch(CORE + '/api/rewrite/dynamic/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

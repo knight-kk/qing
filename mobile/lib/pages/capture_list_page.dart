@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/cert_error_presenter.dart';
+import '../core/cert_start_guard.dart';
 import '../core/kernel_api.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/collab_target_sheet.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/missing_cert_dialog.dart';
 import '../widgets/qing_ui_kit.dart';
+import '../widgets/target_presence_widgets.dart';
 import 'app_filter_page.dart';
 import 'auto_highlight_page.dart';
 import 'breakpoint_page.dart';
@@ -43,6 +48,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
   final FocusNode _searchFocus = FocusNode();
 
   bool _selectMode = false;
+  bool _checkingCertBeforeStart = false;
   final Set<String> _selectedIds = <String>{};
 
   static List<(String, String)> get _searchFields => <(String, String)>[
@@ -193,41 +199,137 @@ class _CaptureListPageState extends State<CaptureListPage> {
   }
 
   Future<void> _exportFlowsHar(List<String> ids, String filePrefix) async {
-    final har = await ctrl.api.exportHarJson(ids: ids);
-    if (!mounted) return;
-    if (har == null || har.isEmpty) {
-      _snack(AppLocalizations.of(context)!.captureListExportHarFail);
-      return;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.18,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.64,
+    );
+    try {
+      final har = await ctrl.api.exportHarJson(ids: ids);
+      if (har == null || har.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportHarFail,
+            code: 'export_har_empty',
+          ),
+        );
+        return;
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = '${filePrefix}_$ts.har';
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: har,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.captureListExportedHarShared(ids.length);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_har_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_har_exception',
+        ),
+      );
     }
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: '${filePrefix}_$ts.har',
-      content: har,
-      share: true,
-    );
-    if (!mounted) return;
-    _snack(
-      res['ok'] == true ? AppLocalizations.of(context)!.captureListExportedHarShared(ids.length) : AppLocalizations.of(context)!.captureListExportFailErr('${res['error']}'),
-    );
   }
 
   Future<void> _exportFlowsArchive(List<String> ids, String filePrefix) async {
-    final data = await ctrl.api.exportFlowArchive(ids: ids);
-    if (!mounted) return;
-    if (data == null || data.isEmpty) {
-      _snack(AppLocalizations.of(context)!.captureListExportFlowFail);
-      return;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.18,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.64,
+    );
+    try {
+      final data = await ctrl.api.exportFlowArchive(ids: ids);
+      if (data == null || data.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFlowFail,
+            code: 'export_flow_empty',
+          ),
+        );
+        return;
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = '${filePrefix}_$ts.flow';
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: data,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.captureListExportedFlowShared(ids.length);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_flow_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_flow_exception',
+        ),
+      );
     }
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: '${filePrefix}_$ts.flow',
-      content: data,
-      share: true,
-    );
-    if (!mounted) return;
-    _snack(
-      res['ok'] == true ? AppLocalizations.of(context)!.captureListExportedFlowShared(ids.length) : AppLocalizations.of(context)!.captureListExportFailErr('${res['error']}'),
-    );
   }
 
   Future<void> _showExportFormatPicker(List<String> ids, String prefix) async {
@@ -756,6 +858,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
               : AppBar(
                   titleSpacing: 12,
                   title: InkWell(
+                    key: const ValueKey('mode_capsule_button'),
                     borderRadius: BorderRadius.circular(20),
                     onTap: () => _showModeSheet(context),
                     child: Container(
@@ -772,21 +875,30 @@ class _CaptureListPageState extends State<CaptureListPage> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          AnimatedContainer(
-                            duration: QingMotion.durationOf(
-                              context,
-                              QingMotion.fast,
+                          if (isCollab)
+                            TargetPresenceIndicator(
+                              key: const ValueKey(
+                                'mode_capsule_presence_indicator',
+                              ),
+                              state: ctrl.topCapsulePresenceState,
+                              size: 9,
+                            )
+                          else
+                            AnimatedContainer(
+                              duration: QingMotion.durationOf(
+                                context,
+                                QingMotion.fast,
+                              ),
+                              curve: QingMotion.emphasizedDecel,
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: capturing
+                                    ? const Color(0xFF16A34A)
+                                    : theme.colorScheme.outline,
+                              ),
                             ),
-                            curve: QingMotion.emphasizedDecel,
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: capturing
-                                  ? const Color(0xFF16A34A)
-                                  : theme.colorScheme.outline,
-                            ),
-                          ),
                           const SizedBox(width: 7),
                           Flexible(
                             child: Text(
@@ -884,11 +996,34 @@ class _CaptureListPageState extends State<CaptureListPage> {
                                 confirmLabel: AppLocalizations.of(context)!.commonClear,
                               );
                               if (!ok || !context.mounted) return;
-                              final cleared = await ctrl.clearFlows();
-                              if (!cleared && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(AppLocalizations.of(context)!.captureListClearListFail),
+                              if (!CertProgressController.instance
+                                  .guardBusy(context)) {
+                                return;
+                              }
+                              final clearL10n = LocaleController.currentL10n;
+                              CertProgressController.instance.start(
+                                opType: 'clear_flows',
+                                stage: 'clear_flows',
+                                progress: 0.22,
+                                listenProgressStream: false,
+                                revealDelay: const Duration(milliseconds: 200),
+                                enableSimulatedRamp: true,
+                                rampMax: 0.88,
+                              );
+                              try {
+                                await ctrl.clearFlowsChecked();
+                                CertProgressController.instance.finish(
+                                  ok: true,
+                                  message: clearL10n.certProgStageDone,
+                                );
+                              } catch (e) {
+                                CertProgressController.instance.finish(
+                                  ok: false,
+                                  error: buildTaskErrorInfo(
+                                    clearL10n,
+                                    title: clearL10n.certProgTitleFailed,
+                                    detail: '$e',
+                                    code: 'clear_flows_failed',
                                   ),
                                 );
                               }
@@ -946,9 +1081,10 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   ),
                   child: _CaptureToggleFab(
                     capturing: capturing,
-                    busy: busy,
+                    busy: busy || _checkingCertBeforeStart,
                     accent: accent,
                     onPressed: () async {
+                      if (_checkingCertBeforeStart) return;
                       HapticFeedback.mediumImpact();
                       if (ctrl.isCollabPreflightBlockingStart) {
                         final l10n = AppLocalizations.of(context)!;
@@ -994,6 +1130,57 @@ class _CaptureListPageState extends State<CaptureListPage> {
                         }
                         if (action != 'force') return;
                       }
+
+                      final shouldCheckCert = !ctrl.status.capturing &&
+                          ctrl.warnMissingCertOnStart &&
+                          (ctrl.prefs.mode != 'collaborative' ||
+                              (ctrl.prefs.collabAddr.trim().isNotEmpty &&
+                                  (ctrl.prefs.activeDesktop?.isQingDesktop ??
+                                      false)));
+                      if (shouldCheckCert) {
+                        setState(() => _checkingCertBeforeStart = true);
+                        CertStartEvaluation? eval;
+                        try {
+                          final certStatus = await NativeBridge.getCertStatus();
+                          eval = evaluateCertBeforeCapture(
+                            prefs: ctrl.prefs,
+                            certStatus: certStatus,
+                            warnEnabled: ctrl.warnMissingCertOnStart,
+                          );
+                        } catch (_) {
+                          eval = null;
+                        } finally {
+                          if (mounted) {
+                            setState(() => _checkingCertBeforeStart = false);
+                          }
+                        }
+                        if (!context.mounted) return;
+                        if (eval != null && eval.shouldPrompt) {
+                          final result = await showMissingCertGuideDialog(
+                            context: context,
+                            prefs: ctrl.prefs,
+                            initialEvaluation: eval,
+                          );
+                          if (!context.mounted) return;
+                          switch (result.action) {
+                            case MissingCertDialogAction.cancel:
+                              return;
+                            case MissingCertDialogAction.openCertTab:
+                              widget.onOpenCertTab();
+                              return;
+                            case MissingCertDialogAction.proceed:
+                              if (result.dontRemindAgain) {
+                                await ctrl.setWarnMissingCertOnStart(false);
+                              }
+                            case MissingCertDialogAction.installedAutoStart:
+                              _snack(
+                                AppLocalizations.of(context)!
+                                    .certGuardReadyAutoStart,
+                              );
+                          }
+                        }
+                      }
+
                       final err = await ctrl.toggleCapture();
                       if (err != null && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1726,12 +1913,53 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   title: Text(AppLocalizations.of(ctx)!.captureListReplayNow),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    final res = await ctrl.api.replayById(f.id);
-                    unawaited(ctrl.syncFlowsSnapshot());
                     if (!context.mounted) return;
-                    _snack(res.ok
-                        ? AppLocalizations.of(context)!.captureListReplayOk(res.flow?.statusCode ?? 200)
-                        : AppLocalizations.of(context)!.captureListReplayFail(res.error));
+                    if (!CertProgressController.instance.guardBusy(context)) {
+                      return;
+                    }
+                    final replayL10n = LocaleController.currentL10n;
+                    CertProgressController.instance.start(
+                      opType: 'replay_flow',
+                      stage: 'replay_flow',
+                      progress: 0.22,
+                      detail: f.url,
+                      listenProgressStream: false,
+                      revealDelay: const Duration(milliseconds: 200),
+                      enableSimulatedRamp: true,
+                      rampMax: 0.88,
+                    );
+                    try {
+                      final res = await ctrl.api.replayById(f.id);
+                      unawaited(ctrl.syncFlowsSnapshot());
+                      if (res.ok) {
+                        final msg = replayL10n.captureListReplayOk(
+                          res.flow?.statusCode ?? 200,
+                        );
+                        CertProgressController.instance
+                            .finish(ok: true, message: msg);
+                        if (context.mounted) _snack(msg);
+                      } else {
+                        CertProgressController.instance.finish(
+                          ok: false,
+                          error: buildTaskErrorInfo(
+                            replayL10n,
+                            title: replayL10n.captureListReplayFail(res.error),
+                            detail: res.error,
+                            code: 'replay_flow_failed',
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      CertProgressController.instance.finish(
+                        ok: false,
+                        error: buildTaskErrorInfo(
+                          replayL10n,
+                          title: replayL10n.captureListReplayFail('$e'),
+                          detail: '$e',
+                          code: 'replay_flow_exception',
+                        ),
+                      );
+                    }
                   },
                 ),
                 ListTile(
@@ -1741,7 +1969,8 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   title: Text(AppLocalizations.of(ctx)!.captureListEditReplay),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    final full = await ctrl.api.fetchFlowDetail(f.id);
+                    final full =
+                        await ctrl.api.fetchFlowDetail(f.id, lite: false);
                     if (!context.mounted) return;
                     await _pushSecondary(
                       ComposerPage(ctrl: ctrl, initialFlow: full ?? f),
@@ -1787,7 +2016,8 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   title: Text(AppLocalizations.of(ctx)!.captureListGenCodeMenu),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    final full = await ctrl.api.fetchFlowDetail(f.id) ?? f;
+                    final full =
+                        await ctrl.api.fetchFlowDetail(f.id, lite: false) ?? f;
                     if (!context.mounted) return;
                     await showCodeGenSheet(
                       context,
@@ -2268,7 +2498,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
                           label: Text(AppLocalizations.of(context)!
                               .captureListManageDesktopBtn),
                         ),
-                        if (ctrl.groupedDesktops.isNotEmpty)
+                        if (ctrl.savedTargets.isNotEmpty)
                           OutlinedButton.icon(
                             onPressed: () =>
                                 showCollabTargetPickerSheet(context, ctrl),
@@ -2276,7 +2506,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
                                 const Icon(Icons.swap_horiz_rounded, size: 17),
                             label: Text(
                               AppLocalizations.of(context)!.collabEpSwitchBtn(
-                                '${ctrl.groupedDesktops.length}',
+                                '${ctrl.savedTargets.length}',
                               ),
                             ),
                           ),
@@ -2599,14 +2829,14 @@ class _CaptureListPageState extends State<CaptureListPage> {
                       ),
                     if (!running &&
                         paired &&
-                        ctrl.groupedDesktops.length > 1)
+                        ctrl.savedTargets.length > 1)
                       OutlinedButton.icon(
                         onPressed: () =>
                             showCollabTargetPickerSheet(context, ctrl),
                         icon: const Icon(Icons.swap_horiz_rounded, size: 17),
                         label: Text(
                           l10n.collabEpSwitchBtn(
-                              '${ctrl.groupedDesktops.length}'),
+                              '${ctrl.savedTargets.length}'),
                         ),
                       ),
                     if (!running &&
@@ -2639,122 +2869,10 @@ class _CaptureListPageState extends State<CaptureListPage> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (ctx) {
-        final mode = ctrl.prefs.mode;
-        final desktops = ctrl.prefs.desktops;
-        final activeId = ctrl.prefs.activeDesktopId;
-        final primary = Theme.of(ctx).colorScheme.primary;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppLocalizations.of(ctx)!.captureListPickModeTitle,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                ListTile(
-                  leading: const Icon(Icons.smartphone_rounded),
-                  title: Text(AppLocalizations.of(ctx)!.captureListModeStandaloneFull),
-                  subtitle: Text(AppLocalizations.of(ctx)!.captureListModeStandaloneSub),
-                  trailing: mode == 'standalone'
-                      ? Icon(Icons.check_circle_rounded, color: primary)
-                      : null,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await ctrl.updatePrefs({'mode': 'standalone'});
-                  },
-                ),
-                if (desktops.isEmpty)
-                  ListTile(
-                    leading: const Icon(Icons.desktop_windows_rounded),
-                    title: Text(AppLocalizations.of(ctx)!.captureListModeCollabFull),
-                    subtitle: Text(AppLocalizations.of(ctx)!.captureListModeCollabSub),
-                    trailing: mode == 'collaborative'
-                        ? Icon(Icons.check_circle_rounded, color: primary)
-                        : null,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await ctrl.updatePrefs({'mode': 'collaborative'});
-                      widget.onOpenCollabTab();
-                    },
-                  )
-                else ...[
-                  const Divider(height: 14),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12, bottom: 4),
-                    child: Text(
-                      AppLocalizations.of(ctx)!.captureListPairedDesktopsCount(desktops.length),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(ctx).size.height * 0.42,
-                    ),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: desktops.length,
-                      itemBuilder: (_, idx) {
-                        final d = desktops[idx];
-                        final selected =
-                            mode == 'collaborative' && d.id == activeId;
-                        return ListTile(
-                          leading: const Icon(Icons.desktop_windows_rounded),
-                          title: Text(
-                            d.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            d.proxyAddr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: selected
-                              ? Icon(Icons.check_circle_rounded, color: primary)
-                              : null,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          onTap: () async {
-                            Navigator.pop(ctx);
-                            await ctrl.selectDesktop(d.id, switchMode: true);
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        widget.onOpenCollabTab();
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(AppLocalizations.of(ctx)!.captureListAddManageDesktop),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (_) => _ModeSwitchSheetBody(
+        ctrl: ctrl,
+        onOpenCollabTab: widget.onOpenCollabTab,
+      ),
     );
   }
 
@@ -2826,6 +2944,248 @@ class _CaptureListPageState extends State<CaptureListPage> {
                     },
                   );
                 }),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ModeSwitchSheetBody extends StatefulWidget {
+  final CaptureController ctrl;
+  final VoidCallback onOpenCollabTab;
+
+  const _ModeSwitchSheetBody({
+    required this.ctrl,
+    required this.onOpenCollabTab,
+  });
+
+  @override
+  State<_ModeSwitchSheetBody> createState() => _ModeSwitchSheetBodyState();
+}
+
+class _ModeSwitchSheetBodyState extends State<_ModeSwitchSheetBody> {
+  late final Listenable _listenable;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenable = Listenable.merge([
+      widget.ctrl.statusVersion,
+      widget.ctrl.targetPresenceVersion,
+    ]);
+    unawaited(widget.ctrl.probeSavedTargets(force: false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final l10n = AppLocalizations.of(context)!;
+
+    return ListenableBuilder(
+      listenable: _listenable,
+      builder: (ctx, _) {
+        final mode = widget.ctrl.prefs.mode;
+        final targets = widget.ctrl.savedTargets;
+        final activeId = widget.ctrl.prefs.activeDesktopId;
+        final probing = widget.ctrl.isProbingAnyTarget;
+        final sheetBg =
+            theme.bottomSheetTheme.backgroundColor ?? theme.colorScheme.surface;
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.captureListPickModeTitle,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (targets.isNotEmpty)
+                      IconButton(
+                        tooltip: l10n.collabRefreshStatusTip,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: probing
+                            ? null
+                            : () => widget.ctrl.probeSavedTargets(force: true),
+                        icon: probing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const Icon(Icons.smartphone_rounded),
+                  title: Text(l10n.captureListModeStandaloneFull),
+                  subtitle: Text(l10n.captureListModeStandaloneSub),
+                  trailing: mode == 'standalone'
+                      ? Icon(Icons.check_circle_rounded, color: primary)
+                      : null,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await widget.ctrl.updatePrefs({'mode': 'standalone'});
+                  },
+                ),
+                if (targets.isEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.desktop_windows_rounded),
+                    title: Text(l10n.captureListModeCollabFull),
+                    subtitle: Text(l10n.captureListModeCollabSub),
+                    trailing: mode == 'collaborative'
+                        ? Icon(Icons.check_circle_rounded, color: primary)
+                        : null,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await widget.ctrl.updatePrefs({'mode': 'collaborative'});
+                      widget.onOpenCollabTab();
+                    },
+                  )
+                else ...[
+                  const Divider(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, bottom: 4),
+                    child: Text(
+                      l10n.captureListPairedDesktopsCount(targets.length),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.of(ctx).size.height * 0.42,
+                    ),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: targets.length,
+                      itemBuilder: (_, idx) {
+                        final d = targets[idx];
+                        final selected =
+                            mode == 'collaborative' && d.id == activeId;
+                        final snap = widget.ctrl.presenceForTarget(d);
+                        final isOffline =
+                            snap.state == TargetPresenceState.offline;
+                        final rowOpacity =
+                            isOffline ? (selected ? 0.88 : 0.68) : 1.0;
+
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
+                          ),
+                          leading: AnimatedOpacity(
+                            duration: QingMotion.durationOf(
+                              ctx,
+                              QingMotion.fast,
+                            ),
+                            opacity: rowOpacity,
+                            child: TargetAvatarWithPresence(
+                              target: d,
+                              state: snap.state,
+                              isSelected: selected,
+                              surfaceColor: sheetBg,
+                            ),
+                          ),
+                          title: AnimatedOpacity(
+                            duration: QingMotion.durationOf(
+                              ctx,
+                              QingMotion.fast,
+                            ),
+                            opacity: rowOpacity,
+                            child: Text(
+                              d.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          subtitle: AnimatedOpacity(
+                            duration: QingMotion.durationOf(
+                              ctx,
+                              QingMotion.fast,
+                            ),
+                            opacity: rowOpacity,
+                            child: Text(
+                              d.isQingDesktop
+                                  ? d.proxyAddr
+                                  : '${d.normalizedProxyType.toUpperCase()} · ${d.proxyAddr}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TargetPresencePill(snapshot: snap),
+                              if (selected) ...[
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  color: primary,
+                                  size: 20,
+                                ),
+                              ],
+                            ],
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          onTap: () async {
+                            Navigator.pop(ctx);
+                            await widget.ctrl.selectDesktop(
+                              d.id,
+                              switchMode: true,
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        widget.onOpenCollabTab();
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(l10n.captureListAddManageDesktop),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

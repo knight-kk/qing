@@ -88,7 +88,7 @@ async function initToolWindows(){
   // 为什么不能先 await /api/theme 再隐藏遮罩：内核刚启动时这个请求可能耗时 1~3 秒，
   // 实测 2.8s 时遮罩 opacity 还有 0.53（正在淡出）—— 用户看到的就是几秒钟「正在启动…」。
   // 主题校准是**视觉微调**，不该挡住「窗口已经可用」这个事实。
-  const pageMap = { terminal:'termPage', codec:'codecPage', devtools:'dtPage',
+  const pageMap = { terminal:'termPage', codec:'codecPage', tool:'toolPage', devtools:'dtPage',
                     ipquery:'ipqPage', curlopt:'coPage', reverseproxy:'rpPage',
                     shortcuts:'scPage', grpc:'grpcPage', protobuf:'protoPage', diff:'diffPage' };
   const pid = pageMap[TOOL_WIN_KIND];
@@ -127,7 +127,8 @@ async function initToolWindows(){
   // ④ 各窗口自己的初始化
   switch(TOOL_WIN_KIND){
     case 'terminal': initTerminalWindow(); break;
-    case 'codec': initCodecWindow(); break;
+    case 'codec': if(window.QTOOLS && typeof QTOOLS.initToolboxLauncher === 'function') QTOOLS.initToolboxLauncher(); else initCodecWindow(); break;
+    case 'tool': if(window.QTOOLS && typeof QTOOLS.initToolPage === 'function') QTOOLS.initToolPage(); break;
     case 'devtools': initDevToolsWindow(); break;
     case 'ipquery': initIPQueryWindow(); break;
     case 'curlopt': initCurlOptWindow(); break;
@@ -212,7 +213,7 @@ async function openRewriteWindowIfSupported(){
 async function buildFullFlowExportObj(f, exportedAt){
   let full = f;
   try{
-    const r = await fetch(flowApiBase(f.id, flowSource(f)), {headers: {Accept: 'application/json'}});
+    const r = await coreFetch(flowApiBase(f.id, flowSource(f)), {headers: {Accept: 'application/json'}});
     if(r.ok) full = await r.json();
   }catch(e){}
   return {
@@ -282,7 +283,6 @@ async function exportFlowsJSON(){
 
 // exportFlowsFile kind = 'har' | 'flow'
 async function exportFlowsFile(kind){
-  if(!state.coreOnline){ toast(QI18N.t('tse.core_offline_export')); return; }
   // 调试 tab：只送 id，完整数据在内核里。
   if(!isBatchTab()){
     // ：导出只算当前可见的选中项（幽灵选中项导不出去，也不该计入条数）
@@ -314,11 +314,11 @@ async function exportPayload(kind, payload){
     const res = await coreFetch(CORE + '/api/export/' + kind, {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload),
     });
-    if(!res.ok){ toast(QI18N.t('tse.export_http_fail', { status: res.status })); return; }
+    if(!res.ok){ toastError(QI18N.t('fx.export'), await coreReadError(res, 'POST', '/api/export/' + kind)); return; }
     const text = await res.text();
     const blob = new Blob([text], {type:'application/json'});
     await qingDownload('qing-' + Date.now() + (kind === 'har' ? '.har' : '.flow'), blob);
-  }catch(e){ toast(QI18N.t('ssl.export_fail', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fx.export'), e); }
 }
 
 // 见 SPEC/ref §10
@@ -338,15 +338,14 @@ function openTabMenu(key, x, y){
   const otherKeys = closableKeys.filter(k => k !== key);
 
   const items = [
-    { label:QI18N.t('tse.save_all_har', { n }), attr:{'data-tabact':'saveall'}, always:true,
-      env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_export') },
-    { label:QI18N.t('tse.clear'), attr:{'data-tabact':'clear'}, when:c=>!c.batch, env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_clear') },
+    { label:QI18N.t('tse.save_all_har', { n }), attr:{'data-tabact':'saveall'}, always:true },
+    { label:QI18N.t('tse.clear'), attr:{'data-tabact':'clear'}, when:c=>!c.batch },
   ];
   const out = menuRender(items, cap, { cls:'item' });
   if(!out.any){ hideTabMenu(); return; }
   let _tabMenuHtml = out.html;
   if(isBatch && isFileTabId(String(key).slice(6))){
-    const _mi = menuRender([{ label:QI18N.t('tse.merge_har'), attr:{'data-tabact':'merge'}, always:true, env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_export') }], cap, { cls:'item' });
+    const _mi = menuRender([{ label:QI18N.t('tse.merge_har'), attr:{'data-tabact':'merge'}, always:true }], cap, { cls:'item' });
     if(_mi.html) _tabMenuHtml += MENU_SEP + _mi.html;
   }
   const closeItems = [];
@@ -545,7 +544,7 @@ async function mergeHarRun(){
       if(t._loadErr) throw new Error('「' + c.name + '」' + t._loadErr);
       if(t._missing) throw new Error(QI18N.t('tse.file_missing', { name: c.name }));
       if(!Array.isArray(t.flows) || !t.flows.length) throw new Error(QI18N.t('tse.file_no_flows', { name: c.name }));
-      const res = await fetch(CORE + '/api/export/har', {
+      const res = await coreFetch(CORE + '/api/export/har', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ batchId:id, ids:[] }),
       });
@@ -608,7 +607,7 @@ function openHistMenu(bid, x, y){
   if(!m || !b) return;
   const cap = { coreOnline: !!state.coreOnline };
   const items = [
-    { label:QI18N.t('fx.export'), attr:{'data-hact':'export'}, always:true, env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_export') },
+    { label:QI18N.t('fx.export'), attr:{'data-hact':'export'}, always:true },
     { sep:true },
     { label:QI18N.t('tse.rename'), attr:{'data-hact':'rename'}, always:true },
     { label: QI18N.t(b.star ? 'tse.star_rm_btn' : 'tse.star_add_btn'), attr:{'data-hact':'star'}, always:true },

@@ -158,6 +158,9 @@
   "desktop.upd.src_name_jsdelivr_fastly": {
     "desc": "更新源显示名：jsDelivr Fastly"
   },
+  "desktop.upd.src_name_jsdelivr_gcore": {
+    "desc": "更新检查命中 Gcore jsDelivr 节点时的来源展示名"
+  },
   "desktop.upd.src_name_mirror": {
     "desc": "更新源显示名：公益反代"
   },

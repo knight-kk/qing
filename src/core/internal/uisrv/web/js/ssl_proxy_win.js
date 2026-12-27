@@ -613,7 +613,7 @@ async function toggleAutoDecrypt(enable, opts){
     if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
     return true;
   }catch(e){
-    toast(QI18N.t('ssl.toggle_fail_msg', { msg: coreErrText(e) }));
+    toastError(QI18N.t('ssl.toggle_fail_msg', { msg: coreErrText(e) }), e);
     return false;
   }
 }
@@ -824,7 +824,7 @@ function sslResetAutoBypassColumnStateOnce(){
     }));
   }catch(_e){}
   try{
-    fetch(CORE + '/api/listui', {
+    coreFetch(CORE + '/api/listui', {
       method:'PUT',
       headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ tables: { sslAutoBypassRows: { widths:{}, order:[], visible:cols } } })
@@ -1130,7 +1130,7 @@ async function sslAutoBypassRemove(host, devId){
     toast(QI18N.t('ssl.ab_removed', { host }));
     await sslAutoBypassLoad();
   }catch(e){
-    toast(QI18N.t('ssl.remove_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('ssl.remove_fail', { msg: coreErrText(e) }), e);
   }finally{
     sslAutoBypassState.busy = false;
   }
@@ -1154,7 +1154,7 @@ async function sslAutoBypassPromote(host, devId){
     toast(QI18N.t('ssl.promoted', { host }));
     await sslLoad();
   }catch(e){
-    toast(QI18N.t('ssl.promote_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('ssl.promote_fail', { msg: coreErrText(e) }), e);
   }finally{
     sslAutoBypassState.busy = false;
   }
@@ -1175,7 +1175,7 @@ async function sslAutoBypassClearAll(){
     toast(QI18N.t('ssl.ab_cleared'));
     await sslAutoBypassLoad();
   }catch(e){
-    toast(QI18N.t('ssl.clear_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('ssl.clear_fail', { msg: coreErrText(e) }), e);
   }finally{
     sslAutoBypassState.busy = false;
   }

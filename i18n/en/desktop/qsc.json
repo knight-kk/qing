@@ -175,6 +175,8 @@
   "desktop.qsc.no_token_settings": "Access token settings are not supported in this environment",
   "desktop.qsc.no_url": "This session has no URL",
   "desktop.qsc.pick_one_flow": "Please select a session first",
+  "desktop.qsc.scope_flow_list_only": "This shortcut is only available in a session list tab",
+  "desktop.qsc.scope_live_only": "This shortcut is only available in the live capture tab",
   "desktop.qsc.single_flow_only": "Only supported for a single session",
   "desktop.qsc.single_remark_ph": "Add a remark for this session (leave empty to clear)",
   "desktop.qsc.tools_grpc": "Open gRPC Client",

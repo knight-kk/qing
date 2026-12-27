@@ -31,122 +31,78 @@
   },
   "desktop.fc.bp_note_body_limit": {
     "desc": "断点未拦截原因：正文超过整读上限或长度未知",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_note_draft_dirty": {
     "desc": "断点超时补充原因：用户改过草稿但超时自动放行未生效",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_note_headers_only": {
     "desc": "断点部分拦截原因：响应体未整读或超内存，仅拦截头与状态码",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_note_mem_limit": {
     "desc": "断点限制原因：所有挂起项总字节超256MB上限",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
+  },
+  "desktop.fc.bp_snap_draft": {
+    "desc": "拦截器明细页中存在断点超时未生效草稿的提示"
+  },
+  "desktop.fc.bp_snap_orig": {
+    "desc": "拦截器明细页中保留了修改/中止前上游原始响应的提示"
   },
   "desktop.fc.bp_st_aborted": {
     "desc": "断点状态：用户中止了该请求或响应",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_st_bypassed": {
     "desc": "断点状态：命中规则但因限制未实际拦截挂起",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_st_modified": {
     "desc": "断点状态：报文经过实际修改后放行",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_st_passthrough": {
     "desc": "断点状态：未做实际改动原样放行",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_st_pending": {
     "desc": "断点状态：请求/响应当前正在等待用户处置",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.bp_st_timeout": {
     "desc": "断点状态：等待超时后自动原样放行",
+    "dynamic": true,
     "platforms": [
-      "d",
-      "e",
-      "s",
-      "k",
-      "t",
-      "o",
-      "p"
+      "web"
     ]
   },
   "desktop.fc.client_ip": {
@@ -281,6 +237,18 @@
       "web"
     ]
   },
+  "desktop.fc.itc_rewrite_direct_failed": {
+    "desc": "会话列表拦截列重写图标提示：直出但后台上游失败"
+  },
+  "desktop.fc.itc_rewrite_direct_local": {
+    "desc": "会话列表拦截列重写图标提示：直出仅本地返回"
+  },
+  "desktop.fc.itc_rewrite_direct_pending": {
+    "desc": "会话列表拦截列重写图标提示：直出且后台上游请求中"
+  },
+  "desktop.fc.itc_rewrite_direct_sent": {
+    "desc": "会话列表拦截列重写图标提示：直出且后台上游已返回"
+  },
   "desktop.fc.local": {
     "desc": "Group 2A: 本机",
     "platforms": [
@@ -388,6 +356,25 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.fc.rw_snap_direct_orig": {
+    "desc": "拦截器明细页中直接响应保留了后台上游原始响应的提示"
+  },
+  "desktop.fc.rw_st_direct_failed": {
+    "desc": "拦截器明细重写命中状态标签：直出但后台上游失败",
+    "dynamic": true
+  },
+  "desktop.fc.rw_st_direct_local": {
+    "desc": "拦截器明细重写命中状态标签：仅本地直出",
+    "dynamic": true
+  },
+  "desktop.fc.rw_st_direct_pending": {
+    "desc": "拦截器明细重写命中状态标签：直出且上游请求中",
+    "dynamic": true
+  },
+  "desktop.fc.rw_st_direct_sent": {
+    "desc": "拦截器明细重写命中状态标签：直出且后台上游已返回",
+    "dynamic": true
   },
   "desktop.fc.server_ip": {
     "desc": "Group 2A: 服务器IP",

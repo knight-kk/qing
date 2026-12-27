@@ -50,6 +50,7 @@ type childLibNeeds struct {
 	grpcWin       bool // grpc_proto.css + grpc_win.js（仅 /grpc 需要）
 	protoWin      bool // grpc_proto.css + protobuf_win.js（仅 /protobuf 需要）
 	diffWin       bool // diff_win.css + diff_win.js（仅 /diff 需要）
+	toolPage      bool // tool_pages.css + tool_pages_{core,codec,format}.js（仅 /codec /tool /qr 需要）
 }
 
 // childLibNeedsByRoute 是功能依赖核对后的子路由按需脚本清单。
@@ -73,14 +74,15 @@ var childLibNeedsByRoute = map[string]childLibNeeds{
 	"/reverseproxy":   {toolWin: true},
 	"/upstream":       {},
 	"/shortcuts":      {toolWin: true},
-	"/codec":          {toolWin: true},
+	"/codec":          {toolWin: true, toolPage: true},
+	"/tool":           {toolWin: true, toolPage: true},
 	"/grpc":           {editor: true, hljs: true, toolWin: true, grpcWin: true},
 	"/protobuf":       {editor: true, hljs: true, toolWin: true, protoWin: true},
 	"/diff":           {toolWin: true, diffWin: true},
 	"/dynassist":      {rewriteEditor: true},
 	"/modassist":      {hljs: true, detail: true, detailDecode: true, rewriteEditor: true},
 
-	"/qr": {qr: true},
+	"/qr": {qr: true, toolPage: true},
 
 	"/detail":      {editor: true, hljs: true, detail: true, detailDecode: true},
 	"/bpexec":      {editor: true, hljs: true, detailDecode: true},
@@ -92,50 +94,54 @@ var childLibNeedsByRoute = map[string]childLibNeeds{
 }
 
 var (
-	childLibTagQR               = []byte(`<script src="/qrcode.min.js"></script>`)
-	childLibTagEditor           = []byte(`<script src="/editor.bundle.js"></script>`)
-	childLibTagHLJS             = []byte(`<script src="/hljs.bundle.js"></script>`)
-	childLibTagDetailCSS        = []byte(`<link rel="stylesheet" href="/detail.css">`)
-	childLibTagDetailJS         = []byte(`<script src="/detail.js"></script>`)
-	childLibTagDetailViewers    = []byte(`<script src="/web/js/detail_viewers.js"></script>`)
-	childLibTagDetailPreview    = []byte(`<script src="/web/js/detail_preview.js"></script>`)
-	childLibTagDetailRender     = []byte(`<script src="/web/js/detail_render.js"></script>`)
-	childLibTagRestCSS          = []byte(`<link rel="stylesheet" href="/rest.css">`)
-	childLibTagRestJS           = []byte(`<script src="/rest.js"></script>`)
-	childLibTagRestEditor       = []byte(`<script src="/web/js/rest_editor.js"></script>`)
-	childLibTagRestResponse     = []byte(`<script src="/web/js/rest_response.js"></script>`)
-	childLibTagRestWS           = []byte(`<script src="/web/js/rest_ws.js"></script>`)
-	childLibTagRestSidebar      = []byte(`<script src="/web/js/rest_sidebar.js"></script>`)
-	childLibTagAIChat           = []byte(`<script src="/web/js/ai_chat_settings.js"></script>`)
-	childLibTagAISettingsDrawer = []byte(`<script src="/web/js/ai_settings_drawer.js"></script>`)
-	childLibTagAICards          = []byte(`<script src="/web/js/ai_cards_tasks.js"></script>`)
-	childLibTagAISidebar        = []byte(`<script src="/web/js/ai_sidebar.js"></script>`)
-	childLibTagAITasksSettings  = []byte(`<script src="/web/js/ai_tasks_settings.js"></script>`)
-	childLibTagAIInputSkills    = []byte(`<script src="/web/js/ai_input_skills.js"></script>`)
-	childLibTagScriptsCSS       = []byte(`<link rel="stylesheet" href="/web/css/rules_scripts.css">`)
-	childLibTagScripts          = []byte(`<script src="/web/js/rules_scripts.js"></script>`)
-	childLibTagMirror           = []byte(`<script src="/web/js/rules_mirror.js"></script>`)
-	childLibTagThrottleMcp      = []byte(`<script src="/web/js/rules_throttle_mcp.js"></script>`)
-	childLibTagThrottleWin      = []byte(`<script src="/web/js/rules_throttle_win.js"></script>`)
-	childLibTagRewriteEditor    = []byte(`<script src="/web/js/rules_rewrite_editor.js"></script>`)
-	childLibTagFilterCertProxy  = []byte(`<script src="/web/js/rules_filter_cert_proxy.js"></script>`)
-	childLibTagDynAssist        = []byte(`<script src="/web/js/rules_dyn_assist.js"></script>`)
-	childLibTagModAssist        = []byte(`<script src="/web/js/rules_mod_assist.js"></script>`)
-	childLibTagToolWindows      = []byte(`<script src="/web/js/tool_windows.js"></script>`)
-	childLibTagToolShortcuts    = []byte(`<script src="/web/js/tool_shortcuts_export.js"></script>`)
-	childLibTagDetailWS         = []byte(`<script src="/web/js/detail_ws_decode.js"></script>`)
-	childLibTagDetailStatusTLS  = []byte(`<script src="/web/js/detail_status_tls.js"></script>`)
-	childLibTagDetailForms      = []byte(`<script src="/web/js/detail_forms.js"></script>`)
-	childLibTagHistory          = []byte(`<script src="/web/js/history_workbench.js"></script>`)
-	childLibTagWorkbenchTree    = []byte(`<script src="/web/js/workbench_tree.js"></script>`)
-	childLibTagWorkbenchPan     = []byte(`<script src="/web/js/workbench_panels.js"></script>`)
-	childLibTagHostsCSS         = []byte(`<link rel="stylesheet" href="/web/css/rules_hosts.css">`)
-	childLibTagHostsJS          = []byte(`<script src="/web/js/rules_hosts.js"></script>`)
-	childLibTagGrpcProtoCSS     = []byte(`<link rel="stylesheet" href="/web/css/grpc_proto.css">`)
-	childLibTagGrpcWinJS        = []byte(`<script src="/web/js/grpc_win.js"></script>`)
-	childLibTagProtoWinJS       = []byte(`<script src="/web/js/protobuf_win.js"></script>`)
-	childLibTagDiffWinCSS       = []byte(`<link rel="stylesheet" href="/web/css/diff_win.css">`)
-	childLibTagDiffWinJS        = []byte(`<script src="/web/js/diff_win.js"></script>`)
+	childLibTagQR                = []byte(`<script src="/qrcode.min.js"></script>`)
+	childLibTagEditor            = []byte(`<script src="/editor.bundle.js"></script>`)
+	childLibTagHLJS              = []byte(`<script src="/hljs.bundle.js"></script>`)
+	childLibTagDetailCSS         = []byte(`<link rel="stylesheet" href="/detail.css">`)
+	childLibTagDetailJS          = []byte(`<script src="/detail.js"></script>`)
+	childLibTagDetailViewers     = []byte(`<script src="/web/js/detail_viewers.js"></script>`)
+	childLibTagDetailPreview     = []byte(`<script src="/web/js/detail_preview.js"></script>`)
+	childLibTagDetailRender      = []byte(`<script src="/web/js/detail_render.js"></script>`)
+	childLibTagRestCSS           = []byte(`<link rel="stylesheet" href="/rest.css">`)
+	childLibTagRestJS            = []byte(`<script src="/rest.js"></script>`)
+	childLibTagRestEditor        = []byte(`<script src="/web/js/rest_editor.js"></script>`)
+	childLibTagRestResponse      = []byte(`<script src="/web/js/rest_response.js"></script>`)
+	childLibTagRestWS            = []byte(`<script src="/web/js/rest_ws.js"></script>`)
+	childLibTagRestSidebar       = []byte(`<script src="/web/js/rest_sidebar.js"></script>`)
+	childLibTagAIChat            = []byte(`<script src="/web/js/ai_chat_settings.js"></script>`)
+	childLibTagAISettingsDrawer  = []byte(`<script src="/web/js/ai_settings_drawer.js"></script>`)
+	childLibTagAICards           = []byte(`<script src="/web/js/ai_cards_tasks.js"></script>`)
+	childLibTagAISidebar         = []byte(`<script src="/web/js/ai_sidebar.js"></script>`)
+	childLibTagAITasksSettings   = []byte(`<script src="/web/js/ai_tasks_settings.js"></script>`)
+	childLibTagAIInputSkills     = []byte(`<script src="/web/js/ai_input_skills.js"></script>`)
+	childLibTagScriptsCSS        = []byte(`<link rel="stylesheet" href="/web/css/rules_scripts.css">`)
+	childLibTagScripts           = []byte(`<script src="/web/js/rules_scripts.js"></script>`)
+	childLibTagMirror            = []byte(`<script src="/web/js/rules_mirror.js"></script>`)
+	childLibTagThrottleMcp       = []byte(`<script src="/web/js/rules_throttle_mcp.js"></script>`)
+	childLibTagThrottleWin       = []byte(`<script src="/web/js/rules_throttle_win.js"></script>`)
+	childLibTagRewriteEditor     = []byte(`<script src="/web/js/rules_rewrite_editor.js"></script>`)
+	childLibTagFilterCertProxy   = []byte(`<script src="/web/js/rules_filter_cert_proxy.js"></script>`)
+	childLibTagDynAssist         = []byte(`<script src="/web/js/rules_dyn_assist.js"></script>`)
+	childLibTagModAssist         = []byte(`<script src="/web/js/rules_mod_assist.js"></script>`)
+	childLibTagToolWindows       = []byte(`<script src="/web/js/tool_windows.js"></script>`)
+	childLibTagToolShortcuts     = []byte(`<script src="/web/js/tool_shortcuts_export.js"></script>`)
+	childLibTagDetailWS          = []byte(`<script src="/web/js/detail_ws_decode.js"></script>`)
+	childLibTagDetailStatusTLS   = []byte(`<script src="/web/js/detail_status_tls.js"></script>`)
+	childLibTagDetailForms       = []byte(`<script src="/web/js/detail_forms.js"></script>`)
+	childLibTagHistory           = []byte(`<script src="/web/js/history_workbench.js"></script>`)
+	childLibTagWorkbenchTree     = []byte(`<script src="/web/js/workbench_tree.js"></script>`)
+	childLibTagWorkbenchPan      = []byte(`<script src="/web/js/workbench_panels.js"></script>`)
+	childLibTagHostsCSS          = []byte(`<link rel="stylesheet" href="/web/css/rules_hosts.css">`)
+	childLibTagHostsJS           = []byte(`<script src="/web/js/rules_hosts.js"></script>`)
+	childLibTagGrpcProtoCSS      = []byte(`<link rel="stylesheet" href="/web/css/grpc_proto.css">`)
+	childLibTagGrpcWinJS         = []byte(`<script src="/web/js/grpc_win.js"></script>`)
+	childLibTagProtoWinJS        = []byte(`<script src="/web/js/protobuf_win.js"></script>`)
+	childLibTagDiffWinCSS        = []byte(`<link rel="stylesheet" href="/web/css/diff_win.css">`)
+	childLibTagDiffWinJS         = []byte(`<script src="/web/js/diff_win.js"></script>`)
+	childLibTagToolPagesCSS      = []byte(`<link rel="stylesheet" href="/web/css/tool_pages.css">`)
+	childLibTagToolPagesCoreJS   = []byte(`<script src="/web/js/tool_pages_core.js"></script>`)
+	childLibTagToolPagesCodecJS  = []byte(`<script src="/web/js/tool_pages_codec.js"></script>`)
+	childLibTagToolPagesFormatJS = []byte(`<script src="/web/js/tool_pages_format.js"></script>`)
 )
 
 // trimIndexForChildRoute 按子路由裁剪无关的静态脚本与样式标签；
@@ -225,6 +231,12 @@ func trimIndexForChildRoute(data []byte, route string) ([]byte, bool) {
 	if !needs.diffWin {
 		out = bytes.ReplaceAll(out, childLibTagDiffWinCSS, nil)
 		out = bytes.ReplaceAll(out, childLibTagDiffWinJS, nil)
+	}
+	if !needs.toolPage {
+		out = bytes.ReplaceAll(out, childLibTagToolPagesCSS, nil)
+		out = bytes.ReplaceAll(out, childLibTagToolPagesCoreJS, nil)
+		out = bytes.ReplaceAll(out, childLibTagToolPagesCodecJS, nil)
+		out = bytes.ReplaceAll(out, childLibTagToolPagesFormatJS, nil)
 	}
 	return out, true
 }

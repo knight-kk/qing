@@ -33,7 +33,6 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
   bool _refreshInFlight = false;
   bool _pendingSilentRefresh = false;
   String _lastStatusKey = '';
-  final Set<String> _expandedCertGroups = {};
 
   String _computeStatusKey() {
     final p = widget.ctrl.prefs;
@@ -98,10 +97,19 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     required String action,
     bool forceReinstall = false,
   }) async {
-    final trackProgress =
-        action == 'install' || action == 'overwrite' || action == 'add';
-    final initialOp =
-        (action == 'install' || forceReinstall) ? 'flash' : 'hot_update';
+    final trackProgress = action == 'install' ||
+        action == 'overwrite' ||
+        action == 'add' ||
+        action == 'clean_stale' ||
+        action == 'delete_certs';
+    if (trackProgress && !CertProgressController.instance.guardBusy(context)) {
+      return;
+    }
+    final initialOp = (action == 'install' || forceReinstall)
+        ? 'flash'
+        : (action == 'clean_stale'
+            ? 'clean_stale'
+            : (action == 'delete_certs' ? 'delete_cert' : 'hot_update'));
     if (trackProgress) {
       CertProgressController.instance.start(opType: initialOp);
     }
@@ -157,16 +165,38 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
   }
 
   Future<void> _installSystemRoot() async {
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    CertProgressController.instance.start(
+      opType: 'system_install',
+      stage: 'check_root',
+      progress: 0.06,
+    );
     setState(() => _busy = true);
     try {
       final res = await NativeBridge.installSystemCertRoot();
-      if (!mounted) return;
-      _toast(
-        res['ok'] == true
-            ? (res['message'] as String?) ?? LocaleController.currentL10n.certSysInstallOk
-            : (res['error'] as String?) ?? LocaleController.currentL10n.certRootInstallFail,
-      );
+      final ok = res['ok'] == true;
+      if (ok) {
+        final msg = (res['message'] as String?) ??
+            LocaleController.currentL10n.certSysInstallOk;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (!mounted) return;
+        _toast(msg);
+      } else {
+        final errInfo = resolveCertError(
+          LocaleController.currentL10n,
+          res,
+          fallbackOpType: 'system_install',
+        );
+        CertProgressController.instance.finish(ok: false, error: errInfo);
+      }
       await _refresh();
+    } catch (e) {
+      final errInfo = resolveCertError(
+        LocaleController.currentL10n,
+        {'error': '$e'},
+        fallbackOpType: 'system_install',
+      );
+      CertProgressController.instance.finish(ok: false, error: errInfo);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -192,12 +222,28 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     DesktopCertStatus desk,
     String method,
   ) async {
-    final trackProgress = method == 'module' || method == 'auto_module';
-    if (trackProgress) {
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final isModule = method == 'module' || method == 'auto_module';
+    final isSystem = method == 'system';
+    final isUser = method == 'user';
+    final initialOp = isSystem
+        ? 'system_install'
+        : (isUser ? 'export_cert' : 'hot_update');
+    if (isModule || isSystem) {
       CertProgressController.instance.start(
-        opType: 'hot_update',
+        opType: initialOp,
         stage: 'fetch_desktop_ca',
         progress: 0.08,
+      );
+    } else if (isUser) {
+      CertProgressController.instance.start(
+        opType: 'export_cert',
+        stage: 'fetch_desktop_ca',
+        progress: 0.16,
+        listenProgressStream: false,
+        revealDelay: const Duration(milliseconds: 200),
+        enableSimulatedRamp: true,
+        rampMax: 0.88,
       );
     }
     setState(() => _busy = true);
@@ -214,7 +260,7 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             (method == 'user'
                 ? LocaleController.currentL10n.certExportedDeskMsg(desk.displayName)
                 : LocaleController.currentL10n.certInstalledDeskOk(desk.displayName));
-        if (trackProgress) {
+        if (isModule || isSystem || isUser) {
           CertProgressController.instance.finish(ok: true, message: msg);
         }
         if (!mounted) return;
@@ -226,9 +272,9 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
         final errInfo = resolveCertError(
           LocaleController.currentL10n,
           res,
-          fallbackOpType: 'hot_update',
+          fallbackOpType: initialOp,
         );
-        if (trackProgress) {
+        if (isModule || isSystem || isUser) {
           CertProgressController.instance.finish(ok: false, error: errInfo);
         } else if (mounted) {
           _toast('${errInfo.title}\n${errInfo.hint}');
@@ -243,9 +289,9 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
       final errInfo = resolveCertError(
         LocaleController.currentL10n,
         {'error': '$e'},
-        fallbackOpType: 'hot_update',
+        fallbackOpType: initialOp,
       );
-      if (trackProgress) {
+      if (isModule || isSystem || isUser) {
         CertProgressController.instance.finish(ok: false, error: errInfo);
       } else if (mounted) {
         _toast('${errInfo.title}: $e');
@@ -260,18 +306,37 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     bool force = false,
   }) async {
     if (fileNames.isEmpty) return;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    CertProgressController.instance.start(
+      opType: 'delete_cert',
+      stage: 'check_root',
+      progress: 0.05,
+    );
     setState(() => _busy = true);
     try {
       final res = await NativeBridge.deleteStaleCerts(fileNames, force: force);
-      if (!mounted) return;
-      _toast(
-        res['ok'] == true
-            ? ((res['message'] as String?) ?? LocaleController.currentL10n.certDeletedOne)
-            : ((res['error'] as String?) ?? LocaleController.currentL10n.historyDeleteFail),
-      );
+      final ok = res['ok'] == true;
+      if (ok) {
+        final msg = (res['message'] as String?) ??
+            LocaleController.currentL10n.certDeletedOne;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _toast(msg);
+      } else {
+        final errInfo = resolveCertError(
+          LocaleController.currentL10n,
+          res,
+          fallbackOpType: 'delete_cert',
+        );
+        CertProgressController.instance.finish(ok: false, error: errInfo);
+      }
       await _refresh();
     } catch (e) {
-      if (mounted) _toast(LocaleController.currentL10n.certDeleteErr('$e'));
+      final errInfo = resolveCertError(
+        LocaleController.currentL10n,
+        {'error': '$e'},
+        fallbackOpType: 'delete_cert',
+      );
+      CertProgressController.instance.finish(ok: false, error: errInfo);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -719,8 +784,7 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        ...widget.ctrl.endpointStore
-            .groupDesktopCerts(_cert.desktopCerts, widget.ctrl.groupedDesktops)
+        ...groupDesktopCerts(_cert.desktopCerts, widget.ctrl.savedTargets)
             .map((g) {
           final d = g.primary;
           final ok = d.effectiveInstalled;
@@ -733,7 +797,6 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             'user' => AppLocalizations.of(context)!.certBadgeUser,
             _ => AppLocalizations.of(context)!.certBadgeNotInstalled,
           };
-          final expanded = _expandedCertGroups.contains(g.groupKey);
           final l10n = AppLocalizations.of(context)!;
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -788,32 +851,23 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          g.activeProxyAddr,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontFamily: 'monospace',
-                            color: theme.colorScheme.onSurfaceVariant,
+                        InkWell(
+                          borderRadius: BorderRadius.circular(4),
+                          onTap: () async {
+                            await Clipboard.setData(
+                                ClipboardData(text: g.activeProxyAddr));
+                            if (!mounted) return;
+                            _toast(l10n.certAddrCopiedToast(g.activeProxyAddr));
+                          },
+                          child: Text(
+                            g.activeProxyAddr,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                        if (g.extraEndpointCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              l10n.certExtraAddrsCount(
-                                  '${g.extraEndpointCount}'),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
                         if (d.caHashFile.isNotEmpty)
                           Text(
                             '· ${d.caHashFile}',
@@ -825,118 +879,6 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                           ),
                       ],
                     ),
-                    if (g.endpoints.length > 1) ...[
-                      const SizedBox(height: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () => setState(() {
-                          if (expanded) {
-                            _expandedCertGroups.remove(g.groupKey);
-                          } else {
-                            _expandedCertGroups.add(g.groupKey);
-                          }
-                        }),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                expanded
-                                    ? Icons.expand_less_rounded
-                                    : Icons.expand_more_rounded,
-                                size: 17,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                l10n.certExpandAddrsTip(
-                                    '${g.endpoints.length}'),
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (expanded) ...[
-                        const SizedBox(height: 6),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Column(
-                            children: g.endpoints.map((ep) {
-                              final isAct = ep.normalizedKey ==
-                                  g.activeProxyAddr.trim().toLowerCase();
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(6),
-                                onTap: () async {
-                                  await Clipboard.setData(
-                                      ClipboardData(text: ep.proxyAddr));
-                                  if (!mounted) return;
-                                  _toast(l10n.certAddrCopiedToast(ep.proxyAddr));
-                                },
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 4),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          ep.label.isNotEmpty
-                                              ? '${ep.proxyAddr}  ·  ${ep.label}'
-                                              : ep.proxyAddr,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontFamily: 'monospace',
-                                          ),
-                                        ),
-                                      ),
-                                      if (isAct)
-                                        Container(
-                                          margin:
-                                              const EdgeInsets.only(right: 6),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: green.withValues(alpha: 0.14),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            l10n.certActiveAddrBadge,
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: green,
-                                            ),
-                                          ),
-                                        ),
-                                      Icon(
-                                        Icons.copy_rounded,
-                                        size: 14,
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ],
                     if (!ok) ...[
                       const SizedBox(height: 10),
                       Wrap(
@@ -1265,15 +1207,40 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                 onPressed: _busy
                     ? null
                     : () async {
+                        if (!CertProgressController.instance.guardBusy(context)) {
+                          return;
+                        }
+                        final l10n = LocaleController.currentL10n;
+                        CertProgressController.instance.start(
+                          opType: 'export_cert',
+                          stage: 'export_cert',
+                          progress: 0.20,
+                          listenProgressStream: false,
+                          revealDelay: const Duration(milliseconds: 200),
+                          enableSimulatedRamp: true,
+                          rampMax: 0.62,
+                        );
                         setState(() => _busy = true);
                         try {
                           final b64 =
-                              await widget.ctrl.api.downloadCertP12Base64();
-                          if (!mounted) return;
-                          if (b64 == null || b64.isEmpty) {
-                            _toast(LocaleController.currentL10n.certExportP12Fail);
+                              await widget.ctrl.api.downloadCertP12Base64Checked();
+                          if (b64.isEmpty) {
+                            CertProgressController.instance.finish(
+                              ok: false,
+                              error: buildTaskErrorInfo(
+                                l10n,
+                                title: l10n.certExportP12Fail,
+                                code: 'export_p12_empty',
+                              ),
+                            );
                             return;
                           }
+                          CertProgressController.instance.advanceStage(
+                            stage: 'write_file',
+                            progress: 0.70,
+                            detail: 'qing-ca.p12',
+                            rampMax: 0.94,
+                          );
                           final res =
                               await NativeBridge.exportAndShareBinaryFile(
                             fileName: 'qing-ca.p12',
@@ -1281,12 +1248,35 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                             mimeType: 'application/x-pkcs12',
                             share: true,
                           );
-                          if (!mounted) return;
-                          _toast(res['ok'] == true
-                              ? LocaleController.currentL10n.certExportedP12
-                              : LocaleController.currentL10n.captureListExportFailErr('${res['error'] ?? LocaleController.currentL10n.historyUnknownError}'));
+                          if (res['ok'] == true) {
+                            CertProgressController.instance.finish(
+                              ok: true,
+                              message: l10n.certExportedP12,
+                            );
+                            if (mounted) _toast(l10n.certExportedP12);
+                          } else {
+                            final errMsg =
+                                '${res['error'] ?? l10n.historyUnknownError}';
+                            CertProgressController.instance.finish(
+                              ok: false,
+                              error: buildTaskErrorInfo(
+                                l10n,
+                                title: l10n.certExportP12Fail,
+                                detail: errMsg,
+                                code: 'export_p12_failed',
+                              ),
+                            );
+                          }
                         } catch (e) {
-                          if (mounted) _toast(LocaleController.currentL10n.certExportP12Ex('$e'));
+                          CertProgressController.instance.finish(
+                            ok: false,
+                            error: buildTaskErrorInfo(
+                              l10n,
+                              title: l10n.certExportP12Fail,
+                              detail: '$e',
+                              code: 'export_p12_exception',
+                            ),
+                          );
                         } finally {
                           if (mounted) setState(() => _busy = false);
                         }
@@ -1309,15 +1299,54 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                           confirmLabel: AppLocalizations.of(context)!.certRegenBtn,
                         );
                         if (!ok || !mounted) return;
+                        if (!CertProgressController.instance.guardBusy(context)) {
+                          return;
+                        }
+                        final l10n = LocaleController.currentL10n;
+                        CertProgressController.instance.start(
+                          opType: 'regen_ca',
+                          stage: 'regen_ca',
+                          progress: 0.22,
+                          listenProgressStream: false,
+                          revealDelay: const Duration(milliseconds: 200),
+                          enableSimulatedRamp: true,
+                          rampMax: 0.88,
+                        );
                         setState(() => _busy = true);
-                        final (genOk, err) =
-                            await widget.ctrl.api.regenerateRootCA();
-                        if (!mounted) return;
-                        setState(() => _busy = false);
-                        _toast(genOk
-                            ? LocaleController.currentL10n.certRegenOk
-                            : LocaleController.currentL10n.certRegenFail(err));
-                        if (genOk) await _refresh();
+                        try {
+                          final (genOk, err) =
+                              await widget.ctrl.api.regenerateRootCA();
+                          if (genOk) {
+                            CertProgressController.instance.finish(
+                              ok: true,
+                              message: l10n.certRegenOk,
+                            );
+                            if (mounted) _toast(l10n.certRegenOk);
+                            await _refresh();
+                          } else {
+                            CertProgressController.instance.finish(
+                              ok: false,
+                              error: buildTaskErrorInfo(
+                                l10n,
+                                title: l10n.certRegenFail(err),
+                                detail: err,
+                                code: 'regen_ca_failed',
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          CertProgressController.instance.finish(
+                            ok: false,
+                            error: buildTaskErrorInfo(
+                              l10n,
+                              title: l10n.certRegenFail('$e'),
+                              detail: '$e',
+                              code: 'regen_ca_exception',
+                            ),
+                          );
+                        } finally {
+                          if (mounted) setState(() => _busy = false);
+                        }
                       },
                 icon: const Icon(Icons.autorenew_rounded, size: 17),
                 label: Text(AppLocalizations.of(context)!.certRegenFullBtn),

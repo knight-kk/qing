@@ -182,9 +182,6 @@
   "shell.menu.codec.unicode_esc": {
     "desc": "macOS 编解码菜单：Unicode 转义"
   },
-  "shell.menu.codec.url_params": {
-    "desc": "macOS 编解码菜单：URL 参数视图"
-  },
   "shell.menu.codec.xml_fmt": {
     "desc": "macOS 编解码菜单：XML 格式化"
   },
@@ -286,6 +283,12 @@
   },
   "shell.menu.file.close_window": {
     "desc": "macOS 文件菜单：关闭窗口（子窗聚焦时）"
+  },
+  "shell.menu.file.export_data": {
+    "desc": "File menu: Export configuration bundle"
+  },
+  "shell.menu.file.import_data": {
+    "desc": "File menu: Import configuration bundle"
   },
   "shell.menu.file.new_http": {
     "desc": "macOS 文件菜单：新建 HTTP"
@@ -641,13 +644,52 @@
   "shell.title.throttle": {
     "desc": "网络限制列表子窗标题"
   },
+  "shell.title.tool_base64": {
+    "desc": "Base64 编解码独立窗口标题"
+  },
+  "shell.title.tool_cipher": {
+    "desc": "对称加解密独立窗口标题"
+  },
+  "shell.title.tool_hash": {
+    "desc": "Hash 摘要独立窗口标题"
+  },
+  "shell.title.tool_hex": {
+    "desc": "Hex 编解码独立窗口标题"
+  },
+  "shell.title.tool_hmac": {
+    "desc": "HMAC 签名独立窗口标题"
+  },
+  "shell.title.tool_html": {
+    "desc": "HTML 实体编解码独立窗口标题"
+  },
+  "shell.title.tool_json": {
+    "desc": "JSON 格式化独立窗口标题"
+  },
+  "shell.title.tool_jwt": {
+    "desc": "JWT 解析独立窗口标题"
+  },
+  "shell.title.tool_page": {
+    "desc": "独立工具窗口默认标题"
+  },
+  "shell.title.tool_regex": {
+    "desc": "正则表达式测试独立窗口标题"
+  },
+  "shell.title.tool_timestamp": {
+    "desc": "时间戳转换独立窗口标题"
+  },
+  "shell.title.tool_unicode": {
+    "desc": "Unicode 转义独立窗口标题"
+  },
+  "shell.title.tool_url": {
+    "desc": "URL 编解码独立窗口标题"
+  },
+  "shell.title.tool_uuid": {
+    "desc": "UUID 生成独立窗口标题"
+  },
+  "shell.title.tool_xml": {
+    "desc": "XML 格式化独立窗口标题"
+  },
   "shell.title.upstream": {
     "desc": "二级代理子窗标题"
-  },
-  "shell.menu.file.export_data": {
-    "desc": "File menu: Export configuration bundle"
-  },
-  "shell.menu.file.import_data": {
-    "desc": "File menu: Import configuration bundle"
   }
 }

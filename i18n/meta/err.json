@@ -1,9 +1,36 @@
 {
+  "err.action_failed_with_reason": {
+    "desc": "某操作失败并附带分类及原始详情"
+  },
+  "err.cat_aborted": {
+    "desc": "请求被主动取消的分类标签"
+  },
+  "err.cat_decode": {
+    "desc": "响应体 JSON 解析失败分类标签"
+  },
+  "err.cat_http": {
+    "desc": "HTTP 错误状态分类标签"
+  },
+  "err.cat_timeout": {
+    "desc": "请求超时分类标签（无具体秒数）"
+  },
+  "err.cat_timeout_sec": {
+    "desc": "请求超时分类标签（含秒数）"
+  },
+  "err.cat_transport": {
+    "desc": "底层传输或网络连接失败分类标签"
+  },
+  "err.cat_unconfigured": {
+    "desc": "目标地址未配置（如协同地址为空）"
+  },
   "err.core_disconnected": {
     "desc": "前端请求内核连接失败提示（HTTP 层）",
     "platforms": [
       "web"
     ]
+  },
+  "err.init_flows_failed": {
+    "desc": "桌面端冷启动拉取初始会话失败提示"
   },
   "err.invalid_json": {
     "legacy": true
@@ -22,5 +49,17 @@
   },
   "err.method_not_allowed": {
     "legacy": true
+  },
+  "err.summary_with_detail": {
+    "desc": "错误分类与原始详情的紧凑拼接模板"
+  },
+  "err.target_collab_desktop": {
+    "desc": "请求目标归属：协同桌面端及地址"
+  },
+  "err.target_collab_unset": {
+    "desc": "请求目标归属：协同桌面端（未配置地址）"
+  },
+  "err.target_local_core": {
+    "desc": "请求目标归属：本机嵌入式内核"
   }
 }

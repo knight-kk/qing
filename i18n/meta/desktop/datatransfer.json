@@ -1,6 +1,27 @@
 {
+  "desktop.datatransfer.ai_hist_title": {
+    "desc": "历史记录区：AI 对话历史名称"
+  },
+  "desktop.datatransfer.all_exists": {
+    "desc": "导入弹窗：全部批次均已存在"
+  },
+  "desktop.datatransfer.badge_in_progress": {
+    "desc": "导出进度页：标题栏徽标"
+  },
+  "desktop.datatransfer.badge_merge": {
+    "desc": "导入弹窗：标题栏徽标（增量合并）"
+  },
+  "desktop.datatransfer.badge_no_ca": {
+    "desc": "导出弹窗：标题栏徽标（不含 CA 私钥）"
+  },
+  "desktop.datatransfer.badge_replace": {
+    "desc": "导入弹窗：标题栏徽标（替换覆盖）"
+  },
   "desktop.datatransfer.batch_exists": {
     "desc": "本机已存在，将跳过"
+  },
+  "desktop.datatransfer.batch_exists_replace": {
+    "desc": "导入弹窗：替换模式下已存在批次提示"
   },
   "desktop.datatransfer.batch_selected": {
     "desc": "已选 {sel} / {total} 个批次 · 约 {size}"
@@ -11,11 +32,23 @@
   "desktop.datatransfer.btn_cancel_export": {
     "desc": "导出进行中的取消按钮"
   },
+  "desktop.datatransfer.btn_cancel_import": {
+    "desc": "导入进度：取消按钮"
+  },
   "desktop.datatransfer.btn_change_dir": {
     "desc": "更改导出目录按钮"
   },
+  "desktop.datatransfer.btn_copy_path": {
+    "desc": "导出完成页：复制路径按钮"
+  },
+  "desktop.datatransfer.btn_done": {
+    "desc": "导出完成页：完成关闭按钮"
+  },
   "desktop.datatransfer.btn_export": {
     "desc": "导出配置包"
+  },
+  "desktop.datatransfer.btn_hide_batches": {
+    "desc": "导出/导入弹窗：收起抓包批次微调按钮"
   },
   "desktop.datatransfer.btn_import_start": {
     "desc": "开始导入"
@@ -26,11 +59,89 @@
   "desktop.datatransfer.btn_open_import": {
     "desc": "导入配置"
   },
+  "desktop.datatransfer.btn_pick_batches": {
+    "desc": "导出/导入弹窗：展开抓包批次微调按钮"
+  },
   "desktop.datatransfer.canceling": {
     "desc": "点击取消后等待后端清理临时文件时的状态"
   },
+  "desktop.datatransfer.cap_hist_count": {
+    "desc": "历史记录区：批次数摘要"
+  },
+  "desktop.datatransfer.cap_hist_title": {
+    "desc": "历史记录区：抓包历史批次名称"
+  },
+  "desktop.datatransfer.cfg_col_export": {
+    "desc": "导出弹窗：左栏标题"
+  },
+  "desktop.datatransfer.cfg_col_import": {
+    "desc": "导入弹窗：左栏标题"
+  },
   "desktop.datatransfer.cfg_selected": {
     "desc": "数据导出/导入：已选 {sel} / {total} 项"
+  },
+  "desktop.datatransfer.checking_conflicts": {
+    "desc": "导入按钮：预检冲突中"
+  },
+  "desktop.datatransfer.conflict_apply_all": {
+    "desc": "冲突弹窗：批量应用勾选框文案"
+  },
+  "desktop.datatransfer.conflict_btn_cancel": {
+    "desc": "冲突弹窗：取消导入按钮"
+  },
+  "desktop.datatransfer.conflict_btn_keep": {
+    "desc": "冲突弹窗：跳过保留本机按钮"
+  },
+  "desktop.datatransfer.conflict_btn_overwrite": {
+    "desc": "冲突弹窗：覆盖按钮"
+  },
+  "desktop.datatransfer.conflict_check_fail": {
+    "desc": "导入提示：冲突预检失败"
+  },
+  "desktop.datatransfer.conflict_counter": {
+    "desc": "冲突询问弹窗进度计数"
+  },
+  "desktop.datatransfer.conflict_incoming_lbl": {
+    "desc": "冲突弹窗：导入包版本标签"
+  },
+  "desktop.datatransfer.conflict_local_lbl": {
+    "desc": "冲突弹窗：本机版本标签"
+  },
+  "desktop.datatransfer.conflict_title": {
+    "desc": "冲突询问弹窗标题"
+  },
+  "desktop.datatransfer.copied_path": {
+    "desc": "导出完成页：已复制路径 Toast"
+  },
+  "desktop.datatransfer.count_flows_unit": {
+    "desc": "历史记录区：条数单位摘要"
+  },
+  "desktop.datatransfer.count_items_unit": {
+    "desc": "历史记录区：项数单位摘要"
+  },
+  "desktop.datatransfer.done_elapsed": {
+    "desc": "导出完成页：导出耗时标签"
+  },
+  "desktop.datatransfer.done_heading": {
+    "desc": "导出完成页：主标题"
+  },
+  "desktop.datatransfer.done_keep_open_tip": {
+    "desc": "导出完成页：底部说明"
+  },
+  "desktop.datatransfer.done_saved_tip": {
+    "desc": "导出完成页：已记住目录提示"
+  },
+  "desktop.datatransfer.done_size": {
+    "desc": "导出完成页：文件大小标签"
+  },
+  "desktop.datatransfer.done_title": {
+    "desc": "导出完成页：弹窗标题"
+  },
+  "desktop.datatransfer.drop_path_unavailable": {
+    "desc": "导入弹窗：拖入未能取得本地路径提示"
+  },
+  "desktop.datatransfer.drop_zip_only": {
+    "desc": "导入弹窗：拖入非 zip 文件提示"
   },
   "desktop.datatransfer.empty_batches": {
     "desc": "暂无抓包历史批次"
@@ -40,6 +151,9 @@
   },
   "desktop.datatransfer.excluded_note": {
     "desc": "不包含本机 CA 证书私钥、运行缓存与本机路径，可安全导入其他电脑"
+  },
+  "desktop.datatransfer.expand_toggle": {
+    "desc": "配置树：展开或折叠无障碍标签"
   },
   "desktop.datatransfer.export_canceled": {
     "desc": "导出被用户取消后的 Toast 提示"
@@ -83,17 +197,56 @@
   "desktop.datatransfer.grp_scripts": {
     "desc": "数据导出/导入：自定义脚本"
   },
+  "desktop.datatransfer.grpc_hist_title": {
+    "desc": "历史记录区：gRPC 调试历史名称"
+  },
   "desktop.datatransfer.hist_opt_title": {
     "desc": "历史记录（可选）"
+  },
+  "desktop.datatransfer.hist_optional": {
+    "desc": "导出/导入弹窗：历史记录可选标签"
+  },
+  "desktop.datatransfer.hist_title": {
+    "desc": "导出/导入弹窗：右栏历史记录标题"
+  },
+  "desktop.datatransfer.import_canceled": {
+    "desc": "导入进度：已取消提示"
+  },
+  "desktop.datatransfer.import_canceling": {
+    "desc": "导入进度：取消中"
   },
   "desktop.datatransfer.import_confirm": {
     "desc": "将按所选模块覆盖本地配置（自动先留一份备份），历史批次按 ID 增量合并，CA "
   },
+  "desktop.datatransfer.import_confirm_inc": {
+    "desc": "导入确认框：增量合并无冲突或已解决"
+  },
+  "desktop.datatransfer.import_confirm_inc_cfl": {
+    "desc": "导入确认框：增量合并含冲突决策汇总"
+  },
+  "desktop.datatransfer.import_confirm_replace": {
+    "desc": "导入确认框：替换覆盖（未选抓包历史）"
+  },
+  "desktop.datatransfer.import_confirm_replace_hist": {
+    "desc": "导入确认框：替换覆盖（含抓包历史）"
+  },
+  "desktop.datatransfer.import_desktop_only": {
+    "desc": "导入弹窗：非桌面壳无原生对话框提示"
+  },
   "desktop.datatransfer.import_fail": {
     "desc": "导入失败：{err}"
   },
+  "desktop.datatransfer.import_keep_note": {
+    "desc": "导入弹窗：左栏底部说明"
+  },
+  "desktop.datatransfer.import_keep_note_replace": {
+    "desc": "导入弹窗：替换模式下左侧底部提示"
+  },
   "desktop.datatransfer.import_meta_title": {
     "desc": "配置包信息"
+  },
+  "desktop.datatransfer.import_mode_lbl": {
+    "desc": "导入弹窗：模式切换标签"
   },
   "desktop.datatransfer.import_modules_title": {
     "desc": "选择要导入的模块"
@@ -103,6 +256,27 @@
   },
   "desktop.datatransfer.import_ok_batches": {
     "desc": "已导入配置（新增 {n} 个历史批次）"
+  },
+  "desktop.datatransfer.import_ok_detail": {
+    "desc": "导入完成详细提示"
+  },
+  "desktop.datatransfer.import_ok_replace": {
+    "desc": "导入完成提示：替换覆盖模式"
+  },
+  "desktop.datatransfer.import_stage_applying": {
+    "desc": "导入进度：解压应用阶段"
+  },
+  "desktop.datatransfer.import_stage_backing_up": {
+    "desc": "导入进度：备份阶段"
+  },
+  "desktop.datatransfer.import_stage_preparing": {
+    "desc": "导入进度：准备阶段"
+  },
+  "desktop.datatransfer.import_stage_reloading": {
+    "desc": "导入进度：重载生效阶段"
+  },
+  "desktop.datatransfer.import_summary_replace_mode": {
+    "desc": "导入弹窗底部汇总：替换模式"
   },
   "desktop.datatransfer.import_title": {
     "desc": "导入配置数据"
@@ -269,6 +443,21 @@
   "desktop.datatransfer.mod_scripts": {
     "desc": "自定义脚本（{n} 个文件）"
   },
+  "desktop.datatransfer.mode_desc_incremental": {
+    "desc": "导入弹窗：增量合并模式说明"
+  },
+  "desktop.datatransfer.mode_desc_replace": {
+    "desc": "导入弹窗：替换覆盖模式说明"
+  },
+  "desktop.datatransfer.mode_incremental": {
+    "desc": "导入弹窗：增量合并模式按钮"
+  },
+  "desktop.datatransfer.mode_replace": {
+    "desc": "导入弹窗：替换覆盖模式按钮"
+  },
+  "desktop.datatransfer.no_data": {
+    "desc": "导出/导入弹窗：历史分类无数据文案"
+  },
   "desktop.datatransfer.no_match_batches": {
     "desc": "未找到匹配的历史批次"
   },
@@ -287,6 +476,9 @@
   "desktop.datatransfer.pick_hint": {
     "desc": "点击选择或拖入 .zip 配置包"
   },
+  "desktop.datatransfer.pick_import_file": {
+    "desc": "导入弹窗：原生文件选择对话框标题"
+  },
   "desktop.datatransfer.prog_current": {
     "desc": "当前正在处理的模块"
   },
@@ -302,6 +494,9 @@
   "desktop.datatransfer.prog_speed": {
     "desc": "打包速率"
   },
+  "desktop.datatransfer.rest_hist_title": {
+    "desc": "历史记录区：REST 调试历史名称"
+  },
   "desktop.datatransfer.save_dir_invalid": {
     "desc": "上次保存目录失效时的提示"
   },
@@ -310,6 +505,9 @@
   },
   "desktop.datatransfer.save_dir_unset": {
     "desc": "未选择导出目录时的占位提示"
+  },
+  "desktop.datatransfer.save_to": {
+    "desc": "导出弹窗：保存位置标签"
   },
   "desktop.datatransfer.search_batches": {
     "desc": "搜索批次"
@@ -349,6 +547,27 @@
   },
   "desktop.datatransfer.stage_scanning": {
     "desc": "导出扫描阶段文案"
+  },
+  "desktop.datatransfer.summary_batches": {
+    "desc": "底部摘要：抓包批次数"
+  },
+  "desktop.datatransfer.summary_cfg": {
+    "desc": "底部摘要：配置项数"
+  },
+  "desktop.datatransfer.summary_export": {
+    "desc": "底部摘要：导出已选"
+  },
+  "desktop.datatransfer.summary_export_size": {
+    "desc": "底部摘要：导出已选含体积"
+  },
+  "desktop.datatransfer.summary_import": {
+    "desc": "底部摘要：导入将应用"
+  },
+  "desktop.datatransfer.summary_import_empty": {
+    "desc": "底部摘要：未选择导入项"
+  },
+  "desktop.datatransfer.summary_other_hist": {
+    "desc": "底部摘要：其他调试历史类数"
   },
   "desktop.datatransfer.unit_flows": {
     "desc": "条"

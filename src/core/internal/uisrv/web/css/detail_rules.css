@@ -68,14 +68,14 @@
   .bp-resp-empty{
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
     padding:48px 20px;text-align:center;color:var(--fg2);font-size:var(--fs-1);
-    animation:qmFadeIn var(--m-fast) var(--ease-enter);
   }
   .bp-resp-empty-acts{display:inline-flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;justify-content:center}
   .bp-resp-empty-acts[hidden]{display:none}
   .bp-diff-view{
     font-family:var(--mono,ui-monospace,Consolas,monospace);font-size:var(--fs-0);line-height:1.55;
-    animation:qmFadeIn var(--m-fast) var(--ease-enter);
   }
+  .bp-resp-empty.bp-anim-in,
+  .bp-diff-view.bp-anim-in{animation:qmFadeIn var(--m-fast) var(--ease-enter)}
   .bp-diff-head{
     display:flex;align-items:center;gap:14px;padding:6px 10px;
     border-bottom:1px solid var(--divider);background:var(--bg2);color:var(--fg2);
@@ -94,13 +94,13 @@
     margin-top:8px;padding:8px 10px;border:1px solid var(--divider);border-radius:var(--r-sm);
     background:var(--bg2);font-size:var(--fs-0);color:var(--fg2);display:flex;flex-direction:column;gap:4px;
   }
-  body.motion-eco .bp-resp-empty,
-  body.motion-eco .bp-diff-view{animation-duration:var(--m-micro)}
-  body.motion-reduced .bp-resp-empty,
-  body.motion-reduced .bp-diff-view{animation:none}
+  body.motion-eco .bp-resp-empty.bp-anim-in,
+  body.motion-eco .bp-diff-view.bp-anim-in{animation-duration:var(--m-micro)}
+  body.motion-reduced .bp-resp-empty.bp-anim-in,
+  body.motion-reduced .bp-diff-view.bp-anim-in{animation:none}
   @media (prefers-reduced-motion: reduce){
-    body[data-motion="system"] .bp-resp-empty,
-    body[data-motion="system"] .bp-diff-view{animation:none}
+    body[data-motion="system"] .bp-resp-empty.bp-anim-in,
+    body[data-motion="system"] .bp-diff-view.bp-anim-in{animation:none}
   }
 
   /* 方法徽章（请求区右上角） */
@@ -294,6 +294,13 @@
   @keyframes qdAreaSpin{to{transform:rotate(360deg)}}
   .qd-area-err-msg{color:var(--fg2);max-width:520px;word-break:break-word;line-height:1.6}
   .qd-area-acts{display:flex;gap:8px;align-items:center}
+  /* 大体积正文（>2MB）首段预览底部操作条与原始报文内联加载行 */
+  .qd-body-preview-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-top:8px;border-top:1px solid var(--line);background:var(--bg2);color:var(--fg2);font-size:var(--fs-1);border-radius:0 0 var(--r-sm) var(--r-sm);-webkit-user-select:none;user-select:none}
+  .qd-body-preview-msg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qd-body-preview-acts{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
+  .rawrow.rawrow-state{align-items:center;padding-block:6px;-webkit-user-select:none;user-select:none}
+  .rawrow-state .rawtext{display:inline-flex;align-items:center;gap:8px;color:var(--fg2)}
+  .rawrow-state .qd-area-spinner{width:12px;height:12px}
   body.motion-eco .qd-area-spinner{animation-duration:1.05s}
   body.motion-reduced .qd-area-loading{animation:none}
   body.motion-reduced .qd-area-spinner{animation:none;border-color:var(--accent);opacity:.65}
@@ -852,8 +859,8 @@
   /* 网关规则对话框（自包含：只用主题变量，不复用别处的类名，避免互相干扰） */
   #gwDlgOv{position:fixed;inset:0;background:var(--mask-modal);display:none;z-index:var(--z-dialog)}
   #gwDlgOv.show{display:block}
-  #gwDlg{position:fixed;inset:0;margin:auto;width:560px;max-width:92vw;height:fit-content;
-    max-height:86vh;overflow:hidden;color:var(--fg);
+  #gwDlg{position:fixed;top:var(--qdlg-top-anchor);bottom:auto;left:0;right:0;margin:0 auto;width:560px;max-width:92vw;height:fit-content;
+    max-height:calc(100vh - var(--qdlg-top-anchor) - 24px);overflow:hidden;color:var(--fg);
     display:none;flex-direction:column;z-index:calc(var(--z-dialog) + 1);font-size:var(--fs-2)}
   #gwDlg.show{display:flex}
   .gwd-head{display:flex;align-items:center;gap:8px;padding:12px 14px;font-weight:600;flex:0 0 auto}
@@ -924,28 +931,28 @@ body.mirrorwin #itcTabs{display:none !important}
   body.interceptwin .bodyrow{display:none !important}
   
 
-  /* 见 SPEC/ref §10 */
-  #qwPage{display:none;flex-direction:column;height:100vh;background:var(--bg);color:var(--fg);font-size:var(--fs-2)}
+  /* 二维码独立窗 (/qr)：通栏 44px 顶栏 + 上下布局（上输入下居中扫码卡片） */
+  #qwPage{display:none;flex-direction:column;height:100vh;background:var(--surface-0);color:var(--fg);font-size:var(--fs-2)}
   body.qrwin #qwPage{display:flex}
   body.qrwin{overflow:hidden}
   body.qrwin .menubar,body.qrwin .topbar,body.qrwin .filterbar,body.qrwin .main,
   body.qrwin .statusbar,body.qrwin #overlay,body.qrwin #setOverlay,
   body.qrwin .bodyrow{display:none !important}
-  .qrp-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 12px 12px;gap:6px}
-  .qrp-row{display:flex;align-items:center;gap:8px}
-  .qrp-lbl{color:var(--fg3);font-size:var(--fs-1)}
+  .qrp-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0;gap:0;background:var(--surface-0)}
+  .qrp-row{display:flex;align-items:center;gap:8px;flex:0 0 auto;height:32px;padding:0 12px;background:var(--surface-1);border-bottom:1px solid var(--divider)}
+  .qrp-lbl{color:var(--fg2);font-size:var(--fs-1);font-weight:600}
   .qrp-sp{flex:1}
-  .qrp-box{position:relative;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg2)}
-  .qrp-box textarea{width:100%;box-sizing:border-box;height:68px;resize:none;border:0;background:transparent;
-    color:var(--fg);font-family:var(--font-mono);font-size:var(--fs-2);
-    padding:8px 10px 20px;outline:none;line-height:1.5;display:block}
-  .qrp-count{position:absolute;right:8px;bottom:3px;font-size:var(--fs-1);color:var(--fg3);pointer-events:none}
-  .qrp-sel{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--fg);
-    padding:3px 8px;font-size:var(--fs-2);outline:none}
+  .qrp-box{position:relative;flex:0 0 auto;border:0;border-bottom:1px solid var(--hairline);border-radius:0;background:var(--surface-0)}
+  .qrp-box textarea{width:100%;box-sizing:border-box;height:84px;resize:none;border:0;background:transparent;
+    color:var(--fg);font-family:var(--font-mono);font-size:12.5px;
+    padding:10px 14px;outline:none;line-height:1.55;display:block}
+  .qrp-count{font-size:var(--fs-0);color:var(--fg3);font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .qrp-sel{background:var(--surface-0);border:1px solid var(--hairline);border-radius:var(--r-md);color:var(--fg);
+    padding:3px 8px;font-size:var(--fs-1);outline:none}
   .qrp-sel:focus{border-color:var(--accent)}
   .qrp-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
-    border:1px solid var(--line);border-radius:var(--r-md);background:#fff;overflow:auto} /* ssot-allow: 物理内容色（二维码扫码白底） */
-  .qrp-stage svg{display:block}
+    padding:18px;border:0;border-radius:0;background:var(--surface-0);overflow:auto}
+  .qrp-stage svg{display:block;padding:14px;border-radius:var(--r-xl);background:#fff;border:1px solid var(--hairline);box-shadow:var(--sh-2)} /* ssot-allow: 物理内容色（二维码扫码白底） */
   .qrp-empty{color:var(--fg3);font-size:var(--fs-1)}
   /* ---------- 独立「AI 助手」窗口----------
      对齐 SPEC §5/§6 的前端形态：顶部会话条（模型 + 权限档）→ 选中会话 chip 条 →

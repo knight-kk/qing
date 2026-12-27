@@ -234,7 +234,7 @@ async function setAiTaskDelete(id){
 // 只刷新任务表（不动其它表单字段 —— 运行完只想更新「上次运行」）。
 async function setAiTaskRefresh(){
   try{
-    const res = await fetch(CORE + '/api/ai/config', {cache: 'no-store'});
+    const res = await coreFetch(CORE + '/api/ai/config', {cache: 'no-store'});
     if(!res.ok) return;
     const j = await res.json();
     setAiS.tasks = (((j && j.config) || {}).tasks || []).map(function(t){ return Object.assign({}, t); });
@@ -247,7 +247,7 @@ async function setAiTaskRun(id, ansEl, btn){
   if(ansEl){ ansEl.hidden = false; ansEl.textContent = QI18N.t('ait.running'); }
   setAiStatus(QI18N.t('ait.task_running'), false);
   try{
-    const res = await fetch(CORE + '/api/ai/tasks/run', {
+    const res = await coreFetch(CORE + '/api/ai/tasks/run', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({id: id})
@@ -813,16 +813,39 @@ function consumeSettingsGoto(){
   try{ localStorage.removeItem('qing.settings.goto'); }catch(e){}
   const targetEl = document.querySelector(key);
   if(!targetEl) return;
+  // qsel 会隐藏原生 select 并以 <id>-qsel 接管可见交互控件，跳转定位需优先指向可见触发器
+  let focusEl = targetEl;
+  if(targetEl.classList && targetEl.classList.contains('qsel-hidden') && targetEl.id){
+    const proxyBtn = document.getElementById(targetEl.id + '-qsel');
+    if(proxyBtn) focusEl = proxyBtn;
+  }
+  const rowEl = (focusEl.closest && focusEl.closest('.set-item'))
+    || (targetEl.closest && targetEl.closest('.set-item'))
+    || focusEl;
   const pane = targetEl.closest ? targetEl.closest('[data-setpane]') : null;
   if(pane){
     const paneId = pane.getAttribute('data-setpane');
     if(paneId) setNavSwitch(paneId, { keepScroll: true, expandParent: setIsAiNav(paneId) });
   }
   setTimeout(function(){
-    try{ targetEl.scrollIntoView({block: 'center'}); }catch(e){}
+    const reduced = document.body.classList.contains('motion-reduced')
+      || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    try{ rowEl.scrollIntoView({block: 'center', behavior: reduced ? 'auto' : 'smooth'}); }catch(e){}
     try{
-      if(targetEl.matches && targetEl.matches('input,textarea,select')) targetEl.focus();
+      if(focusEl.matches && focusEl.matches('input,textarea,select,button,[tabindex]') && !focusEl.hidden){
+        focusEl.focus({ preventScroll: true });
+      }
     }catch(e){}
+    if(rowEl.classList && rowEl.classList.contains('set-item')){
+      if(rowEl._gotoFlashTimer){ clearTimeout(rowEl._gotoFlashTimer); rowEl._gotoFlashTimer = null; }
+      rowEl.classList.remove('set-goto-flash');
+      void rowEl.offsetWidth;
+      rowEl.classList.add('set-goto-flash');
+      rowEl._gotoFlashTimer = setTimeout(function(){
+        rowEl._gotoFlashTimer = null;
+        if(rowEl.isConnected) rowEl.classList.remove('set-goto-flash');
+      }, 1600);
+    }
   }, 60);
 }
 /* ==================== /ai：按来源回源取完整 Flow ====================
@@ -872,7 +895,7 @@ async function aiCollectFlows(items, signal){
     let f = null;
     try{
       const opts = signal ? {cache: 'no-store', signal: signal} : {cache: 'no-store'};
-      const res = await fetch(url, opts);
+      const res = await coreFetch(url, opts);
       if(res.ok){ const j = await res.json(); if(j && j.id) f = j; }
     }catch(e){
       if((signal && signal.aborted) || (e && e.name === 'AbortError')){

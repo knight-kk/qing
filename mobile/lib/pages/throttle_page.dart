@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
@@ -61,16 +63,8 @@ class _ThrottlePageState extends State<ThrottlePage> {
       _loadError = null;
     });
     try {
-      final cfg = await widget.ctrl.rulesApi.fetchThrottleOrNull();
+      final cfg = await widget.ctrl.rulesApi.fetchThrottleChecked();
       if (!mounted) return;
-      if (cfg == null) {
-        setState(() {
-          _loading = false;
-          _loaded = false;
-          _loadError = LocaleController.currentL10n.throttleLoadErrLock;
-        });
-        return;
-      }
       List<ThrottlePresetItem> presets = const [];
       try {
         presets = await widget.ctrl.rulesApi.fetchThrottlePresets();
@@ -153,19 +147,69 @@ class _ThrottlePageState extends State<ThrottlePage> {
   }
 
   Future<void> _exportThrottle() async {
-    final raw = await widget.ctrl.rulesApi.exportThrottleConfig();
-    if (!mounted) return;
-    if (raw == null || raw.isEmpty) {
-      _snack(LocaleController.currentL10n.throttleExportFail);
-      return;
-    }
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: 'qing-throttle.json',
-      content: raw,
-      share: true,
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.22,
+      detail: 'qing-throttle.json',
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.65,
     );
-    if (!mounted) return;
-    _snack(res['ok'] == true ? LocaleController.currentL10n.throttleExportedShare : LocaleController.currentL10n.captureListExportFailErr('${res['error']}'));
+    try {
+      final raw = await widget.ctrl.rulesApi.exportThrottleConfig();
+      if (raw == null || raw.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.throttleExportFail,
+            code: 'export_throttle_empty',
+          ),
+        );
+        return;
+      }
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: 'qing-throttle.json',
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: 'qing-throttle.json',
+        content: raw,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.throttleExportedShare;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_throttle_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_throttle_exception',
+        ),
+      );
+    }
   }
 
   Future<void> _importThrottle() async {
@@ -177,14 +221,51 @@ class _ThrottlePageState extends State<ThrottlePage> {
       }
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final content = (picked['content'] as String?) ?? '';
-    final res = await widget.ctrl.rulesApi.importThrottleConfig(content);
-    if (!mounted) return;
-    if (res['ok'] == true) {
-      _snack(LocaleController.currentL10n.throttleImportedCount('${res['profiles'] ?? 0}'));
-      await _load();
-    } else {
-      _snack(LocaleController.currentL10n.commonImportFailedErr('${res['error'] ?? LocaleController.currentL10n.throttleUnsupportedFmt}'));
+    final name = (picked['name'] as String?) ?? 'qing-throttle.json';
+    CertProgressController.instance.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.24,
+      detail: name,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.88,
+    );
+    try {
+      final res = await widget.ctrl.rulesApi.importThrottleConfig(content);
+      if (res['ok'] == true) {
+        final msg = l10n.throttleImportedCount('${res['profiles'] ?? 0}');
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) {
+          _snack(msg);
+          await _load();
+        }
+      } else {
+        final err = '${res['error'] ?? l10n.throttleUnsupportedFmt}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(err),
+            detail: err,
+            code: 'import_throttle_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.commonImportFailedErr('$e'),
+          detail: '$e',
+          code: 'import_throttle_exception',
+        ),
+      );
     }
   }
 

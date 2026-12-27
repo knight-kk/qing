@@ -5,11 +5,25 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/uisrv"
 )
+
+func resolveExplorerExe() string {
+	if winDir := os.Getenv("WINDIR"); winDir != "" {
+		cand := filepath.Join(winDir, "explorer.exe")
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
+	}
+	if p, err := exec.LookPath("explorer.exe"); err == nil {
+		return p
+	}
+	return "explorer.exe"
+}
 
 // newRevealHook 返回「在资源管理器中定位」实现。
 //
@@ -28,19 +42,20 @@ func newRevealHook() uisrv.RevealHook {
 		if err != nil {
 			abs = path
 		}
+		explorerExe := resolveExplorerExe()
 		if _, statErr := os.Stat(abs); statErr != nil {
 			// 文件已被移动/删除：退回「打开所在目录」，比直接报错有用
 			dir := filepath.Dir(abs)
 			if st2, e2 := os.Stat(dir); e2 != nil || !st2.IsDir() {
 				return errors.New(shellT(i18n.KeyShellErrFileAndDirMissing))
 			}
-			return startDetachedCommand("explorer.exe", dir)
+			return startDetachedGUI(explorerExe, buildExplorerRevealCmdLine(dir, true))
 		}
 		// 传进来的是目录⇒ 直接打开它，
 		// 而不是 /select 选中它（那只会打开父目录并把这一项高亮）。
 		if st, err := os.Stat(abs); err == nil && st.IsDir() {
-			return startDetachedCommand("explorer.exe", abs)
+			return startDetachedGUI(explorerExe, buildExplorerRevealCmdLine(abs, true))
 		}
-		return startDetachedCommand("explorer.exe", "/select,"+abs)
+		return startDetachedGUI(explorerExe, buildExplorerRevealCmdLine(abs, false))
 	}
 }

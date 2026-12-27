@@ -17,26 +17,72 @@ enum CollabPreflightState {
   unreachable,
 }
 
+/// 协同目标在线状态枚举（供模式切换面板、切换目标弹窗与首页左上角胶囊统一复用）。
+enum TargetPresenceState {
+  unknown,
+  checking,
+  onlineCapturing, // Qing 在线抓包中 / 外部代理可达
+  onlineStandby, // Qing 在线但未开启抓包
+  offline, // 未抓包常态不可达
+  fault, // 仅协同抓包中异常断连
+}
+
+/// 单个已保存协同目标的在线探测快照（带 15s 短缓存时间戳与端点签名）。
+class TargetPresenceSnapshot {
+  final TargetPresenceState state;
+  final int? latencyMs;
+  final bool isQing;
+  final String error;
+  final DateTime? checkedAt;
+  final String targetKey;
+
+  const TargetPresenceSnapshot({
+    required this.state,
+    this.latencyMs,
+    this.isQing = true,
+    this.error = '',
+    this.checkedAt,
+    this.targetKey = '',
+  });
+}
+
+/// 统一目标探测结果（自动识别 Qing 桌面端与标准 HTTP/SOCKS5 外部代理）。
+class TargetProbeResult {
+  final bool ok;
+  final bool isQing;
+  final String proxyAddr;
+  final String controlAddr;
+  final String desktopId;
+  final String defaultName;
+  final String caSha256;
+  final String caHashFile;
+  final bool capturing;
+  final int? latencyMs;
+  final String error;
+
+  const TargetProbeResult({
+    required this.ok,
+    this.isQing = false,
+    this.proxyAddr = '',
+    this.controlAddr = '',
+    this.desktopId = '',
+    this.defaultName = '',
+    this.caSha256 = '',
+    this.caHashFile = '',
+    this.capturing = false,
+    this.latencyMs,
+    this.error = '',
+  });
+}
+
 class CaptureController extends ChangeNotifier {
   final KernelApi api = KernelApi();
   final KernelApi desktopApi = KernelApi(collabMode: true);
-  final DesktopEndpointStore endpointStore = DesktopEndpointStore();
-  final Map<String, bool> endpointProbeStates = {};
 
-  List<GroupedDesktopTarget> get groupedDesktops => endpointStore.groupDesktops(
+  List<DesktopProfile> get savedTargets => deduplicateDesktops(
         prefs.desktops,
         activeDesktopId: prefs.activeDesktopId,
-        probeResults: endpointProbeStates,
       );
-
-  GroupedDesktopTarget? get activeGroupedDesktop {
-    final list = groupedDesktops;
-    if (list.isEmpty) return null;
-    for (final g in list) {
-      if (g.isGroupActive) return g;
-    }
-    return list.first;
-  }
 
   CaptureStatus status = const CaptureStatus();
   CapturePrefs prefs = const CapturePrefs();
@@ -71,10 +117,237 @@ class CaptureController extends ChangeNotifier {
   int _preflightSeq = 0;
   String _preflightTargetKey = '';
 
+  // 已保存目标批量在线探测缓存（15s 短缓存，双向复用首页预检结果避免闪烁）
+  static const Duration targetPresenceCacheTtl = Duration(seconds: 15);
+  @visibleForTesting
+  DateTime Function() presenceClock = DateTime.now;
+  final ValueNotifier<int> targetPresenceVersion = ValueNotifier<int>(0);
+  final Map<String, TargetPresenceSnapshot> _targetPresence = {};
+  final Map<String, int> _targetProbeSeq = {};
+
   bool get isCollabPreflightBlockingStart =>
       prefs.mode == 'collaborative' &&
       !status.capturing &&
       collabPreflightState == CollabPreflightState.unreachable;
+
+  bool get isProbingAnyTarget => savedTargets.any(
+        (t) => presenceForTarget(t).state == TargetPresenceState.checking,
+      );
+
+  /// 首页左上角胶囊在协同模式下的状态标志映射（常态离线灰环、故障断连才亮红）。
+  TargetPresenceState get topCapsulePresenceState {
+    if (prefs.mode != 'collaborative') {
+      return status.capturing
+          ? TargetPresenceState.onlineCapturing
+          : TargetPresenceState.offline;
+    }
+    if (prefs.collabAddr.trim().isEmpty) {
+      return TargetPresenceState.offline;
+    }
+    if (status.capturing) {
+      if (isCollabConnecting || collabAlertKind == 'reconnecting') {
+        return TargetPresenceState.checking;
+      }
+      if (collabAlertKind == 'desktop_stopped' ||
+          collabAlertKind == 'ip_changed') {
+        return TargetPresenceState.onlineStandby;
+      }
+      if (collabAlertKind.isNotEmpty) {
+        return TargetPresenceState.fault;
+      }
+      return TargetPresenceState.onlineCapturing;
+    }
+    return switch (collabPreflightState) {
+      CollabPreflightState.checking => TargetPresenceState.checking,
+      CollabPreflightState.ready => TargetPresenceState.onlineCapturing,
+      CollabPreflightState.desktopStopped => TargetPresenceState.onlineStandby,
+      CollabPreflightState.unreachable ||
+      CollabPreflightState.unconfigured =>
+        TargetPresenceState.offline,
+    };
+  }
+
+  String targetPresenceKey(DesktopProfile target) =>
+      '${target.id}|${target.kind}|${target.normalizedProxyType}|${normalizeProxyAddrKey(target.proxyAddr)}|${target.effectiveControlAddr.trim()}|${target.username.trim()}|${target.hasPassword}';
+
+  TargetPresenceSnapshot presenceForTarget(DesktopProfile target) {
+    final snap = _targetPresence[target.id];
+    if (snap != null && snap.targetKey == targetPresenceKey(target)) {
+      return snap;
+    }
+    return TargetPresenceSnapshot(
+      state: TargetPresenceState.unknown,
+      isQing: target.isQingDesktop,
+      targetKey: targetPresenceKey(target),
+    );
+  }
+
+  bool isTargetPresenceFresh(
+    DesktopProfile target, {
+    Duration ttl = targetPresenceCacheTtl,
+  }) {
+    final snap = presenceForTarget(target);
+    if (snap.state == TargetPresenceState.unknown ||
+        snap.state == TargetPresenceState.checking ||
+        snap.checkedAt == null) {
+      return false;
+    }
+    return presenceClock().difference(snap.checkedAt!) < ttl;
+  }
+
+  void _bumpTargetPresence() {
+    if (_disposed) return;
+    targetPresenceVersion.value++;
+  }
+
+  void _recordTargetPresence(
+    DesktopProfile target,
+    TargetPresenceSnapshot snap, {
+    bool notify = true,
+  }) {
+    _targetPresence[target.id] = snap;
+    if (notify) {
+      _bumpTargetPresence();
+    }
+  }
+
+  TargetPresenceSnapshot _presenceFromProbe(
+    DesktopProfile target,
+    TargetProbeResult probe, {
+    DateTime? now,
+  }) {
+    final ts = now ?? presenceClock();
+    final key = targetPresenceKey(target);
+    if (!probe.ok) {
+      return TargetPresenceSnapshot(
+        state: TargetPresenceState.offline,
+        isQing: target.isQingDesktop,
+        error: probe.error,
+        checkedAt: ts,
+        targetKey: key,
+      );
+    }
+    if (probe.isQing) {
+      return TargetPresenceSnapshot(
+        state: probe.capturing
+            ? TargetPresenceState.onlineCapturing
+            : TargetPresenceState.onlineStandby,
+        isQing: true,
+        checkedAt: ts,
+        targetKey: key,
+      );
+    }
+    return TargetPresenceSnapshot(
+      state: TargetPresenceState.onlineCapturing,
+      isQing: false,
+      latencyMs: probe.latencyMs,
+      checkedAt: ts,
+      targetKey: key,
+    );
+  }
+
+  void _applyCachedPresenceToPreflight(
+    DesktopProfile target,
+    TargetPresenceSnapshot snap,
+  ) {
+    _preflightSeq++;
+    _preflightTargetKey = _currentPreflightTargetKey();
+    switch (snap.state) {
+      case TargetPresenceState.onlineCapturing:
+        collabPreflightState = CollabPreflightState.ready;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = snap.isQing ? null : snap.latencyMs;
+      case TargetPresenceState.onlineStandby:
+        collabPreflightState = CollabPreflightState.desktopStopped;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = null;
+      case TargetPresenceState.offline:
+      case TargetPresenceState.fault:
+        collabPreflightState = CollabPreflightState.unreachable;
+        collabPreflightMessage = snap.error.isNotEmpty
+            ? snap.error
+            : LocaleController.currentL10n.commonNoResponse;
+        collabPreflightLatencyMs = null;
+      case TargetPresenceState.checking:
+        collabPreflightState = CollabPreflightState.checking;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = null;
+      case TargetPresenceState.unknown:
+        collabPreflightState = CollabPreflightState.unconfigured;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = null;
+    }
+  }
+
+  /// 并发探测全部已保存目标在线状态（默认复用 15s 短缓存，每个目标返回后增量刷新 UI）。
+  Future<void> probeSavedTargets({
+    bool force = false,
+    int timeoutMs = 1500,
+  }) async {
+    if (_disposed) return;
+    final targets = savedTargets;
+    final validIds = targets.map((t) => t.id).toSet();
+    final beforeLen = _targetPresence.length;
+    _targetPresence.removeWhere((id, _) => !validIds.contains(id));
+    _targetProbeSeq.removeWhere((id, _) => !validIds.contains(id));
+    if (targets.isEmpty) {
+      if (_targetPresence.length != beforeLen) {
+        _bumpTargetPresence();
+      }
+      return;
+    }
+
+    final futures = <Future<void>>[];
+    for (final target in targets) {
+      if (!force) {
+        if (isTargetPresenceFresh(target)) continue;
+        if (presenceForTarget(target).state == TargetPresenceState.checking) {
+          continue;
+        }
+      }
+      futures.add(_probeSingleSavedTarget(target, timeoutMs: timeoutMs));
+    }
+    if (futures.isEmpty) return;
+    await Future.wait(futures);
+  }
+
+  Future<void> _probeSingleSavedTarget(
+    DesktopProfile target, {
+    int timeoutMs = 1500,
+  }) async {
+    final seq = (_targetProbeSeq[target.id] ?? 0) + 1;
+    _targetProbeSeq[target.id] = seq;
+    final key = targetPresenceKey(target);
+    _recordTargetPresence(
+      target,
+      TargetPresenceSnapshot(
+        state: TargetPresenceState.checking,
+        isQing: target.isQingDesktop,
+        targetKey: key,
+      ),
+    );
+
+    final probe = await probeTarget(
+      rawAddr: target.proxyAddr,
+      proxyType: target.normalizedProxyType,
+      username: target.username,
+      profileId: target.id,
+      hasStoredPassword: target.hasPassword,
+      timeoutMs: timeoutMs,
+    );
+    if (_disposed || _targetProbeSeq[target.id] != seq) return;
+
+    final snap = _presenceFromProbe(target, probe);
+    _recordTargetPresence(target, snap);
+
+    // 双向回写当前活跃目标预检态，使首页卡片与左上角胶囊即时保持一致。
+    if (prefs.mode == 'collaborative' &&
+        !status.capturing &&
+        prefs.activeDesktopId == target.id) {
+      _applyCachedPresenceToPreflight(target, snap);
+      _bumpStatus();
+    }
+  }
 
   String _currentPreflightTargetKey() {
     final active = prefs.activeDesktop;
@@ -94,18 +367,6 @@ class CaptureController extends ChangeNotifier {
     }
   }
 
-  void _applyEndpointProbeState(String probeKey, bool ok) {
-    if (probeKey.isEmpty) return;
-    endpointProbeStates[probeKey] = ok;
-  }
-
-  String _activeEndpointProbeKey() {
-    final active = prefs.activeDesktop;
-    final addr = prefs.collabAddr.trim().toLowerCase();
-    if (active == null || addr.isEmpty) return '';
-    return '${desktopGroupKey(active)}|$addr';
-  }
-
   /// 由配对/编辑流程写入已探测的预检快照，避免切回抓包页重复探测或闪回旧状态。
   void setCollabPreflightSnapshot({
     required CollabPreflightState state,
@@ -117,11 +378,248 @@ class CaptureController extends ChangeNotifier {
     collabPreflightState = state;
     collabPreflightMessage = message;
     collabPreflightLatencyMs = latencyMs;
+    final active = prefs.activeDesktop;
+    if (active != null && state != CollabPreflightState.unconfigured) {
+      _targetProbeSeq[active.id] = (_targetProbeSeq[active.id] ?? 0) + 1;
+      final pState = switch (state) {
+        CollabPreflightState.ready => TargetPresenceState.onlineCapturing,
+        CollabPreflightState.desktopStopped =>
+          TargetPresenceState.onlineStandby,
+        CollabPreflightState.checking => TargetPresenceState.checking,
+        CollabPreflightState.unreachable => TargetPresenceState.offline,
+        CollabPreflightState.unconfigured => TargetPresenceState.unknown,
+      };
+      _recordTargetPresence(
+        active,
+        TargetPresenceSnapshot(
+          state: pState,
+          isQing: active.isQingDesktop,
+          latencyMs: active.isQingDesktop ? null : latencyMs,
+          error: message,
+          checkedAt:
+              state == CollabPreflightState.checking ? null : presenceClock(),
+          targetKey: targetPresenceKey(active),
+        ),
+      );
+    }
     _bumpStatus();
   }
 
-  /// 未抓包时快速预检协同目标（Qing 桌面端 / 外部代理）。
-  /// 采用单次短超时探测 + 序列号防竞态，确保切换后不拖沓、不闪回“就绪”。
+  /// 统一自动探测目标能力：
+  /// - 无认证 HTTP 地址：优先按精准端口探测 Qing 桌面端；未命中且含明确端口时自动降级探测标准 HTTP 代理；
+  /// - SOCKS5 或带认证凭据：直接走外部代理协议握手探测。
+  Future<TargetProbeResult> probeTarget({
+    required String rawAddr,
+    String proxyType = 'http',
+    String username = '',
+    String password = '',
+    String profileId = '',
+    bool hasStoredPassword = false,
+    bool clearPassword = false,
+    int timeoutMs = 2000,
+  }) async {
+    final trimmed = rawAddr.trim();
+    final l10n = LocaleController.currentL10n;
+    if (trimmed.isEmpty) {
+      return TargetProbeResult(ok: false, error: l10n.collabErrInvalidAddr);
+    }
+
+    final normProto =
+        proxyType.toLowerCase() == 'socks5' ? 'socks5' : 'http';
+    final hasAuth = username.trim().isNotEmpty ||
+        password.isNotEmpty ||
+        (hasStoredPassword && !clearPassword);
+    final normAddr = normalizeProxyAddrKey(trimmed);
+    final parts = splitHostPort(normAddr);
+    final hasExplicitPort = parts.port.isNotEmpty;
+    final timeoutDur = Duration(milliseconds: timeoutMs + 400);
+
+    if (normProto == 'http' && !hasAuth) {
+      String pingErr = '';
+      try {
+        final ping =
+            await NativeBridge.pingDesktop(trimmed).timeout(timeoutDur);
+        if (ping['ok'] == true) {
+          final info = (ping['info'] as Map?) ?? const {};
+          final proxyAddr =
+              ((info['proxyAddr'] as String?) ?? '').trim().isNotEmpty
+                  ? (info['proxyAddr'] as String).trim()
+                  : normAddr;
+          final uiPort = (info['uiPort'] as num?)?.toInt() ?? 9001;
+          final controlAddr =
+              ((info['controlAddr'] as String?) ?? '').trim().isNotEmpty
+                  ? (info['controlAddr'] as String).trim()
+                  : replaceAddressPort(proxyAddr, uiPort);
+          final name = ((info['name'] as String?) ?? '').trim();
+          return TargetProbeResult(
+            ok: true,
+            isQing: true,
+            proxyAddr: proxyAddr,
+            controlAddr: controlAddr,
+            desktopId: ((info['desktopId'] as String?) ?? '').trim(),
+            defaultName: name.isNotEmpty ? name : proxyAddr,
+            caSha256: ((info['caSha256'] as String?) ?? '')
+                .trim()
+                .replaceAll(':', '')
+                .toUpperCase(),
+            caHashFile: ((info['caHashFile'] as String?) ?? '').trim(),
+            capturing: info['capturing'] == true,
+          );
+        }
+        pingErr = ((ping['error'] as String?) ?? '').trim();
+      } on TimeoutException {
+        pingErr = l10n.captureListCollabPreflightTimeout;
+      } catch (e) {
+        pingErr = '$e';
+      }
+
+      if (!hasExplicitPort) {
+        return TargetProbeResult(
+          ok: false,
+          error: pingErr.isNotEmpty ? pingErr : l10n.commonNoResponse,
+        );
+      }
+
+      try {
+        final ext = await NativeBridge.probeExternalProxy(
+          proxyType: 'http',
+          proxyAddr: normAddr,
+          timeoutMs: timeoutMs,
+        ).timeout(timeoutDur);
+        if (ext['ok'] == true) {
+          final latency = (ext['latencyMs'] as num?)?.toInt();
+          return TargetProbeResult(
+            ok: true,
+            isQing: false,
+            proxyAddr: normAddr,
+            defaultName: normAddr,
+            latencyMs: (latency != null && latency >= 0) ? latency : null,
+          );
+        }
+        final extErr = ((ext['error'] as String?) ?? '').trim();
+        return TargetProbeResult(
+          ok: false,
+          error: extErr.isNotEmpty
+              ? extErr
+              : (pingErr.isNotEmpty ? pingErr : l10n.commonNoResponse),
+        );
+      } on TimeoutException {
+        return TargetProbeResult(
+          ok: false,
+          error: l10n.captureListCollabPreflightTimeout,
+        );
+      } catch (e) {
+        return TargetProbeResult(ok: false, error: '$e');
+      }
+    }
+
+    if (!hasExplicitPort) {
+      return TargetProbeResult(ok: false, error: l10n.collabErrNeedPort);
+    }
+
+    try {
+      final ext = await NativeBridge.probeExternalProxy(
+        proxyType: normProto,
+        proxyAddr: normAddr,
+        username: username.trim(),
+        password: password,
+        profileId: profileId,
+        clearPassword: clearPassword,
+        timeoutMs: timeoutMs,
+      ).timeout(timeoutDur);
+      if (ext['ok'] == true) {
+        final latency = (ext['latencyMs'] as num?)?.toInt();
+        return TargetProbeResult(
+          ok: true,
+          isQing: false,
+          proxyAddr: normAddr,
+          defaultName: normAddr,
+          latencyMs: (latency != null && latency >= 0) ? latency : null,
+        );
+      }
+      final err = ((ext['error'] as String?) ?? '').trim();
+      return TargetProbeResult(
+        ok: false,
+        error: err.isNotEmpty ? err : l10n.commonNoResponse,
+      );
+    } on TimeoutException {
+      return TargetProbeResult(
+        ok: false,
+        error: l10n.captureListCollabPreflightTimeout,
+      );
+    } catch (e) {
+      return TargetProbeResult(ok: false, error: '$e');
+    }
+  }
+
+  /// 将动态探测出的能力变更（Qing ↔ 外部代理，或元数据变化）原位回写到当前活跃目标。
+  Future<void> _syncProbedCapabilityToActive(
+    DesktopProfile active,
+    TargetProbeResult probe,
+  ) async {
+    if (!probe.ok) return;
+    if (probe.isQing) {
+      final needSync = !active.isQingDesktop ||
+          (probe.desktopId.isNotEmpty &&
+              probe.desktopId.toLowerCase() !=
+                  active.desktopId.trim().toLowerCase()) ||
+          (probe.proxyAddr.isNotEmpty &&
+              normalizeProxyAddrKey(probe.proxyAddr) !=
+                  normalizeProxyAddrKey(active.proxyAddr)) ||
+          (probe.controlAddr.isNotEmpty &&
+              probe.controlAddr != active.effectiveControlAddr) ||
+          (probe.defaultName.isNotEmpty &&
+              probe.defaultName != active.defaultName) ||
+          (probe.caSha256.isNotEmpty &&
+              probe.caSha256 !=
+                  active.caSha256.trim().replaceAll(':', '').toUpperCase()) ||
+          (probe.caHashFile.isNotEmpty &&
+              probe.caHashFile != active.caHashFile);
+      if (!needSync) return;
+      try {
+        await upsertDesktop(
+          id: active.id,
+          proxyAddr:
+              probe.proxyAddr.isNotEmpty ? probe.proxyAddr : active.proxyAddr,
+          controlAddr: probe.controlAddr,
+          defaultName: probe.defaultName.isNotEmpty
+              ? probe.defaultName
+              : active.defaultName,
+          desktopId:
+              probe.desktopId.isNotEmpty ? probe.desktopId : active.desktopId,
+          caSha256:
+              probe.caSha256.isNotEmpty ? probe.caSha256 : active.caSha256,
+          caHashFile: probe.caHashFile.isNotEmpty
+              ? probe.caHashFile
+              : active.caHashFile,
+          kind: 'qing',
+          setActive: true,
+          switchMode: prefs.mode == 'collaborative',
+        );
+      } catch (_) {}
+    } else if (active.isQingDesktop) {
+      // 原 Qing 目标当前端口已换为标准外部代理：自动切换为外部代理并保留备注名。
+      try {
+        await upsertDesktop(
+          id: active.id,
+          proxyAddr:
+              probe.proxyAddr.isNotEmpty ? probe.proxyAddr : active.proxyAddr,
+          controlAddr: '',
+          defaultName: active.defaultName.isNotEmpty
+              ? active.defaultName
+              : active.proxyAddr,
+          kind: 'generic',
+          proxyType: 'http',
+          username: '',
+          clearPassword: true,
+          setActive: true,
+          switchMode: prefs.mode == 'collaborative',
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// 未抓包时快速预检连接目标，并自动识别该端口当前为 Qing 桌面端或外部代理。
   Future<void> runCollabPreflight({bool force = false}) async {
     if (_disposed || prefs.mode != 'collaborative' || status.capturing) {
       return;
@@ -146,157 +644,82 @@ class CaptureController extends ChangeNotifier {
 
     final mySeq = ++_preflightSeq;
     final active = prefs.activeDesktop;
-    final isQing = active?.isQingDesktop ?? true;
-    final ctrlAddr = prefs.effectiveCollabControlAddr.trim();
-    final probeKey = _activeEndpointProbeKey();
 
     collabPreflightState = CollabPreflightState.checking;
     collabPreflightMessage = '';
     collabPreflightLatencyMs = null;
     _preflightTargetKey = targetKey;
+    if (active != null) {
+      _targetProbeSeq[active.id] = (_targetProbeSeq[active.id] ?? 0) + 1;
+      _recordTargetPresence(
+        active,
+        TargetPresenceSnapshot(
+          state: TargetPresenceState.checking,
+          isQing: active.isQingDesktop,
+          targetKey: targetPresenceKey(active),
+        ),
+      );
+    }
     _bumpStatus();
 
-    final l10n = LocaleController.currentL10n;
-    try {
-      if (!isQing && active != null) {
-        final res = await NativeBridge.probeExternalProxy(
-          proxyType: active.normalizedProxyType,
-          proxyAddr: active.proxyAddr,
-          username: active.username,
-          profileId: active.id,
-          timeoutMs: 1800,
-        ).timeout(const Duration(milliseconds: 2200));
-        if (_disposed ||
-            mySeq != _preflightSeq ||
-            prefs.mode != 'collaborative' ||
-            status.capturing) {
-          return;
-        }
-        if (res['ok'] == true) {
-          final latency = (res['latencyMs'] as num?)?.toInt();
-          collabPreflightState = CollabPreflightState.ready;
-          collabPreflightLatencyMs = (latency != null && latency >= 0) ? latency : null;
-          collabPreflightMessage = '';
-          _applyEndpointProbeState(probeKey, true);
-        } else {
-          final err = ((res['error'] as String?) ?? '').trim();
-          collabPreflightState = CollabPreflightState.unreachable;
-          collabPreflightMessage = err.isNotEmpty ? err : l10n.commonNoResponse;
-          _applyEndpointProbeState(probeKey, false);
-        }
-      } else {
-        final targetAddr = ctrlAddr.isNotEmpty ? ctrlAddr : proxyAddr;
-        final res = await NativeBridge.pingDesktop(targetAddr)
-            .timeout(const Duration(milliseconds: 2200));
-        if (_disposed ||
-            mySeq != _preflightSeq ||
-            prefs.mode != 'collaborative' ||
-            status.capturing) {
-          return;
-        }
-        if (res['ok'] != true) {
-          final err = ((res['error'] as String?) ?? '').trim();
-          collabPreflightState = CollabPreflightState.unreachable;
-          collabPreflightMessage = err.isNotEmpty ? err : l10n.commonNoResponse;
-          _applyEndpointProbeState(probeKey, false);
-        } else {
-          final info = (res['info'] as Map?) ?? const {};
-          final freshDid = ((info['desktopId'] as String?) ?? '').trim();
-          final freshName = ((info['name'] as String?) ?? '').trim();
-          final freshSha = ((info['caSha256'] as String?) ?? '')
-              .trim()
-              .replaceAll(':', '')
-              .toUpperCase();
-          final freshHash = ((info['caHashFile'] as String?) ?? '').trim();
-          final freshProxy =
-              ((info['proxyAddr'] as String?) ?? '').trim().isNotEmpty
-                  ? (info['proxyAddr'] as String).trim()
-                  : proxyAddr;
-          final freshUiPort = (info['uiPort'] as num?)?.toInt() ?? 9001;
-          final freshCtrl =
-              ((info['controlAddr'] as String?) ?? '').trim().isNotEmpty
-                  ? (info['controlAddr'] as String).trim()
-                  : (ctrlAddr.isNotEmpty
-                      ? ctrlAddr
-                      : replaceAddressPort(freshProxy, freshUiPort));
-          final metaChanged = active != null &&
-              ((freshDid.isNotEmpty &&
-                      freshDid.toLowerCase() !=
-                          active.desktopId.trim().toLowerCase()) ||
-                  (freshProxy.isNotEmpty && freshProxy != active.proxyAddr) ||
-                  (freshName.isNotEmpty && freshName != active.defaultName) ||
-                  (freshSha.isNotEmpty &&
-                      freshSha !=
-                          active.caSha256
-                              .trim()
-                              .replaceAll(':', '')
-                              .toUpperCase()) ||
-                  (freshHash.isNotEmpty && freshHash != active.caHashFile));
-          if (metaChanged) {
-            final prevGroupKey = desktopGroupKey(active);
-            try {
-              final upd = await NativeBridge.confirmDesktopEndpointUpdate(
-                profileId: active.id,
-                desktopId: freshDid,
-                proxyAddr: freshProxy,
-                controlAddr: freshCtrl,
-                defaultName: freshName,
-                caSha256: freshSha,
-                caHashFile: freshHash,
-                reconnect: false,
-              );
-              if (upd['ok'] == true) {
-                if (upd['prefs'] is Map) {
-                  prefs = CapturePrefs.fromMap(upd['prefs'] as Map);
-                } else {
-                  prefs = await NativeBridge.getPrefs();
-                }
-                final nextActive = prefs.activeDesktop;
-                if (nextActive != null) {
-                  await endpointStore.migrateGroupKey(
-                    prevGroupKey,
-                    desktopGroupKey(nextActive),
-                  );
-                }
-                _syncDesktopApiFromPrefs();
-                _preflightTargetKey = _currentPreflightTargetKey();
-              }
-            } catch (_) {}
-          }
-          if (_disposed ||
-              mySeq != _preflightSeq ||
-              prefs.mode != 'collaborative' ||
-              status.capturing) {
-            return;
-          }
-          final deskCapturing = info['capturing'] == true;
-          collabPreflightState = deskCapturing
-              ? CollabPreflightState.ready
-              : CollabPreflightState.desktopStopped;
-          collabPreflightMessage = '';
-          _applyEndpointProbeState(_activeEndpointProbeKey(), true);
-        }
+    final probe = await probeTarget(
+      rawAddr: active?.proxyAddr.trim().isNotEmpty == true
+          ? active!.proxyAddr.trim()
+          : proxyAddr,
+      proxyType: active?.normalizedProxyType ?? 'http',
+      username: active?.username ?? '',
+      profileId: active?.id ?? '',
+      hasStoredPassword: active?.hasPassword ?? false,
+      timeoutMs: 1800,
+    );
+    if (_disposed ||
+        mySeq != _preflightSeq ||
+        prefs.mode != 'collaborative' ||
+        status.capturing) {
+      return;
+    }
+
+    if (!probe.ok) {
+      collabPreflightState = CollabPreflightState.unreachable;
+      collabPreflightMessage = probe.error.isNotEmpty
+          ? probe.error
+          : LocaleController.currentL10n.commonNoResponse;
+      if (active != null) {
+        _recordTargetPresence(active, _presenceFromProbe(active, probe));
       }
-    } on TimeoutException {
+      _bumpStatus();
+      return;
+    }
+
+    if (active != null) {
+      await _syncProbedCapabilityToActive(active, probe);
       if (_disposed ||
           mySeq != _preflightSeq ||
           prefs.mode != 'collaborative' ||
           status.capturing) {
         return;
       }
-      collabPreflightState = CollabPreflightState.unreachable;
-      collabPreflightMessage = l10n.captureListCollabPreflightTimeout;
-      _applyEndpointProbeState(probeKey, false);
-    } catch (e) {
-      if (_disposed ||
-          mySeq != _preflightSeq ||
-          prefs.mode != 'collaborative' ||
-          status.capturing) {
-        return;
-      }
-      collabPreflightState = CollabPreflightState.unreachable;
-      collabPreflightMessage = '$e';
-      _applyEndpointProbeState(probeKey, false);
+      _preflightTargetKey = _currentPreflightTargetKey();
+    }
+
+    final resolvedTarget = prefs.activeDesktop ?? active;
+    if (resolvedTarget != null) {
+      _recordTargetPresence(
+        resolvedTarget,
+        _presenceFromProbe(resolvedTarget, probe),
+      );
+    }
+
+    if (probe.isQing) {
+      collabPreflightState = probe.capturing
+          ? CollabPreflightState.ready
+          : CollabPreflightState.desktopStopped;
+      collabPreflightMessage = '';
+      collabPreflightLatencyMs = null;
+    } else {
+      collabPreflightState = CollabPreflightState.ready;
+      collabPreflightMessage = '';
+      collabPreflightLatencyMs = probe.latencyMs;
     }
     _bumpStatus();
   }
@@ -325,7 +748,18 @@ class CaptureController extends ChangeNotifier {
         status = await NativeBridge.getStatus();
         collabPreflightState = CollabPreflightState.ready;
         collabPreflightMessage = '';
-        _applyEndpointProbeState(_activeEndpointProbeKey(), true);
+        final latest = prefs.activeDesktop;
+        if (latest != null) {
+          _recordTargetPresence(
+            latest,
+            TargetPresenceSnapshot(
+              state: TargetPresenceState.onlineCapturing,
+              isQing: latest.isQingDesktop,
+              checkedAt: presenceClock(),
+              targetKey: targetPresenceKey(latest),
+            ),
+          );
+        }
         return null;
       }
       final err = ((res['error'] as String?) ?? '').trim();
@@ -333,6 +767,18 @@ class CaptureController extends ChangeNotifier {
       collabPreflightMessage = err.isNotEmpty
           ? err
           : LocaleController.currentL10n.controllerCollabUnreachable;
+      if (active != null) {
+        _recordTargetPresence(
+          active,
+          TargetPresenceSnapshot(
+            state: TargetPresenceState.offline,
+            isQing: active.isQingDesktop,
+            error: collabPreflightMessage,
+            checkedAt: presenceClock(),
+            targetKey: targetPresenceKey(active),
+          ),
+        );
+      }
       return collabPreflightMessage;
     } catch (e) {
       collabPreflightState = CollabPreflightState.unreachable;
@@ -434,8 +880,10 @@ class CaptureController extends ChangeNotifier {
   // 本地桌面端对齐偏好
   static const _keyAutoMarkRead = 'qing.auto_mark_read';
   static const _keyAutoSaveHistory = 'qing.auto_save_history';
+  static const _keyWarnMissingCertOnStart = 'qing.warn_missing_cert_on_start';
   bool autoMarkReadOnView = true;
   bool autoSaveHistory = true;
+  bool warnMissingCertOnStart = true;
 
   // 单次抓包周期自动保存状态（每次开始→停止抓包对应一个批次）
   bool _wasCapturing = false;
@@ -693,8 +1141,8 @@ class CaptureController extends ChangeNotifier {
       final sp = await SharedPreferences.getInstance();
       autoMarkReadOnView = sp.getBool(_keyAutoMarkRead) ?? true;
       autoSaveHistory = sp.getBool(_keyAutoSaveHistory) ?? true;
+      warnMissingCertOnStart = sp.getBool(_keyWarnMissingCertOnStart) ?? true;
     } catch (_) {}
-    await endpointStore.ensureLoaded();
     try {
       prefs = await NativeBridge.getPrefs();
       _syncDesktopApiFromPrefs();
@@ -705,7 +1153,10 @@ class CaptureController extends ChangeNotifier {
         LocaleController.syncLocalKernelLocale(status.apiAddr);
       }
       if (!status.coreRunning && status.apiAddr.isEmpty) {
-        initError = LocaleController.currentL10n.controllerKernelNotReadyRetry;
+        final rawErr = status.lastError.trim();
+        initError = rawErr.isNotEmpty
+            ? LocaleController.currentL10n.controllerKernelNotReadyDetail(rawErr)
+            : LocaleController.currentL10n.controllerKernelNotReadyRetry;
       }
       await refreshOverlayStatus();
       await refreshBatteryOptimizationStatus();
@@ -1185,7 +1636,10 @@ class CaptureController extends ChangeNotifier {
         LocaleController.syncLocalKernelLocale(status.apiAddr);
       }
       if (!status.coreRunning && status.apiAddr.isEmpty) {
-        initError = LocaleController.currentL10n.controllerKernelNotReadyLater;
+        final rawErr = status.lastError.trim();
+        initError = rawErr.isNotEmpty
+            ? LocaleController.currentL10n.controllerKernelNotReadyDetail(rawErr)
+            : LocaleController.currentL10n.controllerKernelNotReadyLater;
       }
       _syncPermissionFlagsFromStatus(status);
       await refreshOverlayStatus();
@@ -1566,6 +2020,15 @@ class CaptureController extends ChangeNotifier {
     final targetChanged =
         prefs.mode == 'collaborative' && _currentPreflightTargetKey() != prevTarget;
     if ((enteredCollab || targetChanged) && !status.capturing) {
+      final active = prefs.activeDesktop;
+      if (active != null && isTargetPresenceFresh(active)) {
+        final cached = presenceForTarget(active);
+        if (cached.isQing == active.isQingDesktop) {
+          _applyCachedPresenceToPreflight(active, cached);
+          _bumpStatus();
+          return;
+        }
+      }
       _resetPreflightBeforeSwitch(hasTarget: prefs.collabAddr.trim().isNotEmpty);
       _bumpStatus();
       unawaited(runCollabPreflight(force: true));
@@ -1592,7 +2055,6 @@ class CaptureController extends ChangeNotifier {
     String? password,
     bool clearPassword = false,
   }) async {
-    final prevProfiles = prefs.desktops;
     final res = await NativeBridge.upsertDesktop(
       proxyAddr: proxyAddr,
       controlAddr: controlAddr,
@@ -1620,158 +2082,9 @@ class CaptureController extends ChangeNotifier {
     status = await NativeBridge.getStatus();
     _bumpStatus();
     if (res['desktop'] is Map) {
-      final saved = DesktopProfile.fromMap(res['desktop'] as Map);
-      final newGroupKey = desktopGroupKey(saved);
-      for (final old in prevProfiles) {
-        if (old.id == saved.id) {
-          await endpointStore.migrateGroupKey(desktopGroupKey(old), newGroupKey);
-          break;
-        }
-      }
-      await endpointStore.recordEndpoint(
-        newGroupKey,
-        proxyAddr: saved.proxyAddr,
-        controlAddr: saved.effectiveControlAddr,
-        lastUsedAt: saved.lastUsedAt > 0
-            ? saved.lastUsedAt
-            : DateTime.now().millisecondsSinceEpoch,
-      );
-      if (saved.proxyAddr.trim().isNotEmpty) {
-        endpointProbeStates[
-                '$newGroupKey|${saved.proxyAddr.trim().toLowerCase()}'] =
-            true;
-      }
-      return saved;
+      return DesktopProfile.fromMap(res['desktop'] as Map);
     }
     return null;
-  }
-
-  /// 切换同一桌面端的另一端点（IP:端口）：先直连探测可达，再以对端最新元数据原位更新并切换。
-  /// 探测失败时返回明确错误并保留原激活端点，绝不静默切换。
-  Future<({bool ok, String? error})> switchDesktopEndpoint(
-    GroupedDesktopTarget target,
-    DesktopEndpoint ep, {
-    bool switchMode = true,
-  }) async {
-    final addr = ep.proxyAddr.trim();
-    if (addr.isEmpty) {
-      return (ok: false, error: LocaleController.currentL10n.collabErrInvalidAddr);
-    }
-    final probeKey = '${target.groupKey}|${ep.normalizedKey}';
-    if (!target.isQingDesktop) {
-      final err = await selectDesktop(target.activeProfile.id, switchMode: switchMode);
-      return (ok: err == null, error: err);
-    }
-
-    try {
-      final res = await NativeBridge.pingDesktop(addr);
-      if (res['ok'] != true) {
-        endpointProbeStates[probeKey] = false;
-        _bumpStatus();
-        final errText = ((res['error'] as String?) ?? '').trim().isNotEmpty
-            ? (res['error'] as String).trim()
-            : LocaleController.currentL10n.commonNoResponse;
-        return (ok: false, error: errText);
-      }
-
-      final info = (res['info'] as Map?) ?? const {};
-      final freshDid = ((info['desktopId'] as String?) ?? '').trim();
-
-      final nextProxy =
-          ((info['proxyAddr'] as String?) ?? '').trim().isNotEmpty
-              ? (info['proxyAddr'] as String).trim()
-              : addr;
-      final uiPort = (info['uiPort'] as num?)?.toInt() ?? 9001;
-      final nextCtrl =
-          ((info['controlAddr'] as String?) ?? '').trim().isNotEmpty
-              ? (info['controlAddr'] as String).trim()
-              : (ep.controlAddr.trim().isNotEmpty
-                  ? ep.controlAddr.trim()
-                  : replaceAddressPort(nextProxy, uiPort));
-      final freshName = ((info['name'] as String?) ?? '').trim();
-      final freshSha = ((info['caSha256'] as String?) ?? '').trim();
-      final freshHash = ((info['caHashFile'] as String?) ?? '').trim();
-
-      final saved = await upsertDesktop(
-        id: target.activeProfile.id,
-        proxyAddr: nextProxy,
-        controlAddr: nextCtrl,
-        token: target.activeProfile.token,
-        defaultName: freshName.isNotEmpty ? freshName : target.defaultName,
-        desktopId: freshDid.isNotEmpty ? freshDid : target.desktopId,
-        caSha256: freshSha.isNotEmpty ? freshSha : target.caSha256,
-        caHashFile: freshHash.isNotEmpty ? freshHash : target.caHashFile,
-        kind: 'qing',
-        setActive: true,
-        switchMode: switchMode,
-      );
-      endpointProbeStates[probeKey] = true;
-      if (saved != null) {
-        endpointProbeStates[
-                '${desktopGroupKey(saved)}|${nextProxy.trim().toLowerCase()}'] =
-            true;
-      }
-      _preflightSeq++;
-      _preflightTargetKey = _currentPreflightTargetKey();
-      collabPreflightState = info['capturing'] == true
-          ? CollabPreflightState.ready
-          : CollabPreflightState.desktopStopped;
-      collabPreflightMessage = '';
-      collabPreflightLatencyMs = null;
-      _clearCollabAlert(dismissNotif: true, notify: false);
-      _bumpStatus();
-      return (ok: true, error: null);
-    } catch (e) {
-      endpointProbeStates[probeKey] = false;
-      _bumpStatus();
-      return (ok: false, error: '$e');
-    }
-  }
-
-  Future<void> setEndpointLabel(
-    String groupKey,
-    String proxyAddr,
-    String label,
-  ) async {
-    await endpointStore.setEndpointLabel(groupKey, proxyAddr, label);
-    _bumpStatus();
-  }
-
-  Future<bool> removeEndpoint(
-    GroupedDesktopTarget target,
-    DesktopEndpoint ep,
-  ) async {
-    if (target.endpoints.length <= 1) return false;
-    final activeKey = target.activeEndpoint.normalizedKey;
-    if (ep.normalizedKey == activeKey) return false;
-    await endpointStore.removeEndpoint(target.groupKey, ep.proxyAddr);
-    endpointProbeStates.remove('${target.groupKey}|${ep.normalizedKey}');
-    // 若该端点恰好对应一条冗余的旧 DesktopProfile，也一并清理。
-    for (final m in target.memberProfiles) {
-      if (m.id != target.activeProfile.id &&
-          m.proxyAddr.trim().toLowerCase() == ep.normalizedKey) {
-        await NativeBridge.deleteDesktop(m.id);
-      }
-    }
-    prefs = await NativeBridge.getPrefs();
-    _syncDesktopApiFromPrefs();
-    _bumpStatus();
-    return true;
-  }
-
-  Future<bool> deleteGroupedDesktop(GroupedDesktopTarget target) async {
-    var ok = true;
-    for (final m in target.memberProfiles) {
-      final res = await NativeBridge.deleteDesktop(m.id);
-      if (res['ok'] != true) ok = false;
-    }
-    await endpointStore.removeGroup(target.groupKey);
-    endpointProbeStates.removeWhere((k, _) => k.startsWith('${target.groupKey}|'));
-    prefs = await NativeBridge.getPrefs();
-    _syncDesktopApiFromPrefs();
-    status = await NativeBridge.getStatus();
-    _bumpStatus();
-    return ok;
   }
 
   Future<String?> selectDesktop(String id, {bool switchMode = true}) async {
@@ -1787,30 +2100,33 @@ class CaptureController extends ChangeNotifier {
     _syncDesktopApiFromPrefs();
     _clearCollabAlert(dismissNotif: true, notify: false);
     status = await NativeBridge.getStatus();
+    final wasCapturing = status.capturing && prefs.mode == 'collaborative';
+    final selected = prefs.activeDesktop;
+
+    // 若模式切换面板刚探测过该目标（15s 缓存新鲜且能力类型未变），直接复用快照，避免切回首页闪烁「正在检测」。
+    if (!wasCapturing &&
+        prefs.mode == 'collaborative' &&
+        selected != null &&
+        selected.id == id &&
+        isTargetPresenceFresh(selected)) {
+      final cached = presenceForTarget(selected);
+      if (cached.isQing == selected.isQingDesktop) {
+        _applyCachedPresenceToPreflight(selected, cached);
+        _bumpStatus();
+        return null;
+      }
+    }
+
     if (prefs.mode == 'collaborative' && !status.capturing) {
       _resetPreflightBeforeSwitch(hasTarget: prefs.collabAddr.trim().isNotEmpty);
     }
     _bumpStatus();
 
-    // 切换立即生效并返回，后台单次快速探测同时更新预检状态与元数据（严格绑定 id 与 seq 防止切台竞态）。
-    final ctrlAddr = prefs.effectiveCollabControlAddr;
-    final isQing = prefs.activeDesktop?.isQingDesktop ?? true;
-    final wasCapturing = status.capturing && prefs.mode == 'collaborative';
-    if (prefs.mode == 'collaborative' && !status.capturing && !isQing) {
-      unawaited(runCollabPreflight(force: true));
-      return null;
-    }
-    if (ctrlAddr.isNotEmpty) {
-      final token = prefs.collabToken;
-      final expectedDid = prefs.activeDesktop?.desktopId ?? '';
+    // 切换立即生效并返回，后台执行统一能力探测（自动识别 Qing / 外部代理，按需更新元数据与唤起）。
+    if (selected != null && selected.id == id) {
       unawaited(_probeAndWakeAfterSelect(
-        id: id,
-        ctrlAddr: ctrlAddr,
-        token: token,
-        expectedDesktopId: expectedDid,
-        isQing: isQing,
-        shouldWakeup: wasCapturing && isQing,
-        switchMode: switchMode,
+        profile: selected,
+        shouldWakeup: wasCapturing,
         preflightSeq: _preflightSeq,
       ));
     } else if (prefs.mode == 'collaborative' && !status.capturing) {
@@ -1820,98 +2136,90 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<void> _probeAndWakeAfterSelect({
-    required String id,
-    required String ctrlAddr,
-    required String token,
-    required String expectedDesktopId,
-    required bool isQing,
+    required DesktopProfile profile,
     required bool shouldWakeup,
-    required bool switchMode,
     required int preflightSeq,
   }) async {
-    final l10n = LocaleController.currentL10n;
-    final probeKey = _activeEndpointProbeKey();
-    try {
-      final ping = await NativeBridge.pingDesktop(ctrlAddr)
-          .timeout(const Duration(milliseconds: 2200));
-      if (prefs.activeDesktopId != id) return;
-      final ok = ping['ok'] == true;
-      if (!ok && prefs.mode == 'collaborative' && !status.capturing && preflightSeq == _preflightSeq) {
-        final err = ((ping['error'] as String?) ?? '').trim();
-        collabPreflightState = CollabPreflightState.unreachable;
-        collabPreflightMessage = err.isNotEmpty ? err : l10n.commonNoResponse;
-        _applyEndpointProbeState(probeKey, false);
-        _bumpStatus();
-      } else if (ok && ping['info'] is Map) {
-        final info = ping['info'] as Map;
-        final freshName = (info['name'] as String?)?.trim() ?? '';
-        final freshDid = (info['desktopId'] as String?)?.trim() ?? '';
-        final freshSha = (info['caSha256'] as String?)?.trim() ?? '';
-        final freshHash = (info['caHashFile'] as String?)?.trim() ?? '';
-        final active = prefs.activeDesktop;
-        if (prefs.mode == 'collaborative' && !status.capturing && preflightSeq == _preflightSeq) {
-          collabPreflightState = info['capturing'] == true
-              ? CollabPreflightState.ready
-              : CollabPreflightState.desktopStopped;
-          collabPreflightMessage = '';
-          _applyEndpointProbeState(probeKey, true);
-          _bumpStatus();
-        }
-        if (active != null &&
-            active.id == id &&
-            (freshName.isNotEmpty || freshDid.isNotEmpty || freshSha.isNotEmpty)) {
-          await upsertDesktop(
-            id: active.id,
-            proxyAddr: active.proxyAddr,
-            controlAddr: active.effectiveControlAddr,
-            token: active.token,
-            defaultName: freshName.isNotEmpty ? freshName : active.defaultName,
-            desktopId: freshDid.isNotEmpty ? freshDid : active.desktopId,
-            caSha256: freshSha.isNotEmpty ? freshSha : active.caSha256,
-            caHashFile: freshHash.isNotEmpty ? freshHash : active.caHashFile,
-            setActive: true,
-            switchMode: switchMode,
-          );
-        }
-      }
-    } on TimeoutException {
-      if (prefs.activeDesktopId == id &&
-          prefs.mode == 'collaborative' &&
+    final id = profile.id;
+    _targetProbeSeq[id] = (_targetProbeSeq[id] ?? 0) + 1;
+    _recordTargetPresence(
+      profile,
+      TargetPresenceSnapshot(
+        state: TargetPresenceState.checking,
+        isQing: profile.isQingDesktop,
+        targetKey: targetPresenceKey(profile),
+      ),
+    );
+    final probe = await probeTarget(
+      rawAddr: profile.proxyAddr,
+      proxyType: profile.normalizedProxyType,
+      username: profile.username,
+      profileId: profile.id,
+      hasStoredPassword: profile.hasPassword,
+      timeoutMs: 1800,
+    );
+    if (_disposed || prefs.activeDesktopId != id) return;
+
+    if (!probe.ok) {
+      _recordTargetPresence(profile, _presenceFromProbe(profile, probe));
+      if (prefs.mode == 'collaborative' &&
           !status.capturing &&
           preflightSeq == _preflightSeq) {
         collabPreflightState = CollabPreflightState.unreachable;
-        collabPreflightMessage = l10n.captureListCollabPreflightTimeout;
-        _applyEndpointProbeState(probeKey, false);
+        collabPreflightMessage = probe.error.isNotEmpty
+            ? probe.error
+            : LocaleController.currentL10n.commonNoResponse;
         _bumpStatus();
       }
-    } catch (e) {
-      if (prefs.activeDesktopId == id &&
-          prefs.mode == 'collaborative' &&
-          !status.capturing &&
-          preflightSeq == _preflightSeq) {
-        collabPreflightState = CollabPreflightState.unreachable;
-        collabPreflightMessage = '$e';
-        _applyEndpointProbeState(probeKey, false);
-        _bumpStatus();
-      }
+      return;
     }
+
+    await _syncProbedCapabilityToActive(profile, probe);
+    if (_disposed || prefs.activeDesktopId != id) return;
+
+    final resolvedProfile = prefs.activeDesktop ?? profile;
+    _recordTargetPresence(
+      resolvedProfile,
+      _presenceFromProbe(resolvedProfile, probe),
+    );
+
+    if (prefs.mode == 'collaborative' &&
+        !status.capturing &&
+        preflightSeq == _preflightSeq) {
+      if (probe.isQing) {
+        collabPreflightState = probe.capturing
+            ? CollabPreflightState.ready
+            : CollabPreflightState.desktopStopped;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = null;
+      } else {
+        collabPreflightState = CollabPreflightState.ready;
+        collabPreflightMessage = '';
+        collabPreflightLatencyMs = probe.latencyMs;
+      }
+      _bumpStatus();
+    }
+
     if (shouldWakeup &&
+        probe.isQing &&
         status.capturing &&
         prefs.mode == 'collaborative' &&
-        prefs.activeDesktopId == id &&
-        isQing) {
-      try {
-        await NativeBridge.requestDesktopStartCapture(
-          controlAddr: ctrlAddr,
-          token: token,
-          profileId: id,
-          expectedDesktopId: expectedDesktopId,
-        );
-        if (prefs.activeDesktopId == id) {
-          status = await NativeBridge.getStatus();
-          _bumpStatus();
-        }
-      } catch (_) {}
+        prefs.activeDesktopId == id) {
+      final ctrlAddr = prefs.effectiveCollabControlAddr;
+      if (ctrlAddr.isNotEmpty) {
+        try {
+          await NativeBridge.requestDesktopStartCapture(
+            controlAddr: ctrlAddr,
+            token: prefs.collabToken,
+            profileId: id,
+            expectedDesktopId: prefs.activeDesktop?.desktopId ?? '',
+          );
+          if (prefs.activeDesktopId == id) {
+            status = await NativeBridge.getStatus();
+            _bumpStatus();
+          }
+        } catch (_) {}
+      }
     }
   }
 
@@ -1934,6 +2242,9 @@ class CaptureController extends ChangeNotifier {
     } else {
       prefs = await NativeBridge.getPrefs();
     }
+    _targetPresence.remove(id);
+    _targetProbeSeq.remove(id);
+    _bumpTargetPresence();
     _syncDesktopApiFromPrefs();
     status = await NativeBridge.getStatus();
     _bumpStatus();
@@ -2136,10 +2447,17 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<bool> clearFlows() async {
-    final clearedSeq = await api.clearFlows();
-    if (clearedSeq == null) {
+    try {
+      await clearFlowsChecked();
+      return true;
+    } catch (_) {
       return false;
     }
+  }
+
+  /// 清空会话并在失败时抛出带原始详情的 [KernelApiException]。
+  Future<void> clearFlowsChecked() async {
+    final clearedSeq = await api.clearFlowsChecked();
     if (clearedSeq > _clearedSeq) {
       _clearedSeq = clearedSeq;
     }
@@ -2152,7 +2470,6 @@ class CaptureController extends ChangeNotifier {
     _flowIndex.clear();
     resetHistoryAutoSaveCache();
     _bumpFlows();
-    return true;
   }
 
   /// 重置当前周期已自动归档的会话 ID 缓存（清空列表、删除批次或清空历史后调用）。
@@ -2317,6 +2634,15 @@ class CaptureController extends ChangeNotifier {
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.setBool(_keyAutoMarkRead, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setWarnMissingCertOnStart(bool enabled) async {
+    warnMissingCertOnStart = enabled;
+    _bumpStatus();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setBool(_keyWarnMissingCertOnStart, enabled);
     } catch (_) {}
   }
 
@@ -2676,6 +3002,7 @@ class CaptureController extends ChangeNotifier {
     flowsVersion.dispose();
     statusVersion.dispose();
     iconsVersion.dispose();
+    targetPresenceVersion.dispose();
     super.dispose();
   }
 }

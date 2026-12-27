@@ -19,6 +19,5 @@
   "desktop.codec.rsa_note": "RSA requires a key pair. Please use AES / DES / 3DES in this version.",
   "desktop.codec.timestamp": "Timestamp Converter",
   "desktop.codec.unicode_esc": "Unicode Escape",
-  "desktop.codec.url_params": "URL Params View",
   "desktop.codec.xml_fmt": "XML Format"
 }

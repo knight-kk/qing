@@ -33,7 +33,7 @@
       if(S.sent >= 20) return;          // 网络侧也挡一道，避免刷爆请求栈
       S.sent++;
       try{
-        fetch(API, { method:'POST', headers:{ 'Content-Type':'application/json' },
+        coreFetch(API, { method:'POST', headers:{ 'Content-Type':'application/json' },
           body: JSON.stringify(o) }).catch(function(){});
       }catch(e){}
     }
@@ -265,7 +265,7 @@
 
     function fetchStatus(){
       try{
-        fetch(P + '/api/jank/status', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+        coreFetch(P + '/api/jank/status', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(j){
           if(!j || !j.ok) return;
           S.level = j.level === 'detail' ? 'detail' : 'light';
           if(S.level !== 'detail') stopFrameWatch();
@@ -294,7 +294,7 @@
       if(!cb) return;
       cb.addEventListener('change', function(){
         var lv = cb.checked ? 'detail' : 'light';
-        fetch(P + '/api/proxy/config', {
+        coreFetch(P + '/api/proxy/config', {
           method:'POST', headers:{ 'Content-Type':'application/json' },
           body: JSON.stringify({ jankLevel: lv })
         }).then(function(r){
@@ -316,7 +316,7 @@
       var bOpen = document.getElementById('btnJankOpen');
       if(bOpen) bOpen.addEventListener('click', function(){
         if(!S.path) return;
-        fetch(P + '/api/reveal', {
+        coreFetch(P + '/api/reveal', {
           method:'POST', headers:{ 'Content-Type':'application/json' },
           body: JSON.stringify({ path: S.path })
         }).then(function(r){ return r.json(); }).then(function(j){
@@ -327,7 +327,7 @@
       if(bClear) bClear.addEventListener('click', function(){
         if(typeof reConfirm !== 'function') return;
         reConfirm(t('jank.clear_confirm'), function(){
-          fetch(P + '/api/jank/clear', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }).then(function(r){ return r.json(); }).then(function(j){
+          coreFetch(P + '/api/jank/clear', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }).then(function(r){ return r.json(); }).then(function(j){
             if(j && j.ok && typeof toast === 'function'){
               toast(t('jank.cleared_msg', { size: fmtBytes(j.bytes || 0), lines: (j.lines || 0) }));
             }

@@ -23,7 +23,7 @@
     {
       "id": "flush-history",
       "file": "src/core/cmd/desktop/nativewindow_windows.go",
-      "script": "(function(){\n  try {\n    if (window.__qingFlushHistory) { Promise.resolve(window.__qingFlushHistory()).catch(function(){}); return; }\n  } catch (e) {}\n  if (window.winFinishClose) window.winFinishClose();\n})()",
+      "script": "(function(){\n  try {\n    if (window.__qingFlushHistory) {\n      if (window.winCloseAck) window.winCloseAck();\n      Promise.resolve(window.__qingFlushHistory()).catch(function(){});\n      return;\n    }\n  } catch (e) {}\n  if (window.winFinishClose) window.winFinishClose();\n})()",
       "desc": "退出落盘握手：先调 window.__qingFlushHistory() 落盘历史，其后由页面回调 window.winFinishClose() 放行第二次 WM_CLOSE；对应壳契约表「退出落盘握手（仅 Windows 主窗）」"
     },
     {
@@ -94,6 +94,7 @@
     { "name": "openAIWindow", "group": "openWindow" },
     { "name": "openTerminalWindow", "group": "openWindow" },
     { "name": "openCodecWindow", "group": "openWindow" },
+    { "name": "openToolPageWindow", "group": "openWindow" },
     { "name": "openDevToolsWindow", "group": "openWindow" },
     { "name": "openIPQueryWindow", "group": "openWindow" },
     { "name": "openCurlOptWindow", "group": "openWindow" },

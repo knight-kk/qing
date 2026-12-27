@@ -780,7 +780,7 @@
     const wrapCls = (typeof isSideWrapped === 'function' ? isSideWrapped(side) : !!state.wrapDet) ? ' wrap' : '';
 
     if(side === 'resp'){
-      if(typeof renderRespOverlay === 'function') renderRespOverlay(f);
+      const ovKind = (typeof renderRespOverlay === 'function') ? renderRespOverlay(f) : '';
       if(tab !== 'sse' && typeof stopSsePoll === 'function') stopSsePoll();
       if(tab !== 'tcp' && typeof stopTcpPoll === 'function') stopTcpPoll();
       if(typeof wsPanel !== 'undefined' && wsPanel){
@@ -794,6 +794,15 @@
           if(typeof wsCloseHoldPop === 'function') wsCloseHoldPop();
           if(typeof wsCloseRowMenu === 'function') wsCloseRowMenu();
         }
+      }
+      if(ovKind){
+        // 遮罩激活时不渲染底层响应头/体/原始报文，并收起工具栏与查找条，避免透底与无效 DOM 开销。
+        const rbar = $id('respToolbar');
+        if(rbar) rbar.hidden = true;
+        toggleSideFind('resp', false);
+        if(typeof syncDetStatusChipVis === 'function') syncDetStatusChipVis('resp');
+        bodyEl.innerHTML = '';
+        return;
       }
     }
 
@@ -860,35 +869,42 @@
       }
       if(tab === 'raw'){
         const reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
+        const reqPrev = typeof isReqBodyPreview === 'function' && isReqBodyPreview(f);
         const reqSz = Number(f.reqBodySize || 0);
-        const loadReqThenRender = (force) => {
-          mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
-          ensureReqBodyRaw(f, force ? { force: true } : undefined)
+        const reqOver = typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_RAW_MAX);
+        const loadReqThenRender = (force, extraOpts) => {
+          const opt = Object.assign({ settle: !force }, extraOpts || {}, force ? { force: true } : {});
+          if(curView === 'hex') mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
+          ensureReqBodyRaw(f, opt)
             .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
             .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
         };
         if(curView === 'hex'){
           if(reqLite && typeof ensureReqBodyRaw === 'function'){
             if(f._reqBodyLoadErr){
-              mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqThenRender(true));
+              mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqThenRender(true, { full: true }));
               return;
             }
-            loadReqThenRender(false);
+            loadReqThenRender(false, { full: true });
             return;
           }
           mountHexViewer(bodyEl, getRawBytesForHex('req', f, true));
           { const fs = findStateOf('req'); if(fs.open && fs.q) applySideFind('req'); }
         } else {
-          if(reqLite && typeof ensureReqBodyRaw === 'function' && !(typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) && !(typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_RAW_MAX))){
-            if(!f._reqBodyLoadErr){
-              loadReqThenRender(false);
-              return;
-            }
+          if(f._metaLoading && !(f.reqHeaders && f.reqHeaders.length)){
+            mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+            return;
           }
+          // Raw 文本视图始终先画出请求行与全部请求头，正文在后台异步补齐（>2MB 默认 64KB 首段预览）。
           bodyEl.innerHTML = typeof renderReqRawText === 'function'
             ? renderReqRawText(f)
             : `<div class="qd-empty">${esc(QI18N.t('dr.no_raw_req'))}</div>`;
           postBindTextViews(bodyEl, 'req', f);
+          const reqSniffRaw = String(f.reqBodySniff || '').toLowerCase();
+          const reqBinRaw = reqSniffRaw === 'image' || reqSniffRaw === 'binary' || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f));
+          if(reqLite && !reqPrev && !f._reqBodyLoadErr && !f._reqBodyLoading && !reqBinRaw && typeof ensureReqBodyRaw === 'function'){
+            loadReqThenRender(false, { preview: reqOver });
+          }
         }
         return;
       }
@@ -904,19 +920,36 @@
         if(typeof bindReqImageView === 'function') bindReqImageView();
         return;
       }
+      const reqPreviewReady = typeof isReqBodyPreview === 'function' && isReqBodyPreview(f);
+      const reqTextLike = curView === 'json' || curView === 'tree' || curView === 'text' || curView === 'raw';
+      const reqOver2M = typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_BODY_MAX);
       if(typeof isReqBodyLite === 'function' && isReqBodyLite(f) && typeof ensureReqBodyRaw === 'function'){
-        const reqSz = Number(f.reqBodySize || 0);
-        const loadReqBody = (force) => {
-          mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
-          ensureReqBodyRaw(f, force ? { force: true } : undefined)
-            .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
-            .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
-        };
-        if(f._reqBodyLoadErr){
-          mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqBody(true));
+        const wantPrev = reqTextLike && reqOver2M && !f._largeReqRawLoaded;
+        if(!wantPrev || !reqPreviewReady){
+          const reqSz = Number(f.reqBodySize || 0);
+          const loadReqBody = (force) => {
+            mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
+            ensureReqBodyRaw(f, { preview: wantPrev, full: !wantPrev, settle: !force, force: !!force })
+              .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
+              .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+          };
+          if(f._reqBodyLoadErr){
+            mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqBody(true));
+            return;
+          }
+          loadReqBody(false);
           return;
         }
-        loadReqBody(false);
+      }
+      if(reqPreviewReady && reqTextLike){
+        const pvInner = (typeof renderRawViewInline === 'function')
+          ? `<div class="raw-view-inner">${renderRawViewInline(body, 'plain', { ct, url: f.url, id: f.id, part: 'reqprev', wrap: isSideWrapped('req') })}</div>`
+          : `<pre class="plain-pre">${esc(body)}</pre>`;
+        const pvBar = typeof renderPreviewFooterHTML === 'function'
+          ? renderPreviewFooterHTML('req', f, body.length, Number(f._reqBodyPreviewTotal || f.reqBodySize || 0))
+          : '';
+        bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvBar}</div>`;
+        postBindTextViews(bodyEl, 'req', f);
         return;
       }
       const reqPlanNow = sideBodyPlan('req', f);
@@ -954,46 +987,45 @@
       }
       return null;
     })();
+    const _bpHasOrig = !!(f.respOrig || f.hasRespOrig);
+    const _bpHasDraft = !!(f.respDraft || f.hasRespDraft);
     const _bpSt = _bpHit ? String(_bpHit.respStatus || '') : '';
     const _bpModeKey = f && f.id ? ((typeof flowSource === 'function' ? flowSource(f) : '') + ':' + f.id) : '';
     if(!state._bpRespModes) state._bpRespModes = {};
     let _bpMode = state._bpRespModes[_bpModeKey] || 'actual';
-    if(_bpMode === 'orig' && !f.respOrig) _bpMode = 'actual';
-    if(_bpMode === 'draft' && !f.respDraft) _bpMode = 'actual';
-    if(_bpMode === 'diff' && !(f.respOrig || f.respDraft)) _bpMode = 'actual';
+    if(_bpMode === 'orig' && !_bpHasOrig) _bpMode = 'actual';
+    if(_bpMode === 'draft' && !_bpHasDraft) _bpMode = 'actual';
+    if(_bpMode === 'diff' && !(_bpHasOrig || _bpHasDraft)) _bpMode = 'actual';
 
     const _bpHasBar = tab !== 'intercept' && tab !== 'ws' && tab !== 'sse' && tab !== 'tcp'
-      && (!!f.respOrig || !!f.respDraft || (_bpSt === 'pending' && !f.statusCode) || _bpSt === 'aborted');
+      && (_bpHasOrig || _bpHasDraft || (_bpSt === 'pending' && !f.statusCode) || _bpSt === 'aborted');
     const _hostEl = bodyEl;
     const _bpMsgText = (() => {
       if(!_bpHasBar) return '';
-      const hasOrig = !!f.respOrig;
-      const hasDraft = !!f.respDraft;
-      if(_bpSt === 'pending' && !f.statusCode) return '等待断点放行，主视图暂不显示未发出的上游响应';
-      if(_bpSt === 'aborted') return '断点已中止，客户端未收到 HTTP 响应';
-      if(f.directResponse && hasOrig && _bpMode === 'actual') return '主视图：客户端实际收到的直出响应';
-      if(f.directResponse && hasOrig && _bpMode === 'orig') return '后台上游返回的原始响应（非客户端最终收到）';
-      if(f.directResponse && hasOrig && _bpMode === 'diff') return '对比：后台上游 vs 直出响应';
-      if(hasOrig && _bpMode === 'actual') return '主视图：客户端实际收到的最终响应';
-      if(hasOrig && _bpMode === 'orig') return '原始响应：修改/中止前的上游响应（非客户端最终收到）';
-      if(hasDraft && _bpMode === 'draft') return '未生效草稿：超时自动放行，此内容未发给客户端';
-      if(hasDraft && _bpMode === 'actual') return '超时原样放行，主视图显示真实发给客户端的原始响应';
-      if(_bpMode === 'diff') return hasOrig ? '对比：原始响应 vs 客户端实际收到' : '对比：实际收到 vs 未生效草稿';
+      if(_bpSt === 'pending' && !f.statusCode) return QI18N.t('dr.bp_msg_pending');
+      if(_bpSt === 'aborted') return QI18N.t('dr.bp_msg_aborted');
+      if(f.directResponse && _bpHasOrig && _bpMode === 'actual') return QI18N.t('dr.bp_msg_direct_actual');
+      if(f.directResponse && _bpHasOrig && _bpMode === 'orig') return QI18N.t('dr.bp_msg_direct_orig');
+      if(f.directResponse && _bpHasOrig && _bpMode === 'diff') return QI18N.t('dr.bp_msg_direct_diff');
+      if(_bpHasOrig && _bpMode === 'actual') return QI18N.t('dr.bp_msg_orig_actual');
+      if(_bpHasOrig && _bpMode === 'orig') return QI18N.t('dr.bp_msg_orig');
+      if(_bpHasDraft && _bpMode === 'draft') return QI18N.t('dr.bp_msg_draft');
+      if(_bpHasDraft && _bpMode === 'actual') return QI18N.t('dr.bp_msg_draft_actual');
+      if(_bpMode === 'diff') return _bpHasOrig ? QI18N.t('dr.bp_msg_diff_orig') : QI18N.t('dr.bp_msg_diff_draft');
       return '';
     })();
     const _bpBtnSpec = (() => {
       if(!_bpHasBar) return [];
-      const hasOrig = !!f.respOrig;
-      const hasDraft = !!f.respDraft;
       const list = [];
-      if(hasOrig || hasDraft || _bpSt === 'aborted') list.push(['actual', '实际收到']);
-      if(hasOrig) list.push(['orig', '原始响应']);
-      if(hasDraft) list.push(['draft', '未生效草稿']);
-      if((hasOrig && _bpSt !== 'aborted') || hasDraft) list.push(['diff', '对比']);
+      if(_bpHasOrig || _bpHasDraft || _bpSt === 'aborted') list.push(['actual', QI18N.t('dr.bp_btn_actual')]);
+      if(_bpHasOrig) list.push(['orig', QI18N.t('dr.bp_btn_orig')]);
+      if(_bpHasDraft) list.push(['draft', QI18N.t('dr.bp_btn_draft')]);
+      if((_bpHasOrig && _bpSt !== 'aborted') || _bpHasDraft) list.push(['diff', QI18N.t('dr.bp_btn_diff')]);
       return list;
     })();
     const _bpBarSig = _bpModeKey + '|' + _bpBtnSpec.map(x => x[0]).join(',');
     const _origRespFlow = f;
+    let _bpAnimCls = '';
     const _bindBpEmptyActs = () => {
       bodyEl.querySelectorAll('[data-bp-act]').forEach(btn => {
         btn.onclick = (e) => {
@@ -1024,9 +1056,9 @@
       const reuse = !!(bar && contentEl && bar.dataset.bpSig === _bpBarSig);
       if(!reuse){
         const btns = _bpBtnSpec.map(([k, lbl]) =>
-          `<button type="button" class="qseg-btn${_bpMode === k ? ' on' : ''}" data-bp-mode="${k}" aria-pressed="${_bpMode === k ? 'true' : 'false'}">${lbl}</button>`
+          `<button type="button" class="qseg-btn${_bpMode === k ? ' on' : ''}" data-bp-mode="${k}" aria-pressed="${_bpMode === k ? 'true' : 'false'}">${esc(lbl)}</button>`
         ).join('');
-        _hostEl.innerHTML = `<div class="bp-resp-bar" data-bp-sig="${esc(_bpBarSig)}"><span class="bp-resp-msg" data-tip="${esc(_bpMsgText)}">${esc(_bpMsgText)}</span><div class="qseg qseg-subtle bp-resp-seg" role="group" aria-label="响应视图切换">${btns}</div></div><div class="bp-resp-content"></div>`;
+        _hostEl.innerHTML = `<div class="bp-resp-bar" data-bp-sig="${esc(_bpBarSig)}"><span class="bp-resp-msg" data-tip="${esc(_bpMsgText)}">${esc(_bpMsgText)}</span><div class="qseg qseg-subtle bp-resp-seg" role="group" aria-label="${esc(QI18N.t('dr.bp_aria_switch'))}">${btns}</div></div><div class="bp-resp-content"></div>`;
         bar = _hostEl.querySelector(':scope > .bp-resp-bar');
         contentEl = _hostEl.querySelector(':scope > .bp-resp-content');
       } else {
@@ -1043,6 +1075,7 @@
       }
       const seg = bar.querySelector('.bp-resp-seg');
       const wantAnim = reuse && state._bpRespSlide === _bpModeKey;
+      _bpAnimCls = wantAnim ? ' bp-anim-in' : '';
       state._bpRespSlide = '';
       if(seg && typeof syncTabIndicator === 'function'){
         syncTabIndicator(seg, {
@@ -1066,13 +1099,18 @@
     }
     if(_bpHasBar){
       if(_bpMode === 'actual' && _bpSt === 'pending' && !f.statusCode){
-        bodyEl.innerHTML = '<div class="det-scroll"><div class="bp-resp-empty"><div>响应已命中断点并挂起，请在断点执行器中处理后查看实际响应</div><div class="bp-resp-empty-acts"><button type="button" class="btn sm" data-bp-act="intercept">查看拦截明细</button></div></div></div>';
+        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-resp-empty${_bpAnimCls}"><div>${esc(QI18N.t('dr.bp_empty_pending'))}</div><div class="bp-resp-empty-acts"><button type="button" class="btn sm" data-bp-act="intercept">${esc(QI18N.t('dr.bp_btn_view_itc'))}</button></div></div></div>`;
         _mountBpRespBar(_origRespFlow);
         return;
       }
       if(_bpMode === 'actual' && _bpSt === 'aborted' && !f.statusCode){
-        const hasOrigBtn = f.respOrig ? '<button type="button" class="btn sm" data-bp-act="orig">查看原始响应</button>' : '';
-        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-resp-empty"><div>断点已中止连接，客户端未收到响应。</div><div class="bp-resp-empty-acts">${hasOrigBtn}<button type="button" class="btn sm" data-bp-act="intercept">查看拦截明细</button></div></div></div>`;
+        const hasOrigBtn = _bpHasOrig ? `<button type="button" class="btn sm" data-bp-act="orig">${esc(QI18N.t('dr.bp_btn_view_orig'))}</button>` : '';
+        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-resp-empty${_bpAnimCls}"><div>${esc(QI18N.t('dr.bp_empty_aborted'))}</div><div class="bp-resp-empty-acts">${hasOrigBtn}<button type="button" class="btn sm" data-bp-act="intercept">${esc(QI18N.t('dr.bp_btn_view_itc'))}</button></div></div></div>`;
+        _mountBpRespBar(_origRespFlow);
+        return;
+      }
+      if((_bpMode === 'orig' && !f.respOrig) || (_bpMode === 'draft' && !f.respDraft) || (_bpMode === 'diff' && !(f.respOrig || f.respDraft))){
+        mountAreaLoading(bodyEl, { side: 'resp' });
         _mountBpRespBar(_origRespFlow);
         return;
       }
@@ -1102,9 +1140,13 @@
           _mountBpRespBar(_origRespFlow);
           return;
         }
-        const leftLabel = hasOrig ? `原始响应 (${f.respOrig.statusCode || '-'})` : `实际响应 (${f.statusCode || '-'})`;
+        const leftLabel = hasOrig
+          ? QI18N.t('dr.bp_diff_lbl_orig', { code: String(f.respOrig.statusCode || '-') })
+          : QI18N.t('dr.bp_diff_lbl_actual', { code: String(f.statusCode || '-') });
         const leftText = hasOrig ? (f.respOrig.body || '') : (f.respBody || '');
-        const rightLabel = hasOrig ? `实际响应 (${f.statusCode || '-'})` : `未生效草稿 (${(f.respDraft && f.respDraft.statusCode) || '-'})`;
+        const rightLabel = hasOrig
+          ? QI18N.t('dr.bp_diff_lbl_actual', { code: String(f.statusCode || '-') })
+          : QI18N.t('dr.bp_diff_lbl_draft', { code: String((f.respDraft && f.respDraft.statusCode) || '-') });
         const rightText = hasOrig ? (f.respBody || '') : ((f.respDraft && f.respDraft.body) || '');
         const a = String(leftText).split('\n');
         const b = String(rightText).split('\n');
@@ -1131,8 +1173,8 @@
           rows.push(`<div class="bp-diff-line add"><span class="bp-diff-ln">${j + 1}</span><span class="bp-diff-sign">+</span><span class="bp-diff-txt">${esc(lb[j])}</span></div>`);
           j++;
         }
-        const head = `<div class="bp-diff-head"><span>- ${esc(leftLabel)}</span><span>+ ${esc(rightLabel)}</span>${truncated ? '<span class="bp-diff-trunc">（已截断前 400 行）</span>' : ''}</div>`;
-        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-diff-view" data-sel-scope="bp-diff">${head}${rows.join('') || '<div class="qd-empty">无差异</div>'}</div></div>`;
+        const head = `<div class="bp-diff-head"><span>- ${esc(leftLabel)}</span><span>+ ${esc(rightLabel)}</span>${truncated ? `<span class="bp-diff-trunc">${esc(QI18N.t('dr.bp_diff_trunc'))}</span>` : ''}</div>`;
+        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-diff-view${_bpAnimCls}" data-sel-scope="bp-diff">${head}${rows.join('') || `<div class="qd-empty">${esc(QI18N.t('dr.bp_diff_none'))}</div>`}</div></div>`;
         _mountBpRespBar(_origRespFlow);
         return;
       }
@@ -1172,7 +1214,7 @@
         f = sf;
         if(!f.respBody && !f._respBytes && f.respBodyFile && (tab === 'body' || tab === 'raw')){
           const dlUrl = `/api/flow/${encodeURIComponent(f.id)}/body?side=${encodeURIComponent(_bpMode)}`;
-          bodyEl.innerHTML = `<div class="det-scroll"><div class="qd-empty">快照正文已落盘（${esc(String(f.respBodyFileSize || f.respBodySize || 0))} 字节）：<a href="${esc(dlUrl)}" target="_blank">下载查看完整正文</a></div></div>`;
+          bodyEl.innerHTML = `<div class="det-scroll"><div class="qd-empty">${esc(QI18N.t('dr.bp_snap_disk', { size: String(f.respBodyFileSize || f.respBodySize || 0) }))}<a href="${esc(dlUrl)}" target="_blank">${esc(QI18N.t('dr.bp_snap_download'))}</a></div></div>`;
           _mountBpRespBar(_origRespFlow);
           return;
         }
@@ -1270,36 +1312,43 @@
     }
     if(tab === 'raw'){
       const respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
+      const respPrev = typeof isRespBodyPreview === 'function' && isRespBodyPreview(f);
       const respCtRaw = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
       const respSz = Number(f.respBodySize || f.respSize || 0);
-      const loadRespThenRender = (needBytes, force) => {
-        mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: respSz, immediate: !!force });
-        ensureRespBodyLoaded(f, { needBytes: !!needBytes, force: !!force })
+      const respOver = typeof respBodyOver === 'function' && respBodyOver(f, LARGE_RAW_MAX);
+      const loadRespThenRender = (needBytes, force, extraOpts) => {
+        const opt = Object.assign({ needBytes: !!needBytes, settle: !force }, extraOpts || {}, force ? { force: true } : {});
+        if(curView === 'hex') mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: respSz, immediate: !!force });
+        ensureRespBodyLoaded(f, opt)
           .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
           .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
       };
       if(curView === 'hex'){
         if(respLite && typeof ensureRespBodyLoaded === 'function'){
           if(f._respBodyLoadErr){
-            mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }), () => loadRespThenRender(true, true));
+            mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }), () => loadRespThenRender(true, true, { full: true }));
             return;
           }
-          loadRespThenRender(true, false);
+          loadRespThenRender(true, false, { full: true });
           return;
         }
         mountHexViewer(bodyEl, getRawBytesForHex('resp', f, true));
         { const fs = findStateOf('resp'); if(fs.open && fs.q) applySideFind('resp'); }
       } else {
-        if(respLite && typeof ensureRespBodyLoaded === 'function' && !(typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw)) && !(typeof respBodyOver === 'function' && respBodyOver(f, LARGE_RAW_MAX))){
-          if(!f._respBodyLoadErr){
-            loadRespThenRender(false, false);
-            return;
-          }
+        if(f._metaLoading && !(f.respHeaders && f.respHeaders.length)){
+          mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+          return;
         }
+        // Raw 文本视图始终先画出状态行与全部响应头，正文在后台异步补齐（>2MB 默认 64KB 首段预览）。
         bodyEl.innerHTML = typeof renderRespRawText === 'function'
           ? renderRespRawText(f)
           : '<div class="qd-empty">' + esc(QI18N.t('dr.no_raw_resp')) + '</div>';
         postBindTextViews(bodyEl, 'resp', f);
+        const respSniffRaw = String(f.respBodySniff || '').toLowerCase();
+        const respBinRaw = respSniffRaw === 'image' || respSniffRaw === 'binary' || (typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw));
+        if(respLite && !respPrev && !f._respBodyLoadErr && !f._respBodyLoading && !respBinRaw && typeof ensureRespBodyLoaded === 'function'){
+          loadRespThenRender(false, false, { preview: respOver });
+        }
       }
       return;
     }
@@ -1318,13 +1367,17 @@
     }
     const _ctRespSide = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
     const _skipLiteServerDec = curView === 'decoded' && typeof isServerDecodedCT === 'function' && isServerDecodedCT(_ctRespSide, f, 'resp');
+    const respPreviewReady = typeof isRespBodyPreview === 'function' && isRespBodyPreview(f);
+    const isTextLikeResp = curView === 'json' || curView === 'tree' || curView === 'raw' || curView === 'text';
+    const respOver2M = typeof respBodyOver === 'function' && respBodyOver(f, LARGE_BODY_MAX);
     if(typeof isRespBodyLite === 'function' && isRespBodyLite(f) && !_skipLiteServerDec && typeof ensureRespBodyLoaded === 'function'){
-      const isTextLike = curView === 'json' || curView === 'tree' || curView === 'raw';
-      if(!(isTextLike && !f._largeBodyLoaded && typeof respBodyOver === 'function' && respBodyOver(f, LARGE_BODY_MAX))){
+      const wantPrev = isTextLikeResp && respOver2M && !f._largeBodyLoaded;
+      if(!wantPrev || !respPreviewReady){
         const respSz = Number(f.respBodySize || f.respSize || 0);
+        const needBytes = curView === 'hex' || curView === 'multiparts' || curView === 'decoded';
         const loadRespBody = (force) => {
           mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: respSz, immediate: !!force });
-          ensureRespBodyLoaded(f, { needBytes: curView === 'hex' || curView === 'multiparts' || curView === 'decoded', force: !!force })
+          ensureRespBodyLoaded(f, { needBytes, preview: wantPrev, full: !wantPrev, settle: !force, force: !!force })
             .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
             .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
         };
@@ -1335,6 +1388,18 @@
         loadRespBody(false);
         return;
       }
+    }
+    if(respPreviewReady && isTextLikeResp){
+      const pvLang = typeof pickLang === 'function' ? pickLang(respCt, respBody, f.url) : 'plain';
+      const pvInner = (typeof renderRawView === 'function')
+        ? renderRawView(respBody, pvLang, { ct: respCt, url: f.url, id: f.id, part: 'respprev', wrap: isSideWrapped('resp') })
+        : `<pre class="plain-pre">${esc(respBody)}</pre>`;
+      const pvBar = typeof renderPreviewFooterHTML === 'function'
+        ? renderPreviewFooterHTML('resp', f, respBody.length, Number(f._respBodyPreviewTotal || f.respBodySize || f.respSize || 0))
+        : '';
+      bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvBar}</div>`;
+      postBindTextViews(bodyEl, 'resp', f);
+      return;
     }
     const respPlanNow = sideBodyPlan('resp', f);
     if(curView === 'multiparts' && respPlanNow.asyncMultipart && typeof multipartPartsOf === 'function'){
@@ -1414,6 +1479,52 @@
     if(lgRaw && typeof loadLargeRespText === 'function') lgRaw.ondblclick = () => loadLargeRespText(f, 'raw');
     const lgReqRaw = bodyEl.querySelector('#reqRawLarge');
     if(lgReqRaw && typeof loadLargeRespText === 'function') lgReqRaw.ondblclick = () => loadLargeRespText(f, 'raw', 'req');
+
+    const loadFullBtn = bodyEl.querySelector('[data-qd-load-full]');
+    if(loadFullBtn){
+      loadFullBtn.onclick = () => {
+        const s = loadFullBtn.getAttribute('data-qd-load-full') === 'req' ? 'req' : 'resp';
+        loadFullBtn.disabled = true;
+        loadFullBtn.textContent = QI18N.t('dr.loading_area');
+        const loader = s === 'req'
+          ? (typeof ensureReqBodyRaw === 'function' ? ensureReqBodyRaw(f, { full: true, force: true }) : Promise.resolve(f))
+          : (typeof ensureRespBodyLoaded === 'function' ? ensureRespBodyLoaded(f, { full: true, force: true }) : Promise.resolve(f));
+        loader
+          .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null); if(cur) renderSide(s, cur); })
+          .catch((err) => {
+            const msg = (err && err.message) ? err.message : (s === 'req' ? f._reqBodyLoadErr : f._respBodyLoadErr) || QI18N.t('fa.unknown_error');
+            if(typeof toast === 'function'){
+              toast(QI18N.t(s === 'req' ? 'df.load_req_body_fail' : 'dr.load_resp_body_fail', { msg }));
+            }
+            const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null);
+            if(cur) renderSide(s, cur);
+          });
+      };
+    }
+    const saveBodyBtn = bodyEl.querySelector('[data-qd-save-body]');
+    if(saveBodyBtn && typeof saveFlowBodyDirect === 'function'){
+      saveBodyBtn.onclick = () => {
+        const s = saveBodyBtn.getAttribute('data-qd-save-body') === 'req' ? 'req' : 'resp';
+        saveFlowBodyDirect(f, s);
+      };
+    }
+    const rawRetryBtn = bodyEl.querySelector('[data-qd-raw-retry]');
+    if(rawRetryBtn){
+      rawRetryBtn.onclick = () => {
+        const s = rawRetryBtn.getAttribute('data-qd-raw-retry') === 'req' ? 'req' : 'resp';
+        const over = s === 'req'
+          ? (typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_RAW_MAX))
+          : (typeof respBodyOver === 'function' && respBodyOver(f, LARGE_RAW_MAX));
+        if(s === 'req') f._reqBodyLoadErr = ''; else f._respBodyLoadErr = '';
+        const loader = s === 'req'
+          ? (typeof ensureReqBodyRaw === 'function' ? ensureReqBodyRaw(f, { preview: over, full: !over, force: true }) : Promise.resolve(f))
+          : (typeof ensureRespBodyLoaded === 'function' ? ensureRespBodyLoaded(f, { preview: over, full: !over, force: true }) : Promise.resolve(f));
+        renderSide(s, f);
+        loader
+          .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null); if(cur) renderSide(s, cur); })
+          .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null); if(cur) renderSide(s, cur); });
+      };
+    }
 
     const fs = findStateOf(side);
     if(fs.open && fs.q) applySideFind(side);
@@ -1516,9 +1627,27 @@
     bindPaneFocusTrack();
   }
 
+  function cancelPendingResp(){
+    if(_detRespRaf){ cancelAnimationFrame(_detRespRaf); _detRespRaf = 0; }
+    if(_sideRenderRaf.resp){ cancelAnimationFrame(_sideRenderRaf.resp); _sideRenderRaf.resp = 0; }
+    _cancelAreaTimer($id('respBody'));
+  }
+
+  function clearRespSurface(){
+    cancelPendingResp();
+    const rbar = $id('respToolbar');
+    if(rbar) rbar.hidden = true;
+    toggleSideFind('resp', false);
+    if(typeof syncDetStatusChipVis === 'function') syncDetStatusChipVis('resp');
+    const b2 = $id('respBody');
+    if(b2) b2.innerHTML = '';
+  }
+
   let _lastRenderedFlowKey = '';
   window.setDetailEmpty = function(msg){
     _lastRenderedFlowKey = '';
+    cancelPendingResp();
+    if(typeof detResetRespSurface === 'function') detResetRespSurface();
     if(typeof _QD.resetStructuredFilters === 'function') _QD.resetStructuredFilters();
     cleanupPreviewResources();
     closePopovers();
@@ -1569,13 +1698,24 @@
     }
     renderSide('req', f);
     // 面板刚展开、原始页签或中大响应体分帧渲染：先完成请求侧绘制，再于下一帧渲染响应侧避免双侧重任务叠加掉帧。
+    // 遮罩态、断点空态与轻量按需加载态同步直出，避免跨状态切换时旧响应区残留一帧。
     // 按 flowRefKey 校验而非对象引用相等，避免同指纹新快照替换 state._detailCache 后导致响应侧静默跳过。
     const respLen = f ? Math.max((f.respBody || '').length, (f._respBytes && f._respBytes.length) || 0, Number(f.respBodySize) || 0) : 0;
-    const justOpened = !!(window._detJustOpenedAt && (performance.now() - window._detJustOpenedAt) < 160);
+    const respIsBodyTab = (state.respTab === 'body' || state.respTab === 'raw');
     const respView = state.respTab === 'body' ? currentViewKeyOf('resp', f) : '';
-    const heavyResp = justOpened || respLen >= 8 * 1024 || state.respTab === 'raw' || !!(f && f.respBodyLite)
-      || respView === 'tree' || respView === 'hex' || respView === 'multiparts' || respView === 'decoded';
+    const respSurfaceNow = (typeof detRespSurfaceKind === 'function') ? detRespSurfaceKind(f) : 'normal';
+    const respLiteNow = (typeof isRespBodyLite === 'function' && isRespBodyLite(f)) || !!(f && f._metaLoading);
+    const syncRespNow = respSurfaceNow === 'overlay-wait' || respSurfaceNow === 'overlay-closed'
+      || respSurfaceNow === 'bp-empty' || respLiteNow || !respIsBodyTab;
+    const heavyResp = !syncRespNow && (respLen >= 8 * 1024
+      || (respLen > 0 && (respView === 'tree' || respView === 'hex' || respView === 'multiparts' || respView === 'decoded')));
     if(heavyResp && typeof requestAnimationFrame === 'function'){
+      const ovEl = $id('respOverlay');
+      const body2 = $id('respBody');
+      if((ovEl && !ovEl.hidden) || (body2 && body2.querySelector(':scope > .bp-resp-bar'))){
+        if(typeof renderRespOverlay === 'function') renderRespOverlay(f);
+        if(body2) body2.innerHTML = '';
+      }
       _detRespRaf = requestAnimationFrame(() => {
         _detRespRaf = 0;
         const cur = state._detailCache;
@@ -1664,6 +1804,8 @@
   // DOM 就绪后自动接管页签、焦点追踪（兼容主窗口与 /detail 独立窗口）
   _QD.currentViewKeyOf = currentViewKeyOf;
   _QD.setTempViewOnce = setTempViewOnce;
+  _QD.cancelPendingResp = cancelPendingResp;
+  _QD.clearRespSurface = clearRespSurface;
   function bootDetailModule(){
     bindSubTabsNew();
     bindPaneFocusTrack();

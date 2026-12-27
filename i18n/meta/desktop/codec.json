@@ -59,9 +59,6 @@
   "desktop.codec.unicode_esc": {
     "desc": "编解码子项 Unicode 转义"
   },
-  "desktop.codec.url_params": {
-    "desc": "编解码子项 URL 参数视图"
-  },
   "desktop.codec.xml_fmt": {
     "desc": "编解码子项 XML 格式化"
   }

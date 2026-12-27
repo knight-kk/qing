@@ -272,6 +272,13 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 	} else if req.FlowID != "" {
 		var f *proxy.Flow
 		bid := strings.TrimSpace(req.BatchID)
+		source := bid
+		if source == "" {
+			source = strings.TrimSpace(req.Source)
+		}
+		if source == "" {
+			source = "live"
+		}
 		if bid != "" && a.hist != nil {
 			// FlowNoLock 免受当前批次 Save 持锁阻塞，并已填充 ReqBodyFile/RespBodyFile
 			hf, err := a.hist.FlowNoLock(bid, req.FlowID)
@@ -293,6 +300,7 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(req.Path) == "" {
 			req.Path = f.Path
 		}
+		var httpEnc string
 		if side == "req" {
 			if strings.TrimSpace(req.ContentType) == "" {
 				req.ContentType = headerValue(f.ReqHeaders, "Content-Type")
@@ -300,12 +308,8 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(req.GRPCEncoding) == "" {
 				req.GRPCEncoding = headerValue(f.ReqHeaders, "Grpc-Encoding")
 			}
+			httpEnc = headerValue(f.ReqHeaders, "Content-Encoding")
 			flowTrailers = f.ReqTrailers
-			if bid != "" && a.hist != nil {
-				raw = a.readHistoryFlowRawBytes(bid, f, "req")
-			} else {
-				raw = a.readFlowRawBytes(f, "req")
-			}
 		} else {
 			if strings.TrimSpace(req.ContentType) == "" {
 				req.ContentType = f.RespContentType
@@ -316,12 +320,27 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(req.GRPCEncoding) == "" {
 				req.GRPCEncoding = headerValue(f.RespHeaders, "Grpc-Encoding")
 			}
+			httpEnc = headerValue(f.RespHeaders, "Content-Encoding")
 			flowTrailers = f.RespTrailers
 			grpcStatus, grpcMessage = proxy.ExtractGRPCStatus(f.RespTrailers, f.RespHeaders)
+		}
+		// gRPC / gRPC-Web 由帧级 grpc-encoding 解压，保持原始字节；
+		// 非 gRPC 普通 HTTP Protobuf 携带 Content-Encoding（如 gzip/deflate/br/zstd）时先按 HTTP 层解压。
+		fmtName := strings.ToLower(strings.TrimSpace(req.Format))
+		isGRPCFmt := fmtName == "grpc" || fmtName == "grpc-web" || fmtName == "grpc-web-text" ||
+			((fmtName == "" || fmtName == "auto") && (proxy.IsGRPCContentType(req.ContentType) || f.IsGRPC))
+		decompressed := false
+		if !isGRPCFmt && strings.TrimSpace(httpEnc) != "" {
+			if b, _, rerr := a.readFlowBodyBytes(f, source, side, true); rerr == nil && len(b) > 0 {
+				raw = b
+				decompressed = true
+			}
+		}
+		if !decompressed {
 			if bid != "" && a.hist != nil {
-				raw = a.readHistoryFlowRawBytes(bid, f, "resp")
+				raw = a.readHistoryFlowRawBytes(bid, f, side)
 			} else {
-				raw = a.readFlowRawBytes(f, "resp")
+				raw = a.readFlowRawBytes(f, side)
 			}
 		}
 	}

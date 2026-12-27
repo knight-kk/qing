@@ -96,6 +96,9 @@ func bindAllWindowOpeners(v, mainWin webview.WebView, mainHwnd uintptr, uiURL st
 	v.Bind("openCodecWindow", func() bool {
 		return openCodecWindow(resolveMain(), mainHwnd, uiURL, darkNow())
 	})
+	v.Bind("openToolPageWindow", func(id string) bool {
+		return openToolPageWindow(resolveMain(), mainHwnd, uiURL, id, darkNow())
+	})
 	v.Bind("openDevToolsWindow", func() bool {
 		return openDevToolsWindow(resolveMain(), mainHwnd, uiURL, darkNow())
 	})

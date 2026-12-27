@@ -1,0 +1,344 @@
+{
+  "desktop.tp.cat_codec": {
+    "desc": "启动台分组标题"
+  },
+  "desktop.tp.cat_crypto": {
+    "desc": "启动台分组标题"
+  },
+  "desktop.tp.cat_format": {
+    "desc": "启动台分组标题"
+  },
+  "desktop.tp.cat_net": {
+    "desc": "启动台分组标题"
+  },
+  "desktop.tp.clear": {
+    "desc": "清空按钮"
+  },
+  "desktop.tp.compare_ph": {
+    "desc": "Hash/HMAC 比对输入占位"
+  },
+  "desktop.tp.copied": {
+    "desc": "复制成功提示"
+  },
+  "desktop.tp.copy": {
+    "desc": "复制按钮"
+  },
+  "desktop.tp.data_uri": {
+    "desc": "Base64 文件转 Data URI"
+  },
+  "desktop.tp.decode": {
+    "desc": "编解码方向"
+  },
+  "desktop.tp.decrypt": {
+    "desc": "加解密方向"
+  },
+  "desktop.tp.desc.base64": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.cipher": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.grpc": {
+    "desc": "启动台工具简述"
+  },
+  "desktop.tp.desc.hash": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.hex": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.hmac": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.html": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.ipquery": {
+    "desc": "启动台工具简述"
+  },
+  "desktop.tp.desc.json": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.jwt": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.protobuf": {
+    "desc": "启动台工具简述"
+  },
+  "desktop.tp.desc.qr": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.regex": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.terminal": {
+    "desc": "启动台工具简述"
+  },
+  "desktop.tp.desc.timestamp": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.unicode": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.url": {
+    "desc": "工具箱启动台中 URL 编解码卡片的一句话简介"
+  },
+  "desktop.tp.desc.uuid": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.desc.xml": {
+    "desc": "工具简述"
+  },
+  "desktop.tp.drop_file": {
+    "desc": "文件拖拽区域提示"
+  },
+  "desktop.tp.encode": {
+    "desc": "编解码方向"
+  },
+  "desktop.tp.encrypt": {
+    "desc": "加解密方向"
+  },
+  "desktop.tp.entity_named": {
+    "desc": "HTML 实体模式"
+  },
+  "desktop.tp.entity_numeric": {
+    "desc": "HTML 实体模式"
+  },
+  "desktop.tp.escape": {
+    "desc": "JSON 转义按钮"
+  },
+  "desktop.tp.format": {
+    "desc": "JSON/XML 格式化按钮"
+  },
+  "desktop.tp.indent": {
+    "desc": "格式化缩进下拉标签"
+  },
+  "desktop.tp.input": {
+    "desc": "输入面板标题"
+  },
+  "desktop.tp.iv_label": {
+    "desc": "对称加密 IV 标签"
+  },
+  "desktop.tp.jwt_active": {
+    "desc": "JWT 有效期内徽标"
+  },
+  "desktop.tp.jwt_expired": {
+    "desc": "JWT exp 过期徽标"
+  },
+  "desktop.tp.jwt_invalid": {
+    "desc": "JWT 验签失败徽标"
+  },
+  "desktop.tp.jwt_not_before": {
+    "desc": "JWT nbf 未到徽标"
+  },
+  "desktop.tp.jwt_secret_ph": {
+    "desc": "JWT 密钥占位"
+  },
+  "desktop.tp.jwt_unverified": {
+    "desc": "JWT 未输入密钥时的状态"
+  },
+  "desktop.tp.jwt_valid": {
+    "desc": "JWT 验签通过徽标"
+  },
+  "desktop.tp.jwt_verify": {
+    "desc": "JWT 验签区标题"
+  },
+  "desktop.tp.key_label": {
+    "desc": "HMAC/Cipher/JWT 密钥标签"
+  },
+  "desktop.tp.large_manual": {
+    "desc": "大文本关闭自动计算提示"
+  },
+  "desktop.tp.matched": {
+    "desc": "Hash 比对命中徽标"
+  },
+  "desktop.tp.minify": {
+    "desc": "JSON/XML 压缩按钮"
+  },
+  "desktop.tp.name.base64": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.cipher": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.hash": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.hex": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.hmac": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.html": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.json": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.jwt": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.qr": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.regex": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.timestamp": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.unicode": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.url": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.uuid": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.name.xml": {
+    "desc": "工具名称"
+  },
+  "desktop.tp.no_match": {
+    "desc": "Hash 比对未命中提示"
+  },
+  "desktop.tp.no_pad": {
+    "desc": "Base64 无等号填充"
+  },
+  "desktop.tp.no_result": {
+    "desc": "启动台搜索无结果空态"
+  },
+  "desktop.tp.open_dup": {
+    "desc": "在工具窗标题栏或启动台卡片中打开同名工具新实例"
+  },
+  "desktop.tp.out_enc": {
+    "desc": "密文编码格式"
+  },
+  "desktop.tp.output": {
+    "desc": "输出面板标题"
+  },
+  "desktop.tp.padding": {
+    "desc": "对称加密填充标签"
+  },
+  "desktop.tp.paste": {
+    "desc": "从剪贴板粘贴按钮"
+  },
+  "desktop.tp.pick_file": {
+    "desc": "选择本地文件按钮"
+  },
+  "desktop.tp.qr_decoding": {
+    "desc": "二维码识别中状态"
+  },
+  "desktop.tp.qr_drop_hint": {
+    "desc": "二维码识别区提示"
+  },
+  "desktop.tp.qr_mode_dec": {
+    "desc": "二维码页解析模式"
+  },
+  "desktop.tp.qr_mode_gen": {
+    "desc": "二维码页生成模式"
+  },
+  "desktop.tp.qr_open_url": {
+    "desc": "识别到 URL 时的快捷打开按钮"
+  },
+  "desktop.tp.re_group": {
+    "desc": "正则捕获组标签"
+  },
+  "desktop.tp.re_matches": {
+    "desc": "正则匹配列表 tab"
+  },
+  "desktop.tp.re_presets": {
+    "desc": "正则常用预设下拉"
+  },
+  "desktop.tp.re_replace": {
+    "desc": "正则替换预览 tab"
+  },
+  "desktop.tp.re_replace_ph": {
+    "desc": "正则替换模板占位"
+  },
+  "desktop.tp.remove_file": {
+    "desc": "清除已选文件按钮"
+  },
+  "desktop.tp.run": {
+    "desc": "手动执行按钮"
+  },
+  "desktop.tp.search_ph": {
+    "desc": "工具箱启动台搜索框占位符"
+  },
+  "desktop.tp.sep_0x": {
+    "desc": "Hex 0x 前缀"
+  },
+  "desktop.tp.sep_label": {
+    "desc": "Hex 分隔符下拉标签"
+  },
+  "desktop.tp.sep_none": {
+    "desc": "Hex 无分隔符"
+  },
+  "desktop.tp.sep_space": {
+    "desc": "Hex 空格分隔"
+  },
+  "desktop.tp.sort_keys": {
+    "desc": "JSON 对象键排序按钮"
+  },
+  "desktop.tp.swap": {
+    "desc": "输入输出互换按钮"
+  },
+  "desktop.tp.ts_iso": {
+    "desc": "时间戳结果字段"
+  },
+  "desktop.tp.ts_local": {
+    "desc": "时间戳结果字段"
+  },
+  "desktop.tp.ts_now_ms": {
+    "desc": "当前 Unix 毫秒标签"
+  },
+  "desktop.tp.ts_now_sec": {
+    "desc": "当前 Unix 秒标签"
+  },
+  "desktop.tp.ts_pause": {
+    "desc": "时间戳时钟暂停"
+  },
+  "desktop.tp.ts_rel": {
+    "desc": "时间戳结果字段"
+  },
+  "desktop.tp.ts_resume": {
+    "desc": "时间戳时钟继续"
+  },
+  "desktop.tp.ts_utc": {
+    "desc": "时间戳结果字段"
+  },
+  "desktop.tp.unescape": {
+    "desc": "JSON 反转义按钮"
+  },
+  "desktop.tp.uni_brace": {
+    "desc": "Unicode 码点大括号格式"
+  },
+  "desktop.tp.uni_escape_ascii": {
+    "desc": "Unicode 是否转义 ASCII"
+  },
+  "desktop.tp.upper": {
+    "desc": "大写输出开关"
+  },
+  "desktop.tp.url_safe": {
+    "desc": "Base64 URL-Safe 模式"
+  },
+  "desktop.tp.uuid_braces": {
+    "desc": "UUID 外包花括号开关"
+  },
+  "desktop.tp.uuid_copy_all": {
+    "desc": "UUID 批量复制按钮"
+  },
+  "desktop.tp.uuid_count": {
+    "desc": "UUID 生成数量标签"
+  },
+  "desktop.tp.uuid_gen": {
+    "desc": "UUID 生成按钮"
+  },
+  "desktop.tp.uuid_hyphens": {
+    "desc": "UUID 含连字符开关"
+  },
+  "desktop.tp.valid_ok": {
+    "desc": "JSON/XML 校验通过"
+  }
+}

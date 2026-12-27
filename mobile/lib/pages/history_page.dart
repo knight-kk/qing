@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api.dart';
 import '../core/kernel_api_ext.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
+import '../state/locale_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/history_storage_sheets.dart';
 import '../widgets/qing_ui_kit.dart';
@@ -139,22 +142,59 @@ class _HistoryPageState extends State<HistoryPage> {
   Future<void> _resetStorageToDefault() async {
     final confirmed = await showResetDefaultWithoutMigrationDialog(context);
     if (!confirmed || !mounted) return;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'storage_migrate',
+      stage: 'migrate_storage',
+      progress: 0.20,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.88,
+    );
     setState(() => _busy = true);
-    final res = await widget.ctrl.api.saveStoragePath('', skipMigration: true);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (res.ok) {
-      widget.ctrl.resetHistoryAutoSaveCache();
-      setState(() {
-        _storagePath = '';
-        _effectiveStoragePath = res.effectiveStoragePath.isNotEmpty
-            ? res.effectiveStoragePath
-            : _internalDir;
-      });
-      _toast(AppLocalizations.of(context)!.historyStorageSwitchedBackMsg(AppLocalizations.of(context)!.historyStorageDirDefaultShort));
-      await _loadBatches();
-    } else {
-      _toast(res.error.isNotEmpty ? res.error : AppLocalizations.of(context)!.historySwitchDefaultFail);
+    try {
+      final res = await widget.ctrl.api.saveStoragePath('', skipMigration: true);
+      if (res.ok) {
+        widget.ctrl.resetHistoryAutoSaveCache();
+        final msg = l10n.historyStorageSwitchedBackMsg(
+          l10n.historyStorageDirDefaultShort,
+        );
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (!mounted) return;
+        setState(() {
+          _storagePath = '';
+          _effectiveStoragePath = res.effectiveStoragePath.isNotEmpty
+              ? res.effectiveStoragePath
+              : _internalDir;
+        });
+        _toast(msg);
+        await _loadBatches();
+      } else {
+        final err = res.error.isNotEmpty ? res.error : l10n.historySwitchDefaultFail;
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historySwitchDefaultFail,
+            detail: err,
+            code: 'storage_reset_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.historySwitchDefaultFail,
+          detail: '$e',
+          code: 'storage_reset_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -190,13 +230,51 @@ class _HistoryPageState extends State<HistoryPage> {
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final n = await widget.ctrl.api.purgeExpiredHistory();
                   if (!mounted) return;
-                  if (n != null && n > 0) {
-                    widget.ctrl.resetHistoryAutoSaveCache();
+                  if (!CertProgressController.instance.guardBusy(context)) {
+                    return;
                   }
-                  _toast(n != null ? AppLocalizations.of(context)!.historyCleanedCount(n) : AppLocalizations.of(context)!.historyCleanFail);
-                  await _loadBatches();
+                  final l10n = LocaleController.currentL10n;
+                  CertProgressController.instance.start(
+                    opType: 'history_clear',
+                    stage: 'clear_history',
+                    progress: 0.20,
+                    listenProgressStream: false,
+                    revealDelay: const Duration(milliseconds: 200),
+                    enableSimulatedRamp: true,
+                    rampMax: 0.88,
+                  );
+                  try {
+                    final n = await widget.ctrl.api.purgeExpiredHistory();
+                    if (n != null) {
+                      if (n > 0) widget.ctrl.resetHistoryAutoSaveCache();
+                      final msg = l10n.historyCleanedCount(n);
+                      CertProgressController.instance
+                          .finish(ok: true, message: msg);
+                      if (!mounted) return;
+                      _toast(msg);
+                      await _loadBatches();
+                    } else {
+                      CertProgressController.instance.finish(
+                        ok: false,
+                        error: buildTaskErrorInfo(
+                          l10n,
+                          title: l10n.historyCleanFail,
+                          code: 'history_purge_failed',
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    CertProgressController.instance.finish(
+                      ok: false,
+                      error: buildTaskErrorInfo(
+                        l10n,
+                        title: l10n.historyCleanFail,
+                        detail: '$e',
+                        code: 'history_purge_exception',
+                      ),
+                    );
+                  }
                 },
               ),
               const SizedBox(height: 4),
@@ -222,19 +300,56 @@ class _HistoryPageState extends State<HistoryPage> {
                     starredCount: starred,
                   );
                   if (keepStar == null || !mounted) return;
-                  final res = await widget.ctrl.api
-                      .clearAllHistoryDetailed(keepStar: keepStar);
-                  if (!mounted) return;
-                  if (res.ok) {
-                    widget.ctrl.resetHistoryAutoSaveCache();
-                    _toast(
-                      keepStar && starred > 0
-                          ? AppLocalizations.of(context)!.historyClearedKeepStar(res.removed, starred)
-                          : AppLocalizations.of(context)!.historyClearedAll(res.removed),
+                  if (!CertProgressController.instance.guardBusy(context)) {
+                    return;
+                  }
+                  final l10n = LocaleController.currentL10n;
+                  CertProgressController.instance.start(
+                    opType: 'history_clear',
+                    stage: 'clear_history',
+                    progress: 0.20,
+                    listenProgressStream: false,
+                    revealDelay: const Duration(milliseconds: 200),
+                    enableSimulatedRamp: true,
+                    rampMax: 0.88,
+                  );
+                  try {
+                    final res = await widget.ctrl.api
+                        .clearAllHistoryDetailed(keepStar: keepStar);
+                    if (res.ok) {
+                      widget.ctrl.resetHistoryAutoSaveCache();
+                      final msg = keepStar && starred > 0
+                          ? l10n.historyClearedKeepStar(res.removed, starred)
+                          : l10n.historyClearedAll(res.removed);
+                      CertProgressController.instance
+                          .finish(ok: true, message: msg);
+                      if (!mounted) return;
+                      _toast(msg);
+                      await _loadBatches();
+                    } else {
+                      final err = res.error.isEmpty
+                          ? l10n.historyUnknownError
+                          : res.error;
+                      CertProgressController.instance.finish(
+                        ok: false,
+                        error: buildTaskErrorInfo(
+                          l10n,
+                          title: l10n.historyClearFail(err),
+                          detail: err,
+                          code: 'history_clear_failed',
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    CertProgressController.instance.finish(
+                      ok: false,
+                      error: buildTaskErrorInfo(
+                        l10n,
+                        title: l10n.historyClearFail('$e'),
+                        detail: '$e',
+                        code: 'history_clear_exception',
+                      ),
                     );
-                    await _loadBatches();
-                  } else {
-                    _toast(AppLocalizations.of(context)!.historyClearFail(res.error.isEmpty ? AppLocalizations.of(context)!.historyUnknownError : res.error));
                   }
                 },
               ),
@@ -281,15 +396,50 @@ class _HistoryPageState extends State<HistoryPage> {
       _toast(AppLocalizations.of(context)!.historyNoFinishedFlows);
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'history_snapshot',
+      stage: 'save_snapshot',
+      progress: 0.20,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.88,
+    );
     setState(() => _busy = true);
-    final res = await widget.ctrl.api.saveHistorySnapshot(ids);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (res['ok'] == true) {
-      _toast(AppLocalizations.of(context)!.historySavedSnapshot('${res['added'] ?? ids.length}'));
-      await _loadBatches();
-    } else {
-      _toast(AppLocalizations.of(context)!.historySaveSnapshotFail('${res['error'] ?? AppLocalizations.of(context)!.historyUnknownError}'));
+    try {
+      final res = await widget.ctrl.api.saveHistorySnapshot(ids);
+      if (res['ok'] == true) {
+        final msg = l10n.historySavedSnapshot('${res['added'] ?? ids.length}');
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (!mounted) return;
+        _toast(msg);
+        await _loadBatches();
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historySaveSnapshotFail(err),
+            detail: err,
+            code: 'history_snapshot_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.historySaveSnapshotFail('$e'),
+          detail: '$e',
+          code: 'history_snapshot_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -299,29 +449,75 @@ class _HistoryPageState extends State<HistoryPage> {
     required String filePrefix,
     bool share = true,
   }) async {
-    setState(() => _busy = true);
-    final har = await widget.ctrl.api.exportHarJson(ids: ids, batchId: batchId);
-    if (!mounted) return;
-    if (har == null || har.isEmpty) {
-      setState(() => _busy = false);
-      _toast(AppLocalizations.of(context)!.historyExportHarEmpty);
-      return;
-    }
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: '${filePrefix}_$ts.har',
-      content: har,
-      share: share,
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.18,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.64,
     );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (res['ok'] == true) {
-      final savedPath = (res['path'] as String?) ?? '';
-      _toast(share
-          ? AppLocalizations.of(context)!.historyHarShared
-          : AppLocalizations.of(context)!.historyHarSavedTo(savedPath.isEmpty ? 'Download/Qing' : savedPath));
-    } else {
-      _toast(AppLocalizations.of(context)!.historySaveShareFail('${res['error'] ?? AppLocalizations.of(context)!.historyUnknownError}'));
+    setState(() => _busy = true);
+    try {
+      final har = await widget.ctrl.api.exportHarJsonChecked(ids: ids, batchId: batchId);
+      if (har.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historyExportHarEmpty,
+            code: 'export_har_empty',
+          ),
+        );
+        return;
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = '${filePrefix}_$ts.har';
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: har,
+        share: share,
+      );
+      if (res['ok'] == true) {
+        final savedPath = (res['path'] as String?) ?? '';
+        final msg = share
+            ? l10n.historyHarShared
+            : l10n.historyHarSavedTo(savedPath.isEmpty ? 'Download/Qing' : savedPath);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _toast(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historySaveShareFail(err),
+            detail: err,
+            code: 'export_har_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.historySaveShareFail('$e'),
+          detail: '$e',
+          code: 'export_har_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -331,30 +527,75 @@ class _HistoryPageState extends State<HistoryPage> {
     required String filePrefix,
     bool share = true,
   }) async {
-    setState(() => _busy = true);
-    final data =
-        await widget.ctrl.api.exportFlowArchive(ids: ids, batchId: batchId);
-    if (!mounted) return;
-    if (data == null || data.isEmpty) {
-      setState(() => _busy = false);
-      _toast(AppLocalizations.of(context)!.historyExportFlowEmpty);
-      return;
-    }
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: '${filePrefix}_$ts.flow',
-      content: data,
-      share: share,
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.18,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.64,
     );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (res['ok'] == true) {
-      final savedPath = (res['path'] as String?) ?? '';
-      _toast(share
-          ? AppLocalizations.of(context)!.historyFlowShared
-          : AppLocalizations.of(context)!.historyFlowSavedTo(savedPath.isEmpty ? 'Download/Qing' : savedPath));
-    } else {
-      _toast(AppLocalizations.of(context)!.historySaveShareFail('${res['error'] ?? AppLocalizations.of(context)!.historyUnknownError}'));
+    setState(() => _busy = true);
+    try {
+      final data = await widget.ctrl.api.exportFlowArchiveChecked(ids: ids, batchId: batchId);
+      if (data.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historyExportFlowEmpty,
+            code: 'export_flow_empty',
+          ),
+        );
+        return;
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = '${filePrefix}_$ts.flow';
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: data,
+        share: share,
+      );
+      if (res['ok'] == true) {
+        final savedPath = (res['path'] as String?) ?? '';
+        final msg = share
+            ? l10n.historyFlowShared
+            : l10n.historyFlowSavedTo(savedPath.isEmpty ? 'Download/Qing' : savedPath);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _toast(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historySaveShareFail(err),
+            detail: err,
+            code: 'export_flow_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.historySaveShareFail('$e'),
+          detail: '$e',
+          code: 'export_flow_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -452,39 +693,71 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _importArchiveFile() async {
-    setState(() => _busy = true);
     final picked = await NativeBridge.pickTextFile();
     if (!mounted) return;
     if (picked['ok'] != true) {
-      setState(() => _busy = false);
       if (picked['cancelled'] != true) {
         _toast(AppLocalizations.of(context)!.historyReadFileFail('${picked['error'] ?? AppLocalizations.of(context)!.historyNoFileSelected}'));
       }
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final content = (picked['content'] as String?) ?? '';
     final name = (picked['name'] as String?) ?? 'imported.har';
-    final isFlow = _looksLikeFlowArchive(name, content);
-
-    HarImportOutcome out = isFlow
-        ? await widget.ctrl.api.importFlowArchive(content)
-        : await widget.ctrl.api.importHarJson(content);
-    if (!out.ok && !isFlow) {
-      final fallback = await widget.ctrl.api.importFlowArchive(content);
-      if (fallback.ok) out = fallback;
-    }
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      if (out.ok) {
-        _importedFlows = out.flows;
-        _importedFileName = name;
+    CertProgressController.instance.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.20,
+      detail: name,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.90,
+    );
+    setState(() => _busy = true);
+    try {
+      final isFlow = _looksLikeFlowArchive(name, content);
+      HarImportOutcome out = isFlow
+          ? await widget.ctrl.api.importFlowArchive(content)
+          : await widget.ctrl.api.importHarJson(content);
+      if (!out.ok && !isFlow) {
+        final fallback = await widget.ctrl.api.importFlowArchive(content);
+        if (fallback.ok) out = fallback;
       }
-    });
-    if (out.ok) {
-      _toast(AppLocalizations.of(context)!.historyParsedFile(name, out.flows.length));
-    } else {
-      _toast(AppLocalizations.of(context)!.commonImportFailedErr(out.error));
+      if (out.ok) {
+        final msg = l10n.historyParsedFile(name, out.flows.length);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) {
+          setState(() {
+            _importedFlows = out.flows;
+            _importedFileName = name;
+          });
+          _toast(msg);
+        }
+      } else {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(out.error),
+            detail: out.error,
+            code: 'import_archive_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.commonImportFailedErr('$e'),
+          detail: '$e',
+          code: 'import_archive_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -652,24 +925,87 @@ class _HistoryPageState extends State<HistoryPage> {
       message: AppLocalizations.of(context)!.historyBatchDeleteMsg(ids.length),
     );
     if (!confirmed || !mounted) return;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'history_delete',
+      stage: 'delete_history',
+      progress: 0.05,
+      detail: '0/${ids.length}',
+      listenProgressStream: false,
+    );
     setState(() => _busy = true);
     var deleted = 0;
-    for (final id in ids) {
-      if (await widget.ctrl.api.deleteHistoryBatch(id)) {
-        deleted++;
+    final failedIds = <String>[];
+    try {
+      for (var i = 0; i < ids.length; i++) {
+        final id = ids[i];
+        CertProgressController.instance.update(
+          stage: 'delete_history',
+          progress: 0.05 + (0.90 * i / ids.length),
+          detail: '(${i + 1}/${ids.length}) $id',
+        );
+        if (await widget.ctrl.api.deleteHistoryBatch(id)) {
+          deleted++;
+        } else {
+          failedIds.add(id);
+        }
+        CertProgressController.instance.update(
+          stage: 'delete_history',
+          progress: 0.05 + (0.90 * (i + 1) / ids.length),
+          detail: '(${i + 1}/${ids.length}) $id',
+        );
       }
+      if (deleted > 0) {
+        widget.ctrl.resetHistoryAutoSaveCache();
+      }
+      if (failedIds.isEmpty) {
+        final msg = l10n.historyDeletedCount(deleted);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _toast(msg);
+      } else if (deleted > 0) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.certTaskPartialHistoryTitle(deleted, failedIds.length),
+            hint: l10n.certTaskPartialHistoryHint,
+            detail: failedIds.join('\n'),
+            code: 'history_delete_partial',
+            isPartial: true,
+          ),
+        );
+      } else {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.historyDeleteFail,
+            detail: failedIds.join('\n'),
+            code: 'history_delete_failed',
+          ),
+        );
+      }
+      if (mounted) {
+        setState(() {
+          _selectMode = false;
+          _selectedIds.clear();
+        });
+        await _loadBatches();
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.historyDeleteFail,
+          detail: '$e',
+          code: 'history_delete_exception',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (!mounted) return;
-    if (deleted > 0) {
-      widget.ctrl.resetHistoryAutoSaveCache();
-    }
-    setState(() {
-      _busy = false;
-      _selectMode = false;
-      _selectedIds.clear();
-    });
-    _toast(AppLocalizations.of(context)!.historyDeletedCount(deleted));
-    await _loadBatches();
   }
 
   void _toast(String msg) {

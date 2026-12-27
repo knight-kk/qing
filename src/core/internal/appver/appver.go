@@ -25,10 +25,13 @@ const (
 	pagesHost      = RepoOwner + ".github.io"
 	jsdelivrFastly = "fastly.jsdelivr.net"
 	jsdelivrCDN    = "cdn.jsdelivr.net"
+	jsdelivrGcore  = "gcore.jsdelivr.net"
 	cnbHost        = "cnb.cool"
-	mirrorHost1    = "ghfast.top"
-	mirrorHost2    = "gh-proxy.com"
-	mirrorHost3    = "ghproxy.net"
+	mirrorHost1    = "gh-proxy.org"
+	mirrorHost2    = "edgeone.gh-proxy.org"
+	mirrorHost3    = "cdn.gh-proxy.org"
+	mirrorHost4    = "hk.gh-proxy.org"
+	mirrorHost5    = "gh-proxy.com"
 )
 
 // Version 为编译期通过 -ldflags "-X qing/core/internal/appver.Version=vX.Y.Z" 注入的版本号。
@@ -65,6 +68,11 @@ func CDNJsDelivrManifestURL() string {
 	return githubScheme + jsdelivrCDN + "/gh/" + RepoOwner + "/" + RepoName + "@" + MetaBranch + "/" + MetaFileName
 }
 
+// GcoreJsDelivrManifestURL 返回 gcore.jsdelivr.net 节点上的静态更新清单地址。
+func GcoreJsDelivrManifestURL() string {
+	return githubScheme + jsdelivrGcore + "/gh/" + RepoOwner + "/" + RepoName + "@" + MetaBranch + "/" + MetaFileName
+}
+
 // CNBManifestURL 返回 CNB.cool 镜像仓库上的静态更新清单地址。
 func CNBManifestURL() string {
 	return githubScheme + cnbHost + "/" + RepoOwner + "/" + RepoName + "/-/git/raw/" + MetaBranch + "/" + MetaFileName
@@ -86,6 +94,8 @@ func DefaultMirrors() []string {
 		githubScheme + mirrorHost1 + "/",
 		githubScheme + mirrorHost2 + "/",
 		githubScheme + mirrorHost3 + "/",
+		githubScheme + mirrorHost4 + "/",
+		githubScheme + mirrorHost5 + "/",
 	}
 }
 

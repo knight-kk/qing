@@ -85,7 +85,7 @@ var QLIST = (function(){
       var body = { tables: _pushBuf };
       _pushBuf = {}; _pushTimer = 0;
       try{
-        fetch(CORE + '/api/listui', {
+        coreFetch(CORE + '/api/listui', {
           method:'PUT',
           headers:{ 'Content-Type':'application/json' },
           body: JSON.stringify(body)
@@ -1512,7 +1512,7 @@ var QLIST = (function(){
       if(t) attach(t, { id:id, cols:specs[id] });
     });
     try{
-      fetch(CORE + '/api/listui', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      coreFetch(CORE + '/api/listui', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
         if(j && j.tables){
           var merged = Object.assign({}, j.tables);
           if(_srvTables) Object.keys(_srvTables).forEach(function(k){ merged[k] = _srvTables[k]; });

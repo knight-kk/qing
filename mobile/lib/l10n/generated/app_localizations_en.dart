@@ -50,6 +50,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonCopy => 'Copy';
 
   @override
+  String get commonCopyDetail => 'Copy details';
+
+  @override
   String get commonCopyFailed => 'Copy failed';
 
   @override
@@ -203,6 +206,41 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String errActionFailedWithReason(Object action, Object reason) {
+    return '$action failed ($reason)';
+  }
+
+  @override
+  String get errCatAborted => 'Request canceled';
+
+  @override
+  String get errCatDecode => 'Invalid response';
+
+  @override
+  String errCatHttp(Object status) {
+    return 'HTTP $status';
+  }
+
+  @override
+  String get errCatTimeout => 'Request timed out';
+
+  @override
+  String errCatTimeoutSec(Object sec) {
+    return 'Timed out (${sec}s)';
+  }
+
+  @override
+  String get errCatTransport => 'Connection failed';
+
+  @override
+  String get errCatUnconfigured => 'Target not configured';
+
+  @override
+  String errInitFlowsFailed(Object err) {
+    return 'Failed to load initial flows ($err)';
+  }
+
+  @override
   String get errInvalidJson => 'Request body is not valid JSON';
 
   @override
@@ -215,6 +253,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errMethodNotAllowed => 'Method not allowed';
+
+  @override
+  String errSummaryWithDetail(Object category, Object detail) {
+    return '$category: $detail';
+  }
+
+  @override
+  String errTargetCollabDesktop(Object addr) {
+    return 'Desktop ($addr)';
+  }
+
+  @override
+  String get errTargetCollabUnset => 'Desktop';
+
+  @override
+  String get errTargetLocalCore => 'Local core';
 
   @override
   String get localeSystem => 'Follow System';
@@ -615,6 +669,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutSrcNameJsdelivrFastly => 'jsDelivr Fastly';
+
+  @override
+  String get aboutSrcNameJsdelivrGcore => 'CN CDN (Gcore)';
 
   @override
   String get aboutSrcNameMirror => 'Public Mirror';
@@ -2309,6 +2366,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enable only when debugging handshake failures on old servers';
 
   @override
+  String get captureSettingsWarnMissingCert =>
+      'Check certificate before capture';
+
+  @override
+  String get captureSettingsWarnMissingCertSub =>
+      'Show setup guidance when neither user nor system CA is installed';
+
+  @override
   String get certActiveAddrBadge => 'Active';
 
   @override
@@ -2394,6 +2459,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String certErrExitCodeFmt(Object code) {
     return 'Exit code: $code';
   }
+
+  @override
+  String get certErrHintDeleteEmpty =>
+      'Refresh the certificate list and select the certificates to remove again.';
+
+  @override
+  String get certErrHintDeleteFailed =>
+      'Expand raw details to inspect the error; if the system or module partition is read-only, check Root permissions or reboot and retry.';
+
+  @override
+  String get certErrHintDeletePartial =>
+      'Successfully removed certificates took effect immediately. Expand raw details to inspect failed entries and retry after checking module locks or permissions.';
+
+  @override
+  String get certErrHintDeleteProtected =>
+      'This certificate is actively used by this device or a paired desktop. Confirm in the force-delete dialog if you still want to remove it.';
 
   @override
   String get certErrHintDesk401403 =>
@@ -2520,12 +2601,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ensure Magisk / KernelSU / APatch is installed (or enable Root in emulator settings). On non-root devices, install a user CA instead.';
 
   @override
+  String get certErrHintSysInstallFailed =>
+      'Ensure full Root access is granted (enable writable system partition on emulators), or use the CA Module method instead.';
+
+  @override
   String certErrManualHint(Object path) {
     return 'No magisk / ksud / apd CLI was found. The module package was saved to: $path. Open Magisk / KernelSU / APatch, install it from storage, and reboot.';
   }
 
   @override
   String get certErrManualTitle => 'Manual Flash Required';
+
+  @override
+  String get certErrReasonDeleteEmpty => 'No valid certificate selected';
+
+  @override
+  String get certErrReasonDeleteFailed => 'Failed to remove certificate';
+
+  @override
+  String certErrReasonDeletePartial(Object okCount, Object failCount) {
+    return 'Some certificates failed to remove ($okCount removed / $failCount failed)';
+  }
+
+  @override
+  String get certErrReasonDeleteProtected =>
+      'Protected certificate deletion blocked';
 
   @override
   String get certErrReasonDesk401403 =>
@@ -2632,6 +2732,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certErrReasonRootNotFound => 'Root access not detected';
+
+  @override
+  String get certErrReasonSysInstallFailed =>
+      'Root system certificate install failed';
 
   @override
   String certExpandAddrsTip(Object count) {
@@ -2829,6 +2933,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certPermanentTag => 'Permanent';
 
   @override
+  String get certProgBusyToast =>
+      'Another task is currently running. Please wait for it to finish.';
+
+  @override
   String get certProgCollapseHint =>
       'Tap outside to minimize to a draggable floating badge';
 
@@ -2839,8 +2947,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certProgExpandTip => 'Expand progress details';
 
   @override
+  String certProgPillCleanStale(Object pct) {
+    return 'Cleaning certs · $pct%';
+  }
+
+  @override
+  String certProgPillClearBypass(Object pct) {
+    return 'Clearing bypass · $pct%';
+  }
+
+  @override
+  String certProgPillClearFlows(Object pct) {
+    return 'Clearing flows · $pct%';
+  }
+
+  @override
+  String certProgPillDelete(Object pct) {
+    return 'Removing certs · $pct%';
+  }
+
+  @override
+  String certProgPillExportCert(Object pct) {
+    return 'Exporting cert · $pct%';
+  }
+
+  @override
+  String certProgPillExportData(Object pct) {
+    return 'Exporting · $pct%';
+  }
+
+  @override
   String certProgPillFlash(Object pct) {
     return 'Flashing · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryClear(Object pct) {
+    return 'Clearing history · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryDelete(Object pct) {
+    return 'Deleting history · $pct%';
+  }
+
+  @override
+  String certProgPillHistorySnapshot(Object pct) {
+    return 'Saving snapshot · $pct%';
   }
 
   @override
@@ -2849,16 +3002,67 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String certProgPillImportData(Object pct) {
+    return 'Importing · $pct%';
+  }
+
+  @override
+  String certProgPillRegenCa(Object pct) {
+    return 'Regenerating CA · $pct%';
+  }
+
+  @override
+  String certProgPillReplayFlow(Object pct) {
+    return 'Replaying · $pct%';
+  }
+
+  @override
+  String certProgPillStorageMigrate(Object pct) {
+    return 'Migrating · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return 'System install · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckProtected =>
+      'Checking protected certificates...';
+
+  @override
   String get certProgStageCheckRoot => 'Checking Root permission…';
 
   @override
   String get certProgStageCleanStale => 'Cleaning stale certificates…';
 
   @override
+  String get certProgStageClearBypass => 'Clearing SSL auto-bypass entries...';
+
+  @override
+  String get certProgStageClearFlows => 'Clearing captured flow list...';
+
+  @override
+  String get certProgStageClearHistory => 'Clearing history records...';
+
+  @override
+  String get certProgStageDeleteCert => 'Removing certificate and applying...';
+
+  @override
+  String get certProgStageDeleteHistory => 'Deleting history batches...';
+
+  @override
   String get certProgStageDone => 'Done';
 
   @override
+  String get certProgStageExportCert =>
+      'Preparing and exporting certificate...';
+
+  @override
   String get certProgStageFailed => 'Failed';
+
+  @override
+  String get certProgStageFetchData => 'Packaging export data...';
 
   @override
   String get certProgStageFetchDesktopCa => 'Fetching desktop root CA…';
@@ -2874,7 +3078,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Inspecting module and certificates…';
 
   @override
+  String get certProgStageMigrateStorage =>
+      'Migrating capture and history data...';
+
+  @override
   String get certProgStagePackModule => 'Packaging certificate module…';
+
+  @override
+  String get certProgStageParseFile => 'Parsing imported file...';
+
+  @override
+  String get certProgStagePartial => 'Partially completed with errors';
 
   @override
   String get certProgStagePatchScripts =>
@@ -2884,7 +3098,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certProgStagePrepare => 'Preparing…';
 
   @override
+  String get certProgStageRegenCa => 'Generating new local root CA...';
+
+  @override
+  String get certProgStageReplayFlow => 'Sending replayed request...';
+
+  @override
+  String get certProgStageSaveRules => 'Saving rule configuration...';
+
+  @override
+  String get certProgStageSaveSnapshot =>
+      'Archiving current capture snapshot...';
+
+  @override
+  String get certProgStageSystemMount =>
+      'Injecting certificate into system store...';
+
+  @override
+  String get certProgStageWriteFile =>
+      'Writing file and opening share sheet...';
+
+  @override
+  String get certProgTitleCleanStale => 'Cleaning Stale Certificates';
+
+  @override
+  String get certProgTitleClearBypass => 'Clearing Auto-Bypass List';
+
+  @override
+  String get certProgTitleClearFlows => 'Clearing Captured Flows';
+
+  @override
+  String get certProgTitleDelete => 'Removing Certificates';
+
+  @override
   String get certProgTitleDone => 'Completed';
+
+  @override
+  String get certProgTitleExportCert => 'Exporting Certificate';
+
+  @override
+  String get certProgTitleExportData => 'Exporting Data';
 
   @override
   String get certProgTitleFailed => 'Operation Failed';
@@ -2893,7 +3146,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certProgTitleFlash => 'Flashing Certificate Module';
 
   @override
+  String get certProgTitleHistoryClear => 'Clearing History';
+
+  @override
+  String get certProgTitleHistoryDelete => 'Deleting History';
+
+  @override
+  String get certProgTitleHistorySnapshot => 'Saving History Snapshot';
+
+  @override
   String get certProgTitleHotUpdate => 'Hot-Updating Certificate';
+
+  @override
+  String get certProgTitleImportData => 'Importing Data';
+
+  @override
+  String get certProgTitlePartial => 'Partially Completed';
+
+  @override
+  String get certProgTitleRegenCa => 'Regenerating Root CA';
+
+  @override
+  String get certProgTitleReplayFlow => 'Replaying Request';
+
+  @override
+  String get certProgTitleStorageMigrate => 'Migrating Storage Directory';
+
+  @override
+  String get certProgTitleSystemInstall => 'Installing System Certificate';
 
   @override
   String get certRebootBtn => 'Reboot';
@@ -2990,10 +3270,154 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certSystemActiveVerified => 'System CA Active (SHA-256 verified)';
 
   @override
+  String get certTaskGenericFailHint =>
+      'Expand raw details to inspect the error message, or copy the log for troubleshooting.';
+
+  @override
+  String get certTaskPartialHistoryHint =>
+      'Other batches were deleted. Expand details to inspect failed batch IDs and retry.';
+
+  @override
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount) {
+    return 'Some history batches failed to delete ($okCount deleted / $failCount failed)';
+  }
+
+  @override
   String get certTitle => 'CA Certificates';
 
   @override
   String get certUserCertBtn => 'User CA';
+
+  @override
+  String get certGuardActModuleFlash => 'Flash Permanent Cert Module';
+
+  @override
+  String get certGuardActModuleFlashSub =>
+      'Installs qing-cert-magisk for permanent system trust after one reboot, supporting multiple CAs';
+
+  @override
+  String get certGuardActModuleHotAdd => 'Hot-Add System CA to Module';
+
+  @override
+  String get certGuardActModuleHotAddSub =>
+      'Applies to the system trust store immediately without reboot, coexisting with desktop CAs';
+
+  @override
+  String get certGuardActModuleUpgrade => 'Upgrade Module & Add System CA';
+
+  @override
+  String get certGuardActReboot => 'Reboot to Activate Module';
+
+  @override
+  String get certGuardActRebootSub =>
+      'The certificate module mounts automatically after reboot with no further setup';
+
+  @override
+  String get certGuardActSecuritySettings => 'Open System Security Settings';
+
+  @override
+  String get certGuardActSecuritySettingsSub =>
+      'On Android 11+, go to Security → Encryption & credentials → Install a certificate → CA certificate';
+
+  @override
+  String get certGuardActSystemDirect => 'Direct Root System CA Install';
+
+  @override
+  String get certGuardActSystemDirectSub =>
+      'Mounts directly into the system trust store so HTTPS decryption works immediately without reboot';
+
+  @override
+  String get certGuardActUserCert => 'Install User Certificate';
+
+  @override
+  String get certGuardActUserCertSub =>
+      'Exports .crt to Download and opens the system installer (works for browsers and apps trusting user CAs)';
+
+  @override
+  String get certGuardBtnProceed => 'Capture Anyway';
+
+  @override
+  String get certGuardDescExpired =>
+      'The local root CA certificate has expired and HTTPS traffic cannot be decrypted. Go to Certificate Management to regenerate and install it.';
+
+  @override
+  String get certGuardDescInactiveMount =>
+      'The certificate module is installed but not mounted into the system trust store. Try re-applying it to the module or use a no-reboot install option.';
+
+  @override
+  String get certGuardDescMissing =>
+      'No trusted user or system CA certificate was detected. Without one, only plaintext HTTP traffic can be inspected and HTTPS requests cannot be decrypted.';
+
+  @override
+  String get certGuardDescPendingReboot =>
+      'The certificate module already contains the required CA. Reboot your device for permanent system-level HTTPS decryption, or use a no-reboot option right away.';
+
+  @override
+  String get certGuardDontRemind =>
+      'Don\'t remind again (re-enable in Settings → Capture & Protocols)';
+
+  @override
+  String certGuardExportedHint(Object path) {
+    return 'Certificate exported to $path. If the installer did not open, tap \"Open System Security Settings\" above to import the CA certificate manually; status will recheck automatically when you return.';
+  }
+
+  @override
+  String get certGuardOpenCertPage =>
+      'Go to Certificate Management (All Options)';
+
+  @override
+  String get certGuardOpenCertPageExpiredSub =>
+      'Regenerate and install a valid root certificate to restore HTTPS decryption';
+
+  @override
+  String get certGuardOpenSettingsFailed =>
+      'Could not open System Security Settings. Please open Settings manually to import the certificate.';
+
+  @override
+  String get certGuardReadyAutoStart => 'Certificate active, starting capture';
+
+  @override
+  String get certGuardRecheckStillMissing =>
+      'No active certificate detected yet. Install and return to start capturing automatically, or tap \"Capture Anyway\" below.';
+
+  @override
+  String get certGuardRecommendedTag => 'Recommended';
+
+  @override
+  String get certGuardStateExpired => 'Expired';
+
+  @override
+  String get certGuardStateInactiveMount => 'Not Mounted';
+
+  @override
+  String get certGuardStateNotInstalled => 'Not Installed';
+
+  @override
+  String get certGuardStatePendingReboot => 'Pending Reboot';
+
+  @override
+  String get certGuardStatusSystem => 'System CA';
+
+  @override
+  String get certGuardStatusUser => 'User CA';
+
+  @override
+  String certGuardTargetDesktop(Object name) {
+    return 'Target Desktop: $name';
+  }
+
+  @override
+  String get certGuardTitleExpired => 'Local Root Certificate Expired';
+
+  @override
+  String get certGuardTitleInactiveMount => 'Certificate Module Not Mounted';
+
+  @override
+  String get certGuardTitleMissing => 'No User/System Certificate Installed';
+
+  @override
+  String get certGuardTitlePendingReboot =>
+      'Reboot Required for Certificate Module';
 
   @override
   String get collabActiveTag => 'Active';
@@ -3124,6 +3548,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabEditExtTitle => 'Edit External Proxy';
 
   @override
+  String get collabEditTargetTitle => 'Edit target';
+
+  @override
   String get collabEpActiveBadge => 'Active';
 
   @override
@@ -3221,6 +3648,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabLanDiscoveryTitle => 'LAN Auto-Discovery';
 
   @override
+  String get collabMoreOptions => 'More options (protocol / auth / alias)';
+
+  @override
   String get collabNoLanFound =>
       'No desktops discovered. Ensure qing is running on PC or enter IP manually.';
 
@@ -3245,6 +3675,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabPasswordLabel => 'Password (optional)';
 
   @override
+  String get collabPickerTitle => 'Switch target';
+
+  @override
+  String collabProbeAnyFailMsg(Object addr, Object err) {
+    return 'Probe for $addr failed: $err\n\nSave this target anyway? (e.g. desktop or proxy tool not started yet)';
+  }
+
+  @override
+  String get collabProbeAnyFailTitle => 'Target unreachable';
+
+  @override
   String collabProbeFailMsg(Object addr, Object err) {
     return 'Handshake with $addr failed: $err\n\nSave this external proxy anyway? (e.g. if the target tool is currently offline)';
   }
@@ -3267,6 +3708,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get collabRefreshLanTip => 'Refresh LAN discovery';
+
+  @override
+  String get collabRefreshStatusTip => 'Refresh online status';
 
   @override
   String get collabRemoveBtn => 'Remove';
@@ -3366,6 +3810,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabSearching => 'Scanning…';
 
   @override
+  String get collabStatusChecking => 'Checking';
+
+  @override
+  String get collabStatusOffline => 'Offline';
+
+  @override
+  String get collabStatusOnline => 'Online';
+
+  @override
+  String collabStatusOnlineLatency(Object ms) {
+    return 'Online · ${ms}ms';
+  }
+
+  @override
+  String get collabStatusStandby => 'Standby';
+
+  @override
   String get collabSwitchToExtAction => 'Use External Proxy';
 
   @override
@@ -3384,6 +3845,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get collabTagQingDesktop => 'Qing Desktop';
+
+  @override
+  String collabTargetUpdatedToast(Object name) {
+    return 'Updated target \"$name\"';
+  }
 
   @override
   String get collabTitle => 'Desktop Collab';
@@ -3405,10 +3871,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabTypeQing => 'Qing Desktop';
 
   @override
+  String get collabUnifiedDesc =>
+      'Enter IP/host:port (or scan QR / LAN discovery). Automatically detects Qing desktop or external proxy; saving the same host:port overwrites it.';
+
+  @override
   String get collabUsernameHint => 'Leave blank if no auth required';
 
   @override
   String get collabUsernameLabel => 'Username (optional)';
+
+  @override
+  String commonActionFailedDetail(Object action, Object err) {
+    return '$action failed: $err';
+  }
 
   @override
   String get composerAddHeaders => 'Add Header';
@@ -3685,6 +4160,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cannot connect to desktop or start desktop capture';
 
   @override
+  String controllerCollabUnreachableDetail(Object err) {
+    return 'Desktop unreachable: $err';
+  }
+
+  @override
   String get controllerHistoryAutoSave => 'Auto-save';
 
   @override
@@ -3693,6 +4173,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String controllerKernelInitFailed(String err) {
     return 'Failed to initialize local core: $err';
+  }
+
+  @override
+  String controllerKernelNotReadyDetail(Object err) {
+    return 'Failed to start local core: $err';
   }
 
   @override
@@ -4239,6 +4724,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Failed to load full body (may not be cached or cleaned)';
 
   @override
+  String get flowDetailLoadingBodyInline => 'Loading body…';
+
+  @override
+  String get flowDetailLoadingHeaders => 'Loading headers…';
+
+  @override
   String get flowDetailMenuCodeGen21 => 'Generate Code (21 langs)';
 
   @override
@@ -4305,6 +4796,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get flowDetailOrImageView => ' or Image';
+
+  @override
+  String flowDetailPreviewTruncatedHint(Object size) {
+    return 'Large body ($size); showing first 64KB preview';
+  }
 
   @override
   String get flowDetailProtoCfgHint => 'JSON for /api/proto/config';

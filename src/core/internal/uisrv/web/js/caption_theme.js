@@ -214,6 +214,7 @@ const CHILD_TITLES = {
   // 这里只补「哪个 body class 对应哪个标题」。
   terminalwin:    { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.terminalwin') : 'terminalwin'; } },
   codecwin:       { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.codecwin') : 'codecwin'; } },
+  toolpagewin:    { get title(){ return (window.QTOOLS && typeof window.QTOOLS.toolName === 'function') ? window.QTOOLS.toolName((()=>{ try{ const r = new URLSearchParams(location.search).get('id') || 'base64'; return r.split('#')[0]; }catch(e){ return 'base64'; } })()) : 'Tool'; } },
   devtoolswin:    { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.devtoolswin') : 'devtoolswin'; } },
   ipquerywin:     { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.ipquerywin') : 'ipquerywin'; } },
   curloptwin:     { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.curloptwin') : 'curloptwin'; } },
@@ -503,7 +504,7 @@ async function uiFontLoadList(){
   uiFontLoadPromise = (async () => {
     let list = null;
     try{
-      const res = await fetch(CORE + '/api/fonts', { cache:'no-store' });
+      const res = await coreFetch(CORE + '/api/fonts', { cache:'no-store' });
       if(res.ok){
         const d = await res.json();
         const arr = Array.isArray(d && d.fonts) ? d.fonts.filter(f => f && f.family) : [];
@@ -764,7 +765,7 @@ async function deleteFlowIds(ids){
       if(state.coreOnline){
         try{
           for(const id of ids){
-            await fetch(CORE + '/api/import/tab/' + encodeURIComponent(b.id) + '/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} });
+            await coreFetch(CORE + '/api/import/tab/' + encodeURIComponent(b.id) + '/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} });
           }
         }catch(e){ /* 内核不可用：本地视图仍移除；原文件永远不动 */ }
       }
@@ -782,7 +783,7 @@ async function deleteFlowIds(ids){
       if(state.coreOnline && !isFavTabId(b.id)){
         try{
           for(const id of ids){
-            await fetch(CORE + '/api/history/batch/' + encodeURIComponent(b.id) + '/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} });
+            await coreFetch(CORE + '/api/history/batch/' + encodeURIComponent(b.id) + '/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} });
           }
           // 先原地移除已删会话并同步计数，再静默核对后端批次列表，避免整批重置闪加载态。
           b.flows = b.flows.filter(f => !idSet.has(f.id));
@@ -843,7 +844,7 @@ async function deleteFlowIds(ids){
   // 通知内核删除（内核支持按 id 删除则逐条删；否则忽略错误）
   if(state.coreOnline){
     for(const id of ids){
-      try{ await fetch(CORE + '/api/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} }); }catch(e){}
+      try{ await coreFetch(CORE + '/api/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} }); }catch(e){}
     }
   }
   toast(t('flow.deleted_count', { n: ids.length }));

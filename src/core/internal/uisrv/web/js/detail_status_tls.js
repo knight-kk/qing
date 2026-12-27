@@ -33,9 +33,15 @@ function detMergeLoadedBody(prev, next){
       if(prev._reqBytes instanceof Uint8Array) next._reqBytes = prev._reqBytes;
       if(prev.reqBody) next.reqBody = prev.reqBody;
       next._reqBodyLoaded = true;
+      next._reqBodyPreview = false;
       if(prev._largeReqRawLoaded) next._largeReqRawLoaded = true;
       next._reqBodyLoadErr = '';
       next._planReq = null; next._qdPlanReq = null; next._mpPartsReq = null;
+    } else if(prev._reqBodyPreview && prev.reqBody){
+      next.reqBody = prev.reqBody;
+      next._reqBodyPreview = true;
+      next._reqBodyPreviewTotal = prev._reqBodyPreviewTotal || next.reqBodySize || 0;
+      next._reqBodyLoadErr = '';
     } else if(prev._reqBodyLoading && prev._reqBodyPromise){
       next._reqBodyPromise = prev._reqBodyPromise;
       next._reqBodyLoading = true;
@@ -49,11 +55,17 @@ function detMergeLoadedBody(prev, next){
       if(prev._respBytes instanceof Uint8Array) next._respBytes = prev._respBytes;
       if(prev.respBody) next.respBody = prev.respBody;
       next._respBodyLoaded = true;
+      next._respBodyPreview = false;
       if(prev._respBytesLoaded) next._respBytesLoaded = true;
       if(prev._largeBodyLoaded) next._largeBodyLoaded = true;
       if(prev._largeRawLoaded) next._largeRawLoaded = true;
       next._respBodyLoadErr = '';
       next._planResp = null; next._qdPlanResp = null;
+    } else if(prev._respBodyPreview && prev.respBody){
+      next.respBody = prev.respBody;
+      next._respBodyPreview = true;
+      next._respBodyPreviewTotal = prev._respBodyPreviewTotal || next.respBodySize || next.respSize || 0;
+      next._respBodyLoadErr = '';
     } else if(prev._respBodyLoading && prev._respBodyPromise){
       next._respBodyPromise = prev._respBodyPromise;
       next._respBodyLoading = true;
@@ -78,9 +90,15 @@ function syncLoadedBodyToTarget(src, target, side){
       if(src.reqBody) target.reqBody = src.reqBody;
       if(!target.reqBodySize && src.reqBodySize) target.reqBodySize = src.reqBodySize;
       target._reqBodyLoaded = true;
+      target._reqBodyPreview = false;
       if(src._largeReqRawLoaded) target._largeReqRawLoaded = true;
       target._reqBodyLoadErr = '';
       target._planReq = null; target._qdPlanReq = null; target._mpPartsReq = null;
+    } else if(src._reqBodyPreview){
+      if(src.reqBody) target.reqBody = src.reqBody;
+      target._reqBodyPreview = true;
+      target._reqBodyPreviewTotal = src._reqBodyPreviewTotal || target.reqBodySize || 0;
+      target._reqBodyLoadErr = '';
     } else if(src._largeReqRawLoaded){
       if(src.reqBody) target.reqBody = src.reqBody;
       target._largeReqRawLoaded = true;
@@ -96,11 +114,17 @@ function syncLoadedBodyToTarget(src, target, side){
       if(src.respBody) target.respBody = src.respBody;
       if(!target.respBodySize && src.respBodySize) target.respBodySize = src.respBodySize;
       target._respBodyLoaded = true;
+      target._respBodyPreview = false;
       if(src._respBytesLoaded) target._respBytesLoaded = true;
       if(src._largeBodyLoaded) target._largeBodyLoaded = true;
       if(src._largeRawLoaded) target._largeRawLoaded = true;
       target._respBodyLoadErr = '';
       target._planResp = null; target._qdPlanResp = null;
+    } else if(src._respBodyPreview){
+      if(src.respBody) target.respBody = src.respBody;
+      target._respBodyPreview = true;
+      target._respBodyPreviewTotal = src._respBodyPreviewTotal || target.respBodySize || target.respSize || 0;
+      target._respBodyLoadErr = '';
     } else if(src._largeBodyLoaded || src._largeRawLoaded){
       if(src.respBody) target.respBody = src.respBody;
       if(src._largeBodyLoaded) target._largeBodyLoaded = true;
@@ -205,11 +229,59 @@ function detFlowFingerprint(f){
     String((f._respBytes && f._respBytes.length) || 0),
     f.reqBodyLite ? '1' : '0',
     f.respBodyLite ? '1' : '0',
+    f._reqBodyPreview ? '1' : '0',
+    f._respBodyPreview ? '1' : '0',
     f.reqBodyFile ? '1' : '0',
     f.respBodyFile ? '1' : '0',
     String(f.sseCount || 0),
-    f.wsClosed ? '1' : '0'
+    f.wsClosed ? '1' : '0',
+    String(f.respRev || 0),
+    (f.respOrig || f.hasRespOrig) ? '1' : '0',
+    (f.respDraft || f.hasRespDraft) ? '1' : '0',
+    detBpHitSig(f)
   ].join('|');
+}
+
+function detLatestBpHit(f){
+  const hits = (f && Array.isArray(f.interceptorHits)) ? f.interceptorHits : [];
+  for(let i = hits.length - 1; i >= 0; i--){
+    const h = hits[i];
+    if(h && h.kind === 'breakpoint') return h;
+  }
+  return null;
+}
+
+function detBpHitSig(f){
+  const h = detLatestBpHit(f);
+  if(!h) return '';
+  return String(h.reqStatus || '') + ':' + String(h.respStatus || '');
+}
+
+var _detLastRespSurface = '';
+var _detLastOverlaySig = '';
+
+function detResetRespSurface(){
+  _detLastRespSurface = '';
+  _detLastOverlaySig = '';
+}
+
+function detRespSurfaceKind(f){
+  if(!f) return '';
+  const ov = respOverlayKind(f);
+  if(ov === 'wait') return 'overlay-wait';
+  if(ov === 'closed') return 'overlay-closed';
+  const tab = state.respTab;
+  if(tab !== 'intercept' && tab !== 'ws' && tab !== 'sse' && tab !== 'tcp'){
+    const bpHit = detLatestBpHit(f);
+    const bpSt = bpHit ? String(bpHit.respStatus || '') : '';
+    const hasSnap = !!(f.respOrig || f.respDraft || f.hasRespOrig || f.hasRespDraft);
+    const hasBar = hasSnap || (bpSt === 'pending' && !f.statusCode) || bpSt === 'aborted';
+    if(hasBar){
+      if((bpSt === 'pending' || bpSt === 'aborted') && !f.statusCode) return 'bp-empty';
+      return 'bp-bar';
+    }
+  }
+  return 'normal';
 }
 
 // 把一份 flow 画进详情面板（缓存命中也走这里，保证状态一致）
@@ -250,6 +322,50 @@ function detPaintDetail(f, opts){
       }, 120);
       return;
     }
+    const prevSurface = _detLastRespSurface;
+    const nextSurface = detRespSurfaceKind(f);
+    _detLastRespSurface = nextSurface;
+    const reqTabNow = state.reqTab;
+    const reqSz = Math.max((f.reqBody || '').length, (f._reqBytes && f._reqBytes.length) || 0, Number(f.reqBodySize) || 0);
+    const reqHeavy = (reqTabNow === 'body' || reqTabNow === 'raw')
+      && !(typeof isReqBodyLite === 'function' && isReqBodyLite(f))
+      && !f._metaLoading
+      && reqSz >= 8 * 1024;
+    const respSz = Math.max((f.respBody || '').length, (f._respBytes && f._respBytes.length) || 0, Number(f.respBodySize) || 0);
+    const respViewNow = (state.respTab === 'body' && typeof currentRespViewKey === 'function') ? currentRespViewKey(f) : '';
+    const respIsBodyTab = (state.respTab === 'body' || state.respTab === 'raw');
+    const respHeavy = (nextSurface === 'normal' || nextSurface === 'bp-bar')
+      && respIsBodyTab
+      && !(typeof isRespBodyLite === 'function' && isRespBodyLite(f))
+      && !f._metaLoading
+      && !f._fromSummary
+      && (respSz >= 8 * 1024
+          || (respSz > 0 && (respViewNow === 'tree' || respViewNow === 'hex'
+              || respViewNow === 'multiparts' || respViewNow === 'decoded')));
+    // 轻重解耦：请求侧为轻区（总览/请求头/Query/Cookie/小正文/等待加载态）时，取消双 rAF 推迟、当帧同步直画；
+    // 若仅响应侧重负载，交由 window.renderDetailBody 同步画完请求侧后再单帧让位响应侧。
+    let deferBody = !!opts.deferBody && reqHeavy;
+    const isBoundarySwitch = !!(prevSurface && prevSurface !== nextSurface);
+    if(nextSurface === 'overlay-wait' || nextSurface === 'overlay-closed'){
+      renderRespOverlay(f);
+      if(!reqHeavy) deferBody = false;
+    } else if(nextSurface === 'bp-empty'){
+      renderRespOverlay(f);
+      if(!reqHeavy){
+        deferBody = false;
+      } else if(window._QDetail && typeof window._QDetail.clearRespSurface === 'function'){
+        window._QDetail.clearRespSurface();
+      }
+    } else if(isBoundarySwitch){
+      if(!reqHeavy && !respHeavy){
+        deferBody = false;
+      } else if(reqHeavy){
+        renderRespOverlay(f);
+        if(window._QDetail && typeof window._QDetail.clearRespSurface === 'function'){
+          window._QDetail.clearRespSurface();
+        }
+      }
+    }
     const targetKey = flowRefKey(f.id, flowSource(f));
     const isSameDetailTarget = () => {
       const cur = state._detailCache;
@@ -270,25 +386,13 @@ function detPaintDetail(f, opts){
         try{ setDetailEmpty(QI18N.t('ds.render_fail', { msg: (e && e.message) || e })); }catch(_e){}
       }
     };
-    // 点击触发路径将正文渲染调度到首帧 Paint 之后（双 rAF），确保列表行 .sel 强调色与页签滑块先完成上屏，
-    // 消除按下态中性灰（:active:hover）在点击大体积会话时的粘滞感。
-    // 守卫按 flowRefKey 校验而非对象引用相等：本机详情接口可能先于 rAF 返回并替换同指纹快照，仍应继续绘制最新快照而非静默丢弃。
-    if(opts.deferBody && typeof requestAnimationFrame === 'function'){
-      const justOpened = !!(window._detJustOpenedAt && (performance.now() - window._detJustOpenedAt) < 120);
-      const inClickFrame = justOpened || (_detClickAt > 0 && (performance.now() - _detClickAt) < 32);
+    if(deferBody && typeof requestAnimationFrame === 'function'){
       const runBody = () => {
         _detBodyPaintRaf = 0;
         if(paintGen !== _detBodyPaintGen || !state.detailOpen || !isSameDetailTarget()) return;
         finishBody(state._detailCache || f);
       };
-      if(inClickFrame){
-        _detBodyPaintRaf = requestAnimationFrame(() => {
-          if(paintGen !== _detBodyPaintGen || !state.detailOpen || !isSameDetailTarget()){ _detBodyPaintRaf = 0; return; }
-          _detBodyPaintRaf = requestAnimationFrame(runBody);
-        });
-      } else {
-        _detBodyPaintRaf = requestAnimationFrame(runBody);
-      }
+      _detBodyPaintRaf = requestAnimationFrame(runBody);
       return;
     }
     finishBody(f);
@@ -299,10 +403,12 @@ function detPaintDetail(f, opts){
 }
 
 let _detLastSwitchAt = 0;
+let _detLastRefKey = '';
 let _detFetchDelayTimer = 0;
 let _detClickAt = 0;
 let _detStoreTimer = 0;
 let _detPendingStore = null;
+let _detInFlight = null; // { refKey, ctl, promise }：同会话双击复用在途轻详情请求，绝不 abort 重打
 function scheduleDetailRefStore(refPayload, reqId){
   _detPendingStore = { refPayload, reqId: String(reqId) };
   if(_detStoreTimer) return;
@@ -321,12 +427,12 @@ function scheduleDetailRefStore(refPayload, reqId){
 async function renderDetail(){
   if(!state.selectedId){
     // 取消到空（Ctrl+点掉最后一条）：只撤高亮，详情面板内容与缓存都保持不动
-    //
     return;
   }
   const reqId = state.selectedId;
   const source = currentBatchId(), refKey = flowRefKey(reqId, source);
   const nowTs = performance.now();
+  const switchedFlow = refKey !== _detLastRefKey;
   _detClickAt = nowTs;
   if(!DETAIL_WIN){
     const refPayload = JSON.stringify({id:String(reqId), batch:source});
@@ -339,12 +445,27 @@ async function renderDetail(){
   if(_detSkTimer){ clearTimeout(_detSkTimer); _detSkTimer = 0; }
   if(_detSumTimer){ clearTimeout(_detSumTimer); _detSumTimer = 0; }
   if(_detFetchDelayTimer){ clearTimeout(_detFetchDelayTimer); _detFetchDelayTimer = 0; }
-  if(_detCtl){ try{ _detCtl.abort(); }catch(e){} _detCtl = null; }
+
+  const canReuseInFlight = !!(_detInFlight && _detInFlight.refKey === refKey && _detInFlight.ctl && !_detInFlight.ctl.signal.aborted);
+  if(!canReuseInFlight){
+    if(_detCtl){ try{ _detCtl.abort(); }catch(e){} _detCtl = null; }
+    if(_detInFlight){ try{ _detInFlight.ctl.abort(); }catch(e){} _detInFlight = null; }
+  }
   if(typeof abortDetailBodyFetches === 'function') abortDetailBodyFetches(refKey);
   if(typeof cancelBodyPrefetch === 'function') cancelBodyPrefetch();
 
-  const rapidSwitch = (nowTs - _detLastSwitchAt) < 55;
-  _detLastSwitchAt = nowTs;
+  // 仅跨会话切换时计算连续快速切换节流，避免单击→双击同一行被误判成连切。
+  let rapidSwitch = false;
+  if(switchedFlow){
+    const gap = nowTs - _detLastSwitchAt;
+    rapidSwitch = gap < 120;
+    window._detRapidSwitch = gap < 220;
+    window._detSwitchTs = nowTs;
+    _detLastSwitchAt = nowTs;
+    _detLastRefKey = refKey;
+  } else {
+    window._detRapidSwitch = false;
+  }
 
   const cached = detCacheGet(reqId);
   if(cached && typeof detHydrateCachedBody === 'function') detHydrateCachedBody(cached);
@@ -360,8 +481,8 @@ async function renderDetail(){
     summary = rememberFlowSource(found, source);
   }
 
-  // 命中缓存：当帧先完成选中高亮与页签头更新，正文延后一帧绘制以消除点击当帧卡顿。
-  // 未命中缓存但有列表摘要：0ms 立即用已知信息渲染轻区（历史批次直接秒显头与 Cookie；实时先秒显总览基础与 Query）。
+  // 命中缓存：轻区当帧直画，重区按单侧单帧让位。
+  // 未命中缓存但有列表摘要：0ms 立即用已知信息渲染轻区（历史批次秒显头与 Cookie；实时秒显总览基础与 Query）。
   const cachedFp = cached ? detFlowFingerprint(cached) : '';
   const paintedCached = !!(state.detailOpen && cached);
   if(paintedCached){
@@ -370,7 +491,8 @@ async function renderDetail(){
   } else if(state.detailOpen && summary){
     const hasSummaryHeaders = (Array.isArray(summary.reqHeaders) && summary.reqHeaders.length > 0)
       || (Array.isArray(summary.respHeaders) && summary.respHeaders.length > 0)
-      || (Number(summary.reqHeadersSize || 0) === 0 && Number(summary.respHeadersSize || 0) === 0 && typeof isBatchTab === 'function' && isBatchTab());
+      || (Number(summary.reqHeadersSize || 0) === 0 && Number(summary.respHeadersSize || 0) === 0
+        && (!summary.pending || (typeof isBatchTab === 'function' && isBatchTab())));
     const snap = Object.assign({}, summary, {
       _fromSummary: true,
       _metaLoading: !hasSummaryHeaders && !!state.coreOnline,
@@ -381,7 +503,6 @@ async function renderDetail(){
     detPaintDetail(snap, { pending: false, fromSummary: true });
   }
 
-
   if(!state.coreOnline){
     // 内核离线：只能用列表摘要，保持原有「离线不报错」的克制
     if(!cached && summary) detPaintDetail(summary, { pending: false });
@@ -389,37 +510,49 @@ async function renderDetail(){
     return;
   }
 
-  // 连续快速按方向键切换时，对未命中的网络详情拉取做 35ms 微合并，避免瞬间并发几十次请求并反复中断重绘。
-  if(rapidSwitch && !cached){
+  // 连续快速按方向键切换时，对未命中的网络轻详情拉取做 30ms 微合并，避免瞬间并发几十次请求并反复中断重绘。
+  if(rapidSwitch && !cached && !canReuseInFlight){
     const passed = await new Promise(resolve => {
-      _detFetchDelayTimer = setTimeout(() => { _detFetchDelayTimer = 0; resolve(true); }, 35);
+      _detFetchDelayTimer = setTimeout(() => { _detFetchDelayTimer = 0; resolve(true); }, 30);
     });
     if(!passed || seq !== _detSeq || reqId !== state.selectedId || refKey !== flowRefKey(state.selectedId)) return;
   }
 
-  const ctl = new AbortController();
-  _detCtl = ctl;
-  let f = null, err = '';
-  try{
-    const res = await fetch(flowApiBase(reqId, source) + (bodyLiteWanted(cached || summary) ? '?lite=1' : ''),
-                            { signal: ctl.signal });
-    if(seq !== _detSeq || reqId !== state.selectedId || refKey !== flowRefKey(state.selectedId)) return;
-    if(!res.ok) err = 'HTTP ' + res.status;
-    else f = await res.json();
-  }catch(e){
-    if(e && (e.name === 'AbortError' || e.code === 20)) return;   // 已被新的一次切换取代
-    err = (e && e.message) ? e.message : QI18N.t('ds.net_err');
+  let resObj;
+  if(canReuseInFlight){
+    resObj = await _detInFlight.promise;
+  } else {
+    const ctl = new AbortController();
+    _detCtl = ctl;
+    const url = flowApiBase(reqId, source) + (bodyLiteWanted(cached || summary) ? '?lite=1' : '');
+    const promise = (async () => {
+      let data = null, errMsg = '';
+      try{
+        const res = await coreFetch(url, { signal: ctl.signal });
+        if(!res.ok) errMsg = 'HTTP ' + res.status;
+        else data = await res.json();
+      }catch(e){
+        if(e && (e.name === 'AbortError' || e.code === 20)) return { aborted: true, f: null, err: '' };
+        errMsg = (e && e.message) ? e.message : QI18N.t('ds.net_err');
+      }finally{
+        if(_detCtl === ctl) _detCtl = null;
+        if(_detInFlight && _detInFlight.ctl === ctl) _detInFlight = null;
+      }
+      return { aborted: false, f: data, err: errMsg };
+    })();
+    _detInFlight = { refKey, ctl, promise };
+    resObj = await promise;
   }
+  if(!resObj || resObj.aborted) return;
   if(seq !== _detSeq || reqId !== state.selectedId || refKey !== flowRefKey(state.selectedId)) return;
   if(_detSkTimer){ clearTimeout(_detSkTimer); _detSkTimer = 0; }
   if(_detSumTimer){ clearTimeout(_detSumTimer); _detSumTimer = 0; }
-  _detCtl = null;
 
+  const f = resObj.f, err = resObj.err;
   if(!f){
     {
       const fallback = cached || summary;
       if(fallback){
-        // 有摘要就先把摘要留在屏上，并把失败原因写出来
         detPaintDetail(fallback, { pending: false, warn: QI18N.t('ds.load_fail', { msg: err || QI18N.t('fa.unknown_error') }) });
       } else if(state.detailOpen){
         setDetailEmpty(isBatchTab() ? QI18N.t('ds.not_in_batch') : QI18N.t('ds.expired'));
@@ -431,8 +564,9 @@ async function renderDetail(){
   rememberFlowSource(f, source);
   if(typeof detHydrateCachedBody === 'function') detHydrateCachedBody(f);
   detCachePut(f);
-  // 仅当本次调用已基于缓存进入绘制（含排队中的延迟帧）且服务端返回的已完成快照与缓存指纹完全一致时，才跳过重复全量重绘。
-  // 已结束/历史批次的 SSE 与已关闭/历史批次的 WS 同样满足快照定格条件，避免回切重复重绘大详情。
+  // 面板关闭状态（单击预取）：只入 LRU 缓存，不触发重绘或正文预热。
+  if(!state.detailOpen) return;
+
   const batchNow = (typeof isBatchTab === 'function') && isBatchTab();
   const streamSettled = (!f.isWebSocket || !!f.wsClosed || batchNow) && (!f.isSSE || !f.pending || batchNow);
   if(paintedCached && state.detailOpen && !cached.pending && !f.pending && streamSettled && cachedFp === detFlowFingerprint(f)){
@@ -440,7 +574,6 @@ async function renderDetail(){
     if(typeof scheduleBodyPrefetch === 'function') scheduleBodyPrefetch(f);
     return;
   }
-  // 详情已开时始终经 deferBody 交由 rAF 分帧绘制（首帧窗口内双 rAF 保 .sel 先上屏，逾窗后单 rAF 切分任务不阻塞后续点击）。
   detPaintDetail(f, { pending: false, deferBody: !!state.detailOpen, prevFromSummary: !paintedCached });
   if(typeof scheduleBodyPrefetch === 'function') scheduleBodyPrefetch(f);
 }
@@ -528,6 +661,9 @@ function detChipLabelForKind(kind, count){
 
 function buildSideBodyStatus(side, f, opts){
   if(!f) return null;
+  // 摘要首帧尚未由详情接口回填归档文件路径（历史索引会清空 respBodyFile / reqBodyFile），
+  // 延后到完整详情返回后再判定完整度，避免「响应体 / 请求体」页签与告警胶囊闪现误报。
+  const fromSummary = !!(f._fromSummary || (opts && opts.fromSummary));
   const items = [];
   let lvl = '';
   let primaryKind = '';
@@ -537,7 +673,7 @@ function buildSideBodyStatus(side, f, opts){
     else if(next === 'warn' && lvl !== 'err') lvl = 'warn';
   };
   if(side === 'resp'){
-    const info = bodyCompletenessInfo(f);
+    const info = fromSummary ? null : bodyCompletenessInfo(f);
     if(info){
       bumpLvl(info.lvl || 'warn');
       primaryKind = info.kind || 'truncated';
@@ -546,7 +682,7 @@ function buildSideBodyStatus(side, f, opts){
       items.push({ lvl: info.lvl || 'warn', html: html, text: detPlainTextFromHtml(html) });
     }
   } else {
-    if(!f.pending && !f.isWebSocket && f.reqTruncated && !(f.reqBodyFile && !f.reqBodyFileCapped)){
+    if(!fromSummary && !f.pending && !f.isWebSocket && f.reqTruncated && !(f.reqBodyFile && !f.reqBodyFileCapped)){
       bumpLvl('warn');
       primaryKind = 'truncated';
       const html = QI18N.t('ds.req_trunc_head', { kept: esc(fmtSize(Number(f.reqBodyKept || 0))), total: esc(fmtSize(Number(f.reqBodySize || 0))) }) +
@@ -748,7 +884,9 @@ function renderDetailStatus(f, opts){
 // respBodyKept<总量 → 只保留了前一段
 // 返回 { lvl:'ok|warn|err', html, sub?, file? }；无话可说返回 null（不占位）。
 function bodyCompletenessInfo(f){
-  if(!f || f.pending) return null;
+  // 摘要首帧尚未由详情接口回填归档文件路径（历史索引会清空 respBodyFile），
+  // 此时判定完整度会误亮红点与告警胶囊，延后到完整详情返回后再计算。
+  if(!f || f.pending || f._fromSummary) return null;
   if(f.statusCode === 101 || f.isWebSocket) return null;   // ws 会话的「正文」是消息，另有页签
   const total = Number(f.respBodySize || f.respSize || 0);
   if(!(total > 0)) return null;
@@ -791,7 +929,7 @@ function bodyCompletenessHTML(f){
 async function showBodyFileHex(id){
   const key = flowRefKey(id);
   try{
-    const res = await fetch(flowApiBase(id) + '/body', { headers: { Range: 'bytes=0-262143' } });
+    const res = await coreFetch(flowApiBase(id) + '/body', { headers: { Range: 'bytes=0-262143' } });
     if(!res.ok){ toast(QI18N.t('df.read_raw_fail_cleaned')); return; }
     const buf = new Uint8Array(await res.arrayBuffer());
     if(key !== flowRefKey(state.selectedId)) return;
@@ -809,7 +947,7 @@ window.bodyCompletenessHTML = bodyCompletenessHTML;   // 供自验断言直接�
 async function saveBodyFile(id){
   if(!id) return;
   try{
-    const r = await fetch(flowApiBase(id) + '/body');
+    const r = await coreFetch(flowApiBase(id) + '/body');
     if(!r.ok){ toast(QI18N.t('df.read_raw_fail_cleaned')); return; }
     qingDownload('qing-' + id + '.bin', await r.blob());
   }catch(err){ toast(QI18N.t('ds.read_raw_fail_msg', { msg: err && err.message || err })); }
@@ -828,13 +966,51 @@ document.addEventListener('click', function(e){
       return;
     }
   }
+  const qalFilter = t.closest('[data-qal-filter]');
+  if(qalFilter){
+    e.preventDefault();
+    const spec = String(qalFilter.getAttribute('data-qal-filter') || '');
+    const sep = spec.indexOf(':');
+    const side = sep >= 0 ? spec.slice(0, sep) : 'all';
+    const lvl = sep >= 0 ? spec.slice(sep + 1) : 'all';
+    if(typeof setQalFilter === 'function') setQalFilter(side, lvl);
+    const bodyEl = side === 'req' ? $('#reqBody') : $('#respBody');
+    if(bodyEl && typeof renderConsoleTab === 'function' && state._detailCache){
+      bodyEl.innerHTML = renderConsoleTab(state._detailCache, side);
+    }
+    return;
+  }
+  const flashQalCopied = function(btn, restoreTip){
+    if(!btn) return;
+    if(btn._copiedTimer){ clearTimeout(btn._copiedTimer); btn._copiedTimer = null; }
+    btn.classList.add('is-copied');
+    const svgEl = btn.querySelector('svg');
+    if(svgEl) svgEl.outerHTML = qSvg('ic_indicator_check');
+    if(restoreTip) btn.setAttribute('data-tip', QI18N.t('al.copied_btn'));
+    btn._copiedTimer = setTimeout(function(){
+      btn._copiedTimer = null;
+      if(!btn.isConnected) return;
+      btn.classList.remove('is-copied');
+      const curSvg = btn.querySelector('svg');
+      if(curSvg) curSvg.outerHTML = qSvg('ic_action_copy');
+      if(restoreTip) btn.setAttribute('data-tip', restoreTip);
+    }, 1400);
+  };
   const qalCopyAll = t.closest('[data-qal-copy-all]');
   if(qalCopyAll){
     e.preventDefault();
     const side = qalCopyAll.getAttribute('data-qal-copy-all') || 'all';
-    const items = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(state._detailCache, side) : [];
+    let items = [];
+    if(typeof qalVisibleItems === 'function'){
+      items = qalVisibleItems(state._detailCache, side).visible.map(x => x.item);
+    } else if(typeof flowAlertsBySide === 'function'){
+      items = flowAlertsBySide(state._detailCache, side);
+    }
     const txt = items.map(it => it.raw).filter(Boolean).join('\n');
-    if(txt) qCopyText(txt, QI18N.t('al.copied_all'));
+    if(txt){
+      qCopyText(txt, QI18N.t('al.copied_all'));
+      flashQalCopied(qalCopyAll, '');
+    }
     return;
   }
   const qalCopy = t.closest('[data-qal-copy]');
@@ -847,6 +1023,7 @@ document.addEventListener('click', function(e){
     const items = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(state._detailCache, side) : [];
     if(idx >= 0 && items[idx] && items[idx].raw){
       qCopyText(items[idx].raw, QI18N.t('common.copied'));
+      flashQalCopied(qalCopy, qalCopy.getAttribute('data-tip') || QI18N.t('common.copy'));
     }
     return;
   }
@@ -904,6 +1081,7 @@ function setDetailEmpty(msg){
   $('#reqBody').innerHTML = empty(msg);
   $('#respBody').innerHTML = empty(msg);
   kvPruneDetached();
+  detResetRespSurface();
   renderRespOverlay(null);
   closeDetStatusPopover();
   renderDetailStatus(null);
@@ -923,7 +1101,7 @@ function isNonHttpOrTunnelFlow(f){
 
 function hasBpRespOverlayBypass(f){
   if(!f) return false;
-  if(f.respOrig || f.respDraft) return true;
+  if(f.respOrig || f.respDraft || f.hasRespOrig || f.hasRespDraft) return true;
   const hits = Array.isArray(f.interceptorHits) ? f.interceptorHits : [];
   for(let i = hits.length - 1; i >= 0; i--){
     const h = hits[i];
@@ -952,20 +1130,32 @@ function respOverlayKind(f){
 const RO_MONITOR_X = qSvg('ic_page_error', '', 'width="44" height="44"');
 function renderRespOverlay(f){
   const host = $('#respOverlay');
-  if(!host) return;
+  if(!host) return '';
   const kind = respOverlayKind(f);
   const box = $('#respOverlayIn');
-  if(!kind){ host.hidden = true; if(box) box.innerHTML = ''; return; }
-  if(!box) return;
-  if(kind === 'wait'){
-    box.innerHTML = '<div class="ro-spin"></div><div class="ro-title">' + esc(QI18N.t('ds.waiting_resp')) + '</div>';
-  }else{
-    const err = String((f && f.error) || '').trim();
-    box.innerHTML = '<div class="ro-icon">' + RO_MONITOR_X + '</div>'
-      + '<div class="ro-title">' + esc(QI18N.t('ds.conn_closed')) + '</div>'
-      + (err ? '<div class="ro-sub">' + esc(err) + '</div>' : '');
+  if(!kind){
+    host.hidden = true;
+    if(box && _detLastOverlaySig !== '') box.innerHTML = '';
+    _detLastOverlaySig = '';
+    return '';
+  }
+  const err = kind === 'closed' ? String((f && f.error) || '').trim() : '';
+  const sig = kind + '|' + err;
+  if(box && _detLastOverlaySig !== sig){
+    if(kind === 'wait'){
+      box.innerHTML = '<div class="ro-spin"></div><div class="ro-title">' + esc(QI18N.t('ds.waiting_resp')) + '</div>';
+    }else{
+      box.innerHTML = '<div class="ro-icon">' + RO_MONITOR_X + '</div>'
+        + '<div class="ro-title">' + esc(QI18N.t('ds.conn_closed')) + '</div>'
+        + (err ? '<div class="ro-sub">' + esc(err) + '</div>' : '');
+    }
+    _detLastOverlaySig = sig;
   }
   host.hidden = false;
+  if(window._QDetail && typeof window._QDetail.clearRespSurface === 'function'){
+    window._QDetail.clearRespSurface();
+  }
+  return kind;
 }
 
 // 缓存单条会话的页签计数派生元数据（随 flow 对象 GC 自动回收），
@@ -973,11 +1163,11 @@ function renderRespOverlay(f){
 const _detTabMetaCache = new WeakMap();
 function detFlowTabMeta(f){
   if(!f || typeof f !== 'object'){
-    return { nH: 0, nQ: 0, hasQuery: false, nSC: 0, nC: 0, nRH: 0, nRT: 0, nRRT: 0, nEH: 0, nIHReq: 0, nIHResp: 0, nAlertReq: 0, nAlertResp: 0 };
+    return { nH: 0, nQ: 0, hasQuery: false, nSC: 0, nC: 0, nRH: 0, nRT: 0, nRRT: 0, nEH: 0, nIHReq: 0, nIHResp: 0, nAlertReq: 0, nAlertResp: 0, reqCntUnknown: false, respCntUnknown: false };
   }
   const url = String(flowURL(f) || '');
-  const reqH = f.reqHeaders || null;
-  const respH = f.respHeaders || null;
+  const reqH = Array.isArray(f.reqHeaders) ? f.reqHeaders : null;
+  const respH = Array.isArray(f.respHeaders) ? f.respHeaders : null;
   const itc = f.interceptorHits || null;
   const notes = Array.isArray(f.notes) ? f.notes : null;
   const reqLen = reqH ? reqH.length : 0;
@@ -985,12 +1175,24 @@ function detFlowTabMeta(f){
   const itcLen = itc ? itc.length : 0;
   const notesLen = notes ? notes.length : 0;
   const scVal = Number(f.statusCode || 0);
+  const reqHCnt = f.reqHeaderCount;
+  const respHCnt = f.respHeaderCount;
+  const reqCCnt = f.reqCookieCount;
+  const respSCCnt = f.respSetCookieCount;
+  const metaLoading = !!f._metaLoading;
   const hit = _detTabMetaCache.get(f);
   if(hit && hit.url === url && hit.reqH === reqH && hit.reqLen === reqLen &&
      hit.respH === respH && hit.respLen === respLen && hit.itc === itc && hit.itcLen === itcLen &&
-     hit.notes === notes && hit.notesLen === notesLen && hit.scVal === scVal){
+     hit.notes === notes && hit.notesLen === notesLen && hit.scVal === scVal &&
+     hit.reqHCnt === reqHCnt && hit.respHCnt === respHCnt &&
+     hit.reqCCnt === reqCCnt && hit.respSCCnt === respSCCnt && hit.metaLoading === metaLoading){
     return hit.meta;
   }
+  // 任一摘要计数字段存在即说明后端支持精确计数，其余缺省字段（omitempty）代表真实的 0。
+  const hasSummaryCounts = typeof reqHCnt === 'number' || typeof respHCnt === 'number'
+    || typeof reqCCnt === 'number' || typeof respSCCnt === 'number';
+  const reqCntUnknown = !reqH && metaLoading && !hasSummaryCounts;
+  const respCntUnknown = !respH && metaLoading && !hasSummaryCounts;
   const qi = url.indexOf('?');
   const hasQuery = qi >= 0;
   const nQ = hasQuery ? parseForm(url.slice(qi + 1)).length : 0;
@@ -999,17 +1201,21 @@ function detFlowTabMeta(f){
     for(let i = 0; i < respH.length; i++){
       if(String(respH[i][0] || '').toLowerCase() === 'set-cookie') nSC++;
     }
+  } else if(hasSummaryCounts){
+    nSC = Number(respSCCnt || 0);
   }
-  const nC = parseCookies(f).length;
+  const nC = reqH ? parseCookies(f).length : (hasSummaryCounts ? Number(reqCCnt || 0) : 0);
+  const nH = reqH ? reqLen : (hasSummaryCounts ? Number(reqHCnt || 0) : 0);
+  const nRH = respH ? respLen : (hasSummaryCounts ? Number(respHCnt || 0) : 0);
   const nAlertReq = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'req').length : 0;
   const nAlertResp = (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, 'resp').length : 0;
   const meta = {
-    nH: reqLen,
+    nH: nH,
     nQ: nQ,
     hasQuery: hasQuery,
     nSC: nSC,
     nC: nC,
-    nRH: respLen,
+    nRH: nRH,
     nRT: (f.reqTrailers || []).length,
     nRRT: (f.respTrailers || []).length,
     nEH: (f.earlyHints || []).length,
@@ -1017,8 +1223,10 @@ function detFlowTabMeta(f){
     nIHResp: interceptorSideTotal(f, 'resp'),
     nAlertReq: nAlertReq,
     nAlertResp: nAlertResp,
+    reqCntUnknown: reqCntUnknown,
+    respCntUnknown: respCntUnknown,
   };
-  _detTabMetaCache.set(f, { url, reqH, reqLen, respH, respLen, itc, itcLen, notes, notesLen, scVal, meta });
+  _detTabMetaCache.set(f, { url, reqH, reqLen, respH, respLen, itc, itcLen, notes, notesLen, scVal, reqHCnt, respHCnt, reqCCnt, respSCCnt, metaLoading, meta });
   return meta;
 }
 
@@ -1066,10 +1274,10 @@ function syncSubTabCounts(f, animSide){
     reqTabsEl.querySelectorAll('.subtab').forEach(t => {
       const tab = t.dataset.rtab;
       t.classList.toggle('active', tab === state.reqTab);
-      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_headers', { n: nH }));
+      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_headers', { n: m.reqCntUnknown ? '—' : nH }));
       else if(tab === 'query') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_query', { n: nQ }));
       else if(tab === 'trailers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_trailers', { n: nRT }));
-      else if(tab === 'cookies') _setSubTabTextPreserveDot(t, `Cookie(${nC})`);
+      else if(tab === 'cookies') _setSubTabTextPreserveDot(t, `Cookie(${m.reqCntUnknown ? '—' : nC})`);
       else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHReq }));
       else if(tab === 'console') _setSubTabTextPreserveDot(t, nAlertReq > 0 ? QI18N.t('ds.tab_cnt_alerts', { n: nAlertReq }) : QI18N.t('detail.tab_console'));
     });
@@ -1084,9 +1292,9 @@ function syncSubTabCounts(f, animSide){
     respTabsEl.querySelectorAll('.subtab').forEach(t => {
       const tab = t.dataset.stab;
       t.classList.toggle('active', tab === state.respTab);
-      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_resp_headers', { n: nRH }));
+      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_resp_headers', { n: m.respCntUnknown ? '—' : nRH }));
       else if(tab === 'trailers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_trailers', { n: nRRT }));
-      else if(tab === 'setCookie') _setSubTabTextPreserveDot(t, `Set-Cookie(${nSC})`);
+      else if(tab === 'setCookie') _setSubTabTextPreserveDot(t, `Set-Cookie(${m.respCntUnknown ? '—' : nSC})`);
       else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHResp }));
       else if(tab === 'earlyHint') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_early_hint', { n: nEH }));
       else if(tab === 'console') _setSubTabTextPreserveDot(t, nAlertResp > 0 ? QI18N.t('ds.tab_cnt_alerts', { n: nAlertResp }) : QI18N.t('detail.tab_console'));
@@ -1358,27 +1566,46 @@ function renderReqRawText(f){
   const _reqSample = (f._reqBytes instanceof Uint8Array) ? f._reqBytes.subarray(0, 8192) : firstBytes(f.reqBodyRaw || f.reqBodyBase64, 8192);
   const _ctReqRaw = headerVal(f.reqHeaders, 'content-type') || '';
   const _clsReqRaw = classifyBody(bodyFull, _reqSample, _ctReqRaw, f.url);
-  if(isBinaryBody(f) || _clsReqRaw.kind === 'binary'){
+  const _reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
+  const _reqPrev = typeof isReqBodyPreview === 'function' && isReqBodyPreview(f);
+  const _reqSniff = String(f.reqBodySniff || '').toLowerCase();
+  if(isBinaryBody(f) || _clsReqRaw.kind === 'binary' || _reqSniff === 'image' || _reqSniff === 'binary'){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsReqRaw.reason)}</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
   }
-  if(!f._largeReqRawLoaded && reqBodyOver(f, LARGE_RAW_MAX)){
+  // Raw 页签「头先出、体异步」：正文尚未就绪时先画出请求行与全部请求头，正文位置内联显示加载中或重试。
+  if(_reqLite && !_reqPrev){
+    const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+    if(f._reqBodyLoadErr){
+      rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }))} <button type="button" class="btn sm" data-qd-raw-retry="req">${esc(QI18N.t('dr.retry_load'))}</button></span></div>`);
+    } else {
+      const sz = Number(f.reqBodySize || 0);
+      const szLbl = sz > 0 && typeof fmtSize === 'function' ? fmtSize(sz) : '';
+      const msg = szLbl ? QI18N.t('dr.raw_body_loading', { size: szLbl }) : QI18N.t('dr.raw_body_loading_short');
+      rows.push(`<div class="rawrow rawrow-state" aria-busy="true"><span class="rawln"></span><span class="rawtext"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span></div>`);
+    }
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+  }
+  if(!_reqPrev && !f._largeReqRawLoaded && reqBodyOver(f, LARGE_RAW_MAX)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln"></span><span class="rawtext rh-oversize" id="reqRawLarge" data-tip="${esc(QI18N.t('df.dblclick_big_text'))}">&lt;...&gt;</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
   }
+  const _previewBar = (_reqPrev && typeof renderPreviewFooterHTML === 'function')
+    ? renderPreviewFooterHTML('req', f, bodyFull.length, Number(f._reqBodyPreviewTotal || f.reqBodySize || 0))
+    : '';
   const lineCnt = qhlRawLineCount(bodyFull);
   // 非折行大原始请求走行虚拟化，避免数千行 DOM 或超长单行在绘制期引发数百毫秒栅格化卡顿。
   if(!wantWrap && lineCnt <= QHL_RAW_MAX_LINES && (bodyFull.length > VIEW_MAX || lineCnt > RAW_VIRT_MIN_LINES)){
     const fullText = headRawLines.join('\n') + '\n' + bodyFull;
     const bodyLang = pickLang(_ctReqRaw, bodyFull, f.url);
-    return `<div class="det-scroll">${renderVirtualBodyView(fullText, 'raw', bodyLang, { headHtml })}</div>`;
+    return `<div class="det-scroll">${renderVirtualBodyView(fullText, 'raw', bodyLang, { headHtml })}${_previewBar}</div>`;
   }
   if(lineCnt > QHL_RAW_MAX_LINES || bodyFull.length > QHL_RAW_COLOR_MAX){
     const _rawReq = buildRawText(f, true);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}">${renderPlainTextHTML(_rawReq, 'http',
-      bodyFull ? _rawReq.length - bodyFull.length : 0, _clsReqRaw.lang)}</div>`;
+      bodyFull ? _rawReq.length - bodyFull.length : 0, _clsReqRaw.lang)}${_previewBar}</div>`;
   }
   const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
   const n = headHtml.length + 1;
@@ -1389,7 +1616,7 @@ function renderReqRawText(f){
     const inner = qhlLineHtmlWithCap(rawBodyLines[i], hlBodyLines[i], _langReqRaw);
     rows.push(`<div class="rawrow"><span class="rawln">${n + i}</span><span class="rawtext">${inner || ' '}</span></div>`);
   }
-  return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+  return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div>${_previewBar}</div>`;
 }
 
 // 请求头：两列表格

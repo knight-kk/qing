@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // 权限三档（与 SPEC §5 一致）。
@@ -282,7 +284,7 @@ func (s *Store) ExportJSON(includeSecrets bool) ([]byte, error) {
 func (s *Store) ImportJSON(raw []byte) error {
 	var in Config
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return fmt.Errorf("解析 ai.json 失败: %w", err)
+		return errors.New(i18n.TActive(i18n.KeyCoreAiErrParseConfig, "err", err.Error()))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

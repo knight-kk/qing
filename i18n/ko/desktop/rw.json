@@ -1,5 +1,8 @@
 {
   "desktop.rw.any_url": "(모든 URL)",
+  "desktop.rw.direct_local_tip": "직접 응답 (로컬 즉시 응답만 수행, 상위 서버로 전송 안 함)",
+  "desktop.rw.direct_tag": "직접 응답",
+  "desktop.rw.direct_up_tip": "직접 응답 (즉시 응답하며 백그라운드에서 상위 서버로도 전송)",
   "desktop.rw.exclude_prefix": "제외 {v}",
   "desktop.rw.master_off": "재작성 꺼짐",
   "desktop.rw.master_off_toast": "리라이트 비활성화됨",

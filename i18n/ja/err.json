@@ -1,8 +1,21 @@
 {
+  "err.action_failed_with_reason": "{action}に失敗しました（{reason}）",
+  "err.cat_aborted": "リクエストがキャンセルされました",
+  "err.cat_decode": "レスポンス解析に失敗",
+  "err.cat_http": "HTTP {status}",
+  "err.cat_timeout": "リクエストがタイムアウト",
+  "err.cat_timeout_sec": "タイムアウト（{sec}s）",
+  "err.cat_transport": "接続に失敗",
+  "err.cat_unconfigured": "接続先が未設定",
   "err.core_disconnected": "コア未接続: {msg}",
+  "err.init_flows_failed": "初期セッション一覧の読み込みに失敗（{err}）",
   "err.invalid_json": "リクエストボディが有効な JSON ではありません",
   "err.invalid_json_response": "レスポンスが有効な JSON ではありません",
   "err.invalid_locale": "サポートされていない言語モードです: {mode}",
   "err.invalid_png": "無効な PNG データです",
-  "err.method_not_allowed": "許可されていないリクエストメソッドです"
+  "err.method_not_allowed": "許可されていないリクエストメソッドです",
+  "err.summary_with_detail": "{category}: {detail}",
+  "err.target_collab_desktop": "連携デスクトップ（{addr}）",
+  "err.target_collab_unset": "連携デスクトップ",
+  "err.target_local_core": "ローカルコア"
 }

@@ -653,6 +653,12 @@
       "web"
     ]
   },
+  "desktop.di.ws_btn_hold": {
+    "desc": "WebSocket 底栏挂起消息按钮文案"
+  },
+  "desktop.di.ws_btn_send": {
+    "desc": "WebSocket 底栏主动发送消息按钮文案"
+  },
   "desktop.di.ws_clear_aria": {
     "desc": "Group 2E-2: 清空显示",
     "platforms": [
@@ -695,6 +701,24 @@
       "web"
     ]
   },
+  "desktop.di.ws_ctl_no_payload": {
+    "desc": "WebSocket 控制帧（Close/Ping/Pong）无载荷或无关闭原因时的占位文案"
+  },
+  "desktop.di.ws_dir_all": {
+    "desc": "WebSocket 类型筛选弹窗中的「全部」选项"
+  },
+  "desktop.di.ws_dir_down_short": {
+    "desc": "WebSocket 下行（服务端→客户端）短标签，用于顶栏统计与行提示"
+  },
+  "desktop.di.ws_dir_tip_row": {
+    "desc": "WebSocket 消息行悬停提示前缀（序号、方向、完整时间）"
+  },
+  "desktop.di.ws_dir_up_short": {
+    "desc": "WebSocket 上行（客户端→服务端）短标签，用于顶栏统计与行提示"
+  },
+  "desktop.di.ws_drawer_hint": {
+    "desc": "WebSocket 底部发送/编辑抽屉标题栏快捷键提示"
+  },
   "desktop.di.ws_expand_full": {
     "desc": "Group 2E-2: 展开全文",
     "platforms": [
@@ -707,11 +731,26 @@
       "web"
     ]
   },
+  "desktop.di.ws_exported": {
+    "desc": "WebSocket 单条消息载荷导出成功的提示文案"
+  },
+  "desktop.di.ws_filter_hb_lbl": {
+    "desc": "WebSocket 筛选弹窗中是否显示 Ping/Pong 心跳帧的复选框文案"
+  },
+  "desktop.di.ws_filter_kind_lbl": {
+    "desc": "WebSocket 筛选弹窗中帧类型分段器标题"
+  },
   "desktop.di.ws_filter_ph": {
     "desc": "Group 2E-2: 筛选消息…",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.di.ws_filter_pop_title": {
+    "desc": "WebSocket 工具栏筛选按钮提示与筛选弹窗标题"
+  },
+  "desktop.di.ws_filter_reset": {
+    "desc": "WebSocket 筛选弹窗重置按钮"
   },
   "desktop.di.ws_fmt_bin_tip": {
     "desc": "Group 2E-2: 点击切换二进制视图（Hex / Base64 / UTF-8）",
@@ -761,17 +800,65 @@
       "web"
     ]
   },
+  "desktop.di.ws_held_banner": {
+    "desc": "WebSocket 存在挂起帧时的顶部横幅文案"
+  },
+  "desktop.di.ws_held_banner_act": {
+    "desc": "WebSocket 挂起横幅跳转按钮的悬停提示"
+  },
+  "desktop.di.ws_held_next": {
+    "desc": "WebSocket 挂起横幅跳转到下一条挂起帧的按钮"
+  },
   "desktop.di.ws_held_part": {
     "desc": "Group 2E-2:  · 挂起 {n}",
     "platforms": [
       "web"
     ]
   },
+  "desktop.di.ws_hold_pop_title": {
+    "desc": "WebSocket 挂起设置弹窗标题与 aria-label"
+  },
   "desktop.di.ws_hold_tip": {
     "desc": "Group 2E-2: 挂起消息：放行前可改写或丢弃",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.di.ws_insp_b64": {
+    "desc": "WebSocket 检查器视图标签：Base64 编码"
+  },
+  "desktop.di.ws_insp_empty": {
+    "desc": "WebSocket 检查器未选中任何消息时的主提示"
+  },
+  "desktop.di.ws_insp_empty_sub": {
+    "desc": "WebSocket 检查器空态副提示"
+  },
+  "desktop.di.ws_insp_find": {
+    "desc": "WebSocket 检查器查找按钮提示"
+  },
+  "desktop.di.ws_insp_hex": {
+    "desc": "WebSocket 检查器视图标签：十六进制"
+  },
+  "desktop.di.ws_insp_json": {
+    "desc": "WebSocket 检查器视图标签：格式化 JSON"
+  },
+  "desktop.di.ws_insp_more": {
+    "desc": "WebSocket 检查器更多操作菜单按钮提示"
+  },
+  "desktop.di.ws_insp_pb": {
+    "desc": "WebSocket 检查器视图标签：Protobuf 解码"
+  },
+  "desktop.di.ws_insp_text": {
+    "desc": "WebSocket 检查器视图标签：纯文本"
+  },
+  "desktop.di.ws_insp_tree": {
+    "desc": "WebSocket 检查器视图标签：JSON 树视图"
+  },
+  "desktop.di.ws_insp_utf8": {
+    "desc": "WebSocket 检查器视图标签：UTF-8 解码"
+  },
+  "desktop.di.ws_insp_wrap": {
+    "desc": "WebSocket 检查器自动换行切换按钮提示"
   },
   "desktop.di.ws_json_compact": {
     "desc": "Group 2E-2: 切换回紧凑原文",
@@ -791,6 +878,15 @@
       "web"
     ]
   },
+  "desktop.di.ws_kind_binary": {
+    "desc": "WebSocket 帧类型：二进制帧"
+  },
+  "desktop.di.ws_kind_ctl": {
+    "desc": "WebSocket 帧类型：控制帧（Ping/Pong/Close）"
+  },
+  "desktop.di.ws_kind_text": {
+    "desc": "WebSocket 帧类型：文本帧"
+  },
   "desktop.di.ws_lib_reserved": {
     "desc": "Group 2E-2: 库/框架保留",
     "platforms": [
@@ -802,6 +898,36 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.di.ws_menu_closed_why": {
+    "desc": "WebSocket 菜单「编辑并发送」因连接已关闭而禁用的原因说明"
+  },
+  "desktop.di.ws_menu_copy": {
+    "desc": "WebSocket 消息右键菜单：复制当前消息内容"
+  },
+  "desktop.di.ws_menu_copy_json": {
+    "desc": "WebSocket 消息菜单：复制美化后的 JSON"
+  },
+  "desktop.di.ws_menu_ctl_why": {
+    "desc": "WebSocket 菜单「编辑并发送」因是控制帧而禁用的原因说明"
+  },
+  "desktop.di.ws_menu_dir_all": {
+    "desc": "WebSocket 右键菜单：显示上行和下行全部消息"
+  },
+  "desktop.di.ws_menu_edit_send": {
+    "desc": "WebSocket 消息菜单：载入编辑器修改后发送"
+  },
+  "desktop.di.ws_menu_export": {
+    "desc": "WebSocket 消息菜单：导出当前帧载荷文件"
+  },
+  "desktop.di.ws_menu_only_down": {
+    "desc": "WebSocket 方向筛选按钮与菜单：仅显示服务端接收帧"
+  },
+  "desktop.di.ws_menu_only_up": {
+    "desc": "WebSocket 方向筛选按钮与菜单：仅显示客户端发送帧"
+  },
+  "desktop.di.ws_menu_ro_why": {
+    "desc": "WebSocket 菜单「编辑并发送」因历史批次只读而禁用的原因说明"
   },
   "desktop.di.ws_mode_aria": {
     "desc": "Group 2E-2: 切换对话模式",
@@ -952,6 +1078,12 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.di.ws_view_chat": {
+    "desc": "WebSocket 视图模式按钮处于对话视图时的提示"
+  },
+  "desktop.di.ws_view_table": {
+    "desc": "WebSocket 视图模式按钮处于列表视图时的提示"
   },
   "desktop.di.ws_wrap_chat_why": {
     "desc": "Group 2E-2: 对话模式下默认多行折行，无需手动开关",

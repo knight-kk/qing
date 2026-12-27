@@ -1,4 +1,7 @@
 {
+  "core.ai.err_parse_config": {
+    "desc": "导入跨机配置包时解析 ai.json 失败"
+  },
   "core.android.adb_not_found": {
     "desc": "安卓设备检测：无法运行 adb"
   },
@@ -596,6 +599,12 @@
   "core.collab.upload_mkdir_fail": {
     "desc": "创建上传目录失败"
   },
+  "core.direct.err_queue_full": {
+    "desc": "直接响应后台转发上游时，并发信号量耗尽的报错"
+  },
+  "core.direct.err_stream_body": {
+    "desc": "直接响应后台转发上游时，遇到流式请求体的报错"
+  },
   "core.docs.dir_missing": {
     "desc": "帮助文档菜单：未找到文档目录"
   },
@@ -619,6 +628,75 @@
   },
   "core.docs.open_folder_unsupported": {
     "desc": "帮助文档菜单：当前运行方式不支持打开文件夹"
+  },
+  "core.dt.err_extract_limit": {
+    "desc": "数据导入检测到 ZIP 解压总大小超限（防 ZIP 炸弹）"
+  },
+  "core.dt.err_file_not_found": {
+    "desc": "后端错误：导入文件不存在或无权读取"
+  },
+  "core.dt.err_file_read_limit": {
+    "desc": "数据导入读取 ZIP 条目内容时体积超出安全上限"
+  },
+  "core.dt.err_file_too_large": {
+    "desc": "数据导入检测到 ZIP 内单个文件体积超限"
+  },
+  "core.dt.err_import_busy": {
+    "desc": "后端错误：重复并发导入"
+  },
+  "core.dt.err_import_canceled": {
+    "desc": "后端错误：导入被取消"
+  },
+  "core.dt.err_import_not_found": {
+    "desc": "后端错误：SSE 查询导入任务不存在"
+  },
+  "core.dt.err_invalid_json": {
+    "desc": "后端错误：导入接口 JSON 无效"
+  },
+  "core.dt.err_invalid_zip": {
+    "desc": "数据导入上传文件不是合法 ZIP 压缩包"
+  },
+  "core.dt.err_missing_file": {
+    "desc": "数据导入请求缺少 file 表单字段"
+  },
+  "core.dt.err_missing_manifest": {
+    "desc": "数据导入配置包内未找到 manifest.json"
+  },
+  "core.dt.err_not_zip": {
+    "desc": "后端错误：导入文件扩展名不是 zip"
+  },
+  "core.dt.err_parse_form": {
+    "desc": "数据导入解析 multipart 上传表单失败"
+  },
+  "core.dt.err_parse_manifest": {
+    "desc": "数据导入 manifest.json JSON 格式解析失败"
+  },
+  "core.dt.err_parse_options": {
+    "desc": "数据导入接口解析 options JSON 参数失败"
+  },
+  "core.dt.err_path_invalid": {
+    "desc": "后端错误：导入路径非绝对路径"
+  },
+  "core.dt.err_path_required": {
+    "desc": "后端错误：导入路径为空"
+  },
+  "core.dt.err_size_limit": {
+    "desc": "数据导入上传的配置包超过体积上限"
+  },
+  "core.dt.err_too_many_same_name": {
+    "desc": "数据导出时同名文件序号冲突超过上限的报错"
+  },
+  "core.dt.err_unsafe_path": {
+    "desc": "数据导入检测到 ZIP 路径穿越或受禁路径"
+  },
+  "core.dt.err_unsupported_format": {
+    "desc": "数据导入 manifest.json 的 format 字段不匹配"
+  },
+  "core.dt.err_unsupported_version": {
+    "desc": "数据导入 manifest.json 的 version 字段超出支持范围"
+  },
+  "core.dt.warn_parse_config": {
+    "desc": "数据导入时 config.json 解析失败写入 warnings"
   },
   "core.err.adb_unavailable": {
     "desc": "无法运行 adb，请确认已安装并配置环境变量",

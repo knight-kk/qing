@@ -291,10 +291,10 @@ func TestIndexHTMLWriteCallsCarryJSONHeader(t *testing.T) {
 	src := sb.String()
 	checks := []struct{ name, anchor string }{
 		{"断点替换体还原", "bpBodyURL(p.id, side, one), {method:'DELETE'"},
-		{"清空卡顿日志", "fetch(P + '/api/jank/clear', { method:'POST'"},
-		{"设备刷新", "fetch(CORE + '/api/devices/sync', { method:'POST'"},
-		{"结束调试会话", "fetch(CORE + '/api/mcp/ai-sessions?id=' + encodeURIComponent(id), {method:'DELETE'"},
-		{"清空 AI 配置", "fetch(CORE + '/api/mcp/ai-independent/rules', {method:'DELETE'"},
+		{"清空卡顿日志", "coreFetch(P + '/api/jank/clear', { method:'POST'"},
+		{"设备刷新", "coreFetch(CORE + '/api/devices/sync', { method:'POST'"},
+		{"结束调试会话", "coreFetch(CORE + '/api/mcp/ai-sessions?id=' + encodeURIComponent(id), {method:'DELETE'"},
+		{"清空 AI 配置", "coreFetch(CORE + '/api/mcp/ai-independent/rules', {method:'DELETE'"},
 		{"删除单条 AI 规则", "+ '&id=' + encodeURIComponent(id), {method:'DELETE'"},
 	}
 	for _, c := range checks {

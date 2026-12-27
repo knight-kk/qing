@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
@@ -76,16 +78,8 @@ class _GatewayPageState extends State<GatewayPage> {
       _loadError = null;
     });
     try {
-      final data = await widget.ctrl.rulesApi.fetchGatewayOrNull();
+      final data = await widget.ctrl.rulesApi.fetchGatewayChecked();
       if (!mounted) return;
-      if (data == null) {
-        setState(() {
-          _loading = false;
-          _loaded = false;
-          _loadError = LocaleController.currentL10n.gatewayLoadErrLock;
-        });
-        return;
-      }
       setState(() {
         _cfg = data;
         _loaded = true;
@@ -130,19 +124,69 @@ class _GatewayPageState extends State<GatewayPage> {
   }
 
   Future<void> _exportGateway() async {
-    final raw = await widget.ctrl.rulesApi.exportGatewayConfig(native: true);
-    if (!mounted) return;
-    if (raw == null || raw.isEmpty) {
-      _snack(LocaleController.currentL10n.gatewayExportFail);
-      return;
-    }
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: 'qing-gateway.json',
-      content: raw,
-      share: true,
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.22,
+      detail: 'qing-gateway.json',
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.65,
     );
-    if (!mounted) return;
-    _snack(res['ok'] == true ? LocaleController.currentL10n.gatewayExportedShare : LocaleController.currentL10n.captureListExportFailErr('${res['error']}'));
+    try {
+      final raw = await widget.ctrl.rulesApi.exportGatewayConfig(native: true);
+      if (raw == null || raw.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.gatewayExportFail,
+            code: 'export_gateway_empty',
+          ),
+        );
+        return;
+      }
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: 'qing-gateway.json',
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: 'qing-gateway.json',
+        content: raw,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.gatewayExportedShare;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_gateway_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_gateway_exception',
+        ),
+      );
+    }
   }
 
   Future<void> _importGateway() async {
@@ -154,14 +198,51 @@ class _GatewayPageState extends State<GatewayPage> {
       }
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final content = (picked['content'] as String?) ?? '';
-    final res = await widget.ctrl.rulesApi.importGatewayConfig(content);
-    if (!mounted) return;
-    if (res['ok'] == true) {
-      _snack(LocaleController.currentL10n.gatewayImportedCount('${res['added'] ?? 0}'));
-      await _load();
-    } else {
-      _snack(LocaleController.currentL10n.commonImportFailedErr('${res['error'] ?? LocaleController.currentL10n.throttleUnsupportedFmt}'));
+    final name = (picked['name'] as String?) ?? 'qing-gateway.json';
+    CertProgressController.instance.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.24,
+      detail: name,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.88,
+    );
+    try {
+      final res = await widget.ctrl.rulesApi.importGatewayConfig(content);
+      if (res['ok'] == true) {
+        final msg = l10n.gatewayImportedCount('${res['added'] ?? 0}');
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) {
+          _snack(msg);
+          await _load();
+        }
+      } else {
+        final err = '${res['error'] ?? l10n.throttleUnsupportedFmt}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(err),
+            detail: err,
+            code: 'import_gateway_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.commonImportFailedErr('$e'),
+          detail: '$e',
+          code: 'import_gateway_exception',
+        ),
+      );
     }
   }
 

@@ -65,6 +65,7 @@
   "desktop.dw.proto_mgr_title": "Protobuf / .proto Schema 管理",
   "desktop.dw.proto_paths_lbl": ".proto 文件或目录路径（每行一条）",
   "desktop.dw.proto_status": "已编译 {files} 个文件 · {msgs} 个 Message · {methods} 个 gRPC Method（纯 Go 编译，无需安装 protoc）",
+  "desktop.dw.proto_wire_hint": "提示：若该请求返回了错误文本、JSON 或私有封装/加密载荷，可切换至「原始」或「Hex」查看实际内容。",
   "desktop.dw.refl_dlg_title": "拉取 gRPC Server Reflection",
   "desktop.dw.refl_fetching": "拉取中…",
   "desktop.dw.replay_grpc": "在 gRPC 中重放",

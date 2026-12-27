@@ -638,7 +638,7 @@ function listuiPush(patch){
     _listuiPending = null;
     if(!body) return;
     try{
-      const r = await fetch(CORE + LISTUI_API, {
+      const r = await coreFetch(CORE + LISTUI_API, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       if(!r.ok) console.warn('[listui] save failed', r.status, await r.text());
@@ -648,7 +648,7 @@ function listuiPush(patch){
 async function listuiLoad(){
   let doc = null;
   try{
-    const r = await fetch(CORE + LISTUI_API);
+    const r = await coreFetch(CORE + LISTUI_API);
     if(r.ok) doc = await r.json();
     else console.warn('[listui] load failed', r.status);
   }catch(e){ console.warn('[listui] load failed', e); }
@@ -769,7 +769,7 @@ async function flushReadWrites(isRetry){
   READ_PENDING.clear();
   if(!ids.length) return;
   try{
-    var r = await fetch(CORE + '/api/flows/read', {
+    var r = await coreFetch(CORE + '/api/flows/read', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids: ids, value: true }),
     });
@@ -792,7 +792,7 @@ function persistBatchRead(f){
   try{
     const bid = currentBatchId();
     if(f && bid && isFileTabId(bid)){
-      fetch(CORE + '/api/import/tab/' + encodeURIComponent(bid) + '/flow/' + encodeURIComponent(f.id) + '/meta', {
+      coreFetch(CORE + '/api/import/tab/' + encodeURIComponent(bid) + '/flow/' + encodeURIComponent(f.id) + '/meta', {
         method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ read: true }),
       }).catch(()=>{});
     } else if(f && bid && !isFavTabId(bid)){
@@ -1023,7 +1023,7 @@ function saveLayoutToServer(layoutOnly){
           detailW: Math.round(state.detailW * 10) / 10,
           detailH: Math.round(state.detailH * 10) / 10,
         };
-    fetch(CORE + '/api/proxy/config', {
+    coreFetch(CORE + '/api/proxy/config', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(body)
     }).then(r => {

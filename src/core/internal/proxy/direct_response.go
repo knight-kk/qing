@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"qing/core/internal/i18n"
 )
 
 const (
@@ -251,7 +253,7 @@ func (s *Server) prepareDirectUpstreamMeta(f *Flow, trigger *Rule, bodyComplete 
 		return false, ruleName
 	}
 	if !bodyComplete {
-		const msg = "流式请求体不支持后台转发"
+		msg := i18n.TActive(i18n.KeyCoreDirectErrStreamBody)
 		f.DirectUpstream = "failed"
 		f.DirectUpstreamError = msg
 		f.setRewriteStatus(trigger.ID, ruleName, HitDirResponse, RwStatusDirectFailed, msg)
@@ -384,7 +386,7 @@ func (s *Server) launchDirectUpstream(
 	}
 	release, ok := s.acquireDirectUpSem()
 	if !ok {
-		s.updateDirectUpstreamResult(flowID, ruleID, ruleName, 0, "后台并发队列已满", nil, "")
+		s.updateDirectUpstreamResult(flowID, ruleID, ruleName, 0, i18n.TActive(i18n.KeyCoreDirectErrQueueFull), nil, "")
 		return
 	}
 	// 客户端秒回后可能立即断开连接，必须剥离取消信号并设置独立超时。

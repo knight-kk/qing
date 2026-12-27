@@ -52,5 +52,7 @@
   "mobile.capture_settings.strip_alt_svc_sub": "응답 Alt-Svc 헤더를 제거해 QUIC 우회를 방지합니다",
   "mobile.capture_settings.title": "캡처 및 프로토콜",
   "mobile.capture_settings.tls_legacy": "구형 TLS 1.0 / 1.1 호환",
-  "mobile.capture_settings.tls_legacy_sub": "구형 서버 핸드셰이크 실패 디버깅 시에만 켜세요"
+  "mobile.capture_settings.tls_legacy_sub": "구형 서버 핸드셰이크 실패 디버깅 시에만 켜세요",
+  "mobile.capture_settings.warn_missing_cert": "캡처 시작 전 인증서 확인",
+  "mobile.capture_settings.warn_missing_cert_sub": "사용자 및 시스템 인증서가 모두 설치되지 않은 경우 설치 안내를 표시합니다"
 }

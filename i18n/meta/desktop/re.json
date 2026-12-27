@@ -227,6 +227,18 @@
       "web"
     ]
   },
+  "desktop.re.direct_filter_hint": {
+    "desc": "重写编辑器中直接响应勾选但过滤条件含响应字段时的提示文案"
+  },
+  "desktop.re.direct_lbl": {
+    "desc": "重写编辑器中「直接响应」配置行标签"
+  },
+  "desktop.re.direct_send_up": {
+    "desc": "重写编辑器中直接响应时是否异步发往上游服务器的复选框"
+  },
+  "desktop.re.direct_switch": {
+    "desc": "重写编辑器中开启直接响应的开关说明"
+  },
   "desktop.re.dis_all": {
     "desc": "rules_rewrite_editor: 全停",
     "platforms": [

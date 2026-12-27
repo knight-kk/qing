@@ -697,6 +697,117 @@ func stripZlibHeader(b []byte) []byte {
 	return b
 }
 
+// TrimUTF8Boundary 裁剪末尾可能被按字节截断的不完整 UTF-8 多字节序列（最多退 3 字节），
+// 仅在退掉残缺尾字节后整体仍为合法 UTF-8 时生效，避免对真正的二进制流误裁。
+func TrimUTF8Boundary(b []byte) []byte {
+	if len(b) == 0 || utf8.Valid(b) {
+		return b
+	}
+	n := len(b)
+	for i := 1; i <= 3 && i <= n; i++ {
+		if utf8.RuneStart(b[n-i]) {
+			if utf8.Valid(b[:n-i]) {
+				return b[:n-i]
+			}
+			break
+		}
+	}
+	return b
+}
+
+// DecodeReaderPrefix 从流中按 Content-Encoding 流式解压并最多读取 maxBytes 字节。
+// 读满 maxBytes+1 字节即刻停止，避免为 64KB 预览而把数十 MB 落盘文件全部读入或完整解压。
+// 若 contentEncoding 不含可识别压缩层，返回 ErrNoContentEncoding。
+func DecodeReaderPrefix(r io.Reader, contentEncoding string, maxBytes int64) ([]byte, bool, error) {
+	if r == nil {
+		return nil, false, ErrNoContentEncoding
+	}
+	if maxBytes <= 0 {
+		maxBytes = 64 * 1024
+	}
+	parts := strings.Split(strings.ToLower(contentEncoding), ",")
+	var layers []string
+	for _, p := range parts {
+		tok := strings.TrimSpace(p)
+		if tok == "" || tok == "identity" {
+			continue
+		}
+		layers = append(layers, tok)
+	}
+	if len(layers) == 0 {
+		return nil, false, ErrNoContentEncoding
+	}
+	if len(layers) > maxEncodingLayers {
+		return nil, false, fmt.Errorf("too many content-encoding layers: %d", len(layers))
+	}
+
+	cur := r
+	var cleanups []func()
+	defer func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
+	}()
+
+	decodedAny := false
+	for i := len(layers) - 1; i >= 0; i-- {
+		tok := layers[i]
+		switch tok {
+		case "gzip", "x-gzip":
+			gr, err := gzip.NewReader(cur)
+			if err != nil {
+				return nil, false, err
+			}
+			cleanups = append(cleanups, func() { _ = gr.Close() })
+			cur = gr
+			decodedAny = true
+		case "deflate":
+			var hdr [2]byte
+			n, err := io.ReadFull(cur, hdr[:])
+			if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, false, err
+			}
+			var src io.Reader = cur
+			if n == 2 && hdr[0]&0x0f == 8 && ((int(hdr[0])<<8|int(hdr[1]))%31 == 0) {
+				// zlib 包装：跳过前 2 字节头直接交给 flate 解压
+				src = cur
+			} else if n > 0 {
+				src = io.MultiReader(bytes.NewReader(hdr[:n]), cur)
+			}
+			fr := flate.NewReader(src)
+			cleanups = append(cleanups, func() { _ = fr.Close() })
+			cur = fr
+			decodedAny = true
+		case "br", "brotli":
+			br := brotli.NewReader(cur)
+			cur = br
+			decodedAny = true
+		case "zstd", "x-zstd":
+			zr, err := zstd.NewReader(cur,
+				zstd.WithDecoderConcurrency(1),
+				zstd.WithDecoderMaxMemory(8<<20),
+			)
+			if err != nil {
+				return nil, false, err
+			}
+			cleanups = append(cleanups, func() { zr.Close() })
+			cur = zr
+			decodedAny = true
+		}
+	}
+	if !decodedAny {
+		return nil, false, ErrNoContentEncoding
+	}
+	b, err := io.ReadAll(io.LimitReader(cur, maxBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(b)) > maxBytes {
+		return b[:maxBytes], true, nil
+	}
+	return b, false, nil
+}
+
 // printable 把字节转为可展示字符串：合法 UTF-8 直接用；否则用可见替代，避免乱码方块。
 func printable(b []byte) string {
 	if isValidUTF8(b) {

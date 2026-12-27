@@ -54,8 +54,8 @@ class _FlowDiffPageState extends State<FlowDiffPage> {
     });
     try {
       final res = await Future.wait<FlowItem?>([
-        widget.ctrl.api.fetchFlowDetail(widget.leftSummary.id),
-        widget.ctrl.api.fetchFlowDetail(widget.rightSummary.id),
+        widget.ctrl.api.fetchFlowDetail(widget.leftSummary.id, lite: false),
+        widget.ctrl.api.fetchFlowDetail(widget.rightSummary.id, lite: false),
       ]);
       if (!mounted) return;
       setState(() {

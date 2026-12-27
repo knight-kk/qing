@@ -108,6 +108,33 @@ object CertManager {
         }
     }
 
+    /**
+     * 将移除/清理证书退出码与输出归类为结构化错误码。
+     */
+    fun classifyDeleteError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            low.contains("error=busy") || (low.contains("lock") && low.contains("busy")) -> "hot_lock_busy"
+            low.contains("bad file descriptor") || low.contains("flock") || low.contains("syntax error") -> "hot_script_error"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            low.contains("permission denied") || low.contains("eacces") || low.contains("operation not permitted") -> "module_perm_denied"
+            else -> "delete_failed"
+        }
+    }
+
+    /**
+     * 将 Root 系统直装退出码与输出归类为结构化错误码。
+     */
+    fun classifySystemInstallError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            low.contains("no space left") || low.contains("enospc") -> "module_no_space"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            low.contains("permission denied") || low.contains("eacces") || low.contains("operation not permitted") -> "module_perm_denied"
+            else -> "system_install_failed"
+        }
+    }
+
     fun classifyDesktopFetchError(t: Throwable, httpCode: Int = 0): String {
         if (httpCode in 401..401 || httpCode == 403) return "desktop_http_401_403"
         if (httpCode == 404) return "desktop_http_404"
@@ -640,7 +667,7 @@ object CertManager {
         val cleanNames = deleteNames.filter { CERT_FILE_REGEX.matches(it) }
 
         if (act == "delete_certs") {
-            return deleteStaleCerts(ctx, cleanNames)
+            return deleteStaleCerts(ctx, cleanNames, onProgress = onProgress)
         }
 
         val curCert = parsePemCert(pemBytes)
@@ -735,6 +762,7 @@ object CertManager {
             }
             "clean_stale" -> {
                 if (!modInfo.installed) {
+                    onProgress?.invoke("failed", 0.22, "")
                     return mapOf(
                         "ok" to false,
                         "errorCode" to "module_not_installed",
@@ -749,9 +777,11 @@ object CertManager {
                     }
                     .mapNotNull { it["fileName"] as? String }
                 if (staleOnly.isEmpty()) {
+                    onProgress?.invoke("done", 1.0, "0")
                     return mapOf("ok" to true, "needsReboot" to false, "removed" to 0, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_no_stale))
                 }
-                return deleteStaleCerts(ctx, staleOnly, force = true)
+                onProgress?.invoke("clean_stale", 0.28, "${staleOnly.size}")
+                return deleteStaleCerts(ctx, staleOnly, force = true, onProgress = onProgress)
             }
             "overwrite" -> {
                 val staleOnly = modInfo.certs
@@ -867,17 +897,16 @@ object CertManager {
 
     /**
      * 配对桌面端后：若证书模块已激活且具备 Root，自动免重启热追加桌面端根 CA（与本机及其他桌面端 CA 共存）。
+     * 前置检查（无 Root / 模块未激活 / 证书已存在）保持静默不上报进度，仅在真正执行热写入时触发 onProgress。
      */
     fun autoAppendCertToActiveModule(
         ctx: Context,
         cert: FetchedCert,
         onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
     ): Map<String, Any> {
-        onProgress?.invoke("check_root", 0.20, "")
         if (!checkRootAvailable()) {
             return mapOf("ok" to true, "autoInstalled" to false, "needsManualInstall" to true, "reason" to "no_root")
         }
-        onProgress?.invoke("inspect_module", 0.34, "")
         val modInfo = inspectCertModule(cert.sha256Compact, emptyMap())
         if (!modInfo.installed || modInfo.state != "active") {
             return mapOf("ok" to true, "autoInstalled" to false, "needsManualInstall" to true, "reason" to "module_not_active")
@@ -886,7 +915,6 @@ object CertManager {
             it["expired"] != true && (it["sha256"] as? String).equals(cert.sha256Compact, ignoreCase = true)
         }
         if (alreadyIn) {
-            onProgress?.invoke("done", 1.0, cert.hashFile)
             return mapOf(
                 "ok" to true,
                 "autoInstalled" to true,
@@ -921,16 +949,31 @@ object CertManager {
         force: Boolean = false,
         currentPemBytes: ByteArray = ByteArray(0),
         knownOwners: Map<String, String> = emptyMap(),
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
     ): Map<String, Any> {
-        if (!checkRootAvailable()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_delete))
+        onProgress?.invoke("check_root", 0.08, "")
+        val rootCheck = checkRootDetailed()
+        if (!rootCheck.ok) {
+            onProgress?.invoke("failed", 0.08, rootCheck.detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to rootCheck.errorCode,
+                "errorDetail" to rootCheck.detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_delete),
+            )
         }
         val valid = fileNames.filter { CERT_FILE_REGEX.matches(it) }.distinct()
         if (valid.isEmpty()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_valid_selected))
+            onProgress?.invoke("failed", 0.12, "")
+            return mapOf(
+                "ok" to false,
+                "errorCode" to "delete_empty",
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_valid_selected),
+            )
         }
         // 非显式强制确认时，拦截对本机当前 CA 与已配对桌面端有效 CA 的误删
         if (!force && (currentPemBytes.isNotEmpty() || knownOwners.isNotEmpty())) {
+            onProgress?.invoke("check_protected", 0.16, "")
             val curCert = if (currentPemBytes.isNotEmpty()) parsePemCert(currentPemBytes) else null
             val curSha = if (curCert != null) certSha256(curCert).replace(":", "").uppercase(Locale.US) else ""
             val modInfo = inspectCertModule(curSha, knownOwners)
@@ -948,17 +991,27 @@ object CertManager {
             val blocked = valid.filter { protectedByName.containsKey(it) }
             if (blocked.isNotEmpty()) {
                 val desc = blocked.joinToString("、") { "$it（${protectedByName[it]}）" }
+                onProgress?.invoke("failed", 0.18, desc)
                 return mapOf(
                     "ok" to false,
                     "blockedProtected" to true,
+                    "errorCode" to "delete_protected",
+                    "errorDetail" to desc,
                     "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_protected_delete, desc),
                 )
             }
         }
+        onProgress?.invoke("patch_scripts", 0.24, "")
         ensureModuleScriptsCompatible(ctx, 0)
         var removed = 0
+        var lastErrRc = 0
         val errors = ArrayList<String>()
-        for (name in valid) {
+        val total = valid.size
+        for ((idx, name) in valid.withIndex()) {
+            val basePct = 0.30 + (0.64 * idx / total)
+            val itemSpan = 0.64 / total
+            val prefix = "(${idx + 1}/$total) $name"
+            onProgress?.invoke("delete_cert", basePct, prefix)
             val cmd = """
                 DEL=0
                 if [ -f "$MODULE_STORE_DIR/$name" ]; then
@@ -976,17 +1029,68 @@ object CertManager {
                 fi
                 [ "${'$'}DEL" = "1" ] && echo "REMOVED" || exit 1
             """.trimIndent()
-            val (rc, out) = runRootCommand(cmd)
+            var lineStep = 0
+            val (rc, out) = runRootCommandStreaming(cmd) { rawLine ->
+                val clean = rawLine.trim()
+                if (clean.isEmpty() || clean == "REMOVED") return@runRootCommandStreaming
+                lineStep++
+                val pct = (basePct + itemSpan * (0.20 + 0.72 * (1.0 - Math.exp(-lineStep / 4.0)))).coerceAtMost(0.95)
+                onProgress?.invoke("delete_cert", pct, "$prefix · $clean")
+            }
             if (rc == 0 || out.contains("REMOVED")) {
                 removed++
             } else {
-                errors.add("$name: ${out.trim()}")
+                lastErrRc = if (rc != 0) rc else 1
+                val trimmed = out.trim().ifEmpty { "exit=$lastErrRc" }
+                errors.add("$name: $trimmed")
             }
+            onProgress?.invoke("delete_cert", (basePct + itemSpan * 0.96).coerceAtMost(0.96), prefix)
         }
-        return if (removed > 0) {
-            mapOf("ok" to true, "removed" to removed, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_deleted_count, removed))
-        } else {
-            mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_delete_failed, errors.joinToString("; ")))
+        val failedCount = errors.size
+        return when {
+            failedCount == 0 && removed > 0 -> {
+                onProgress?.invoke("done", 1.0, "$removed/$total")
+                mapOf(
+                    "ok" to true,
+                    "partialFailure" to false,
+                    "removed" to removed,
+                    "total" to total,
+                    "failedCount" to 0,
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_deleted_count, removed),
+                )
+            }
+            removed > 0 && failedCount > 0 -> {
+                val errDetail = errors.joinToString("\n")
+                val msg = QingLocaleHelper.getString(ctx, R.string.cert_msg_deleted_partial, removed, total, failedCount)
+                onProgress?.invoke("partial", 1.0, errDetail)
+                mapOf(
+                    "ok" to false,
+                    "partialFailure" to true,
+                    "removed" to removed,
+                    "total" to total,
+                    "failedCount" to failedCount,
+                    "errorCode" to "delete_partial",
+                    "errorDetail" to errDetail,
+                    "message" to msg,
+                    "error" to msg,
+                )
+            }
+            else -> {
+                val errDetail = errors.joinToString("\n")
+                val errCode = classifyDeleteError(lastErrRc, errDetail)
+                onProgress?.invoke("failed", 0.96, errDetail)
+                mapOf(
+                    "ok" to false,
+                    "partialFailure" to false,
+                    "removed" to 0,
+                    "total" to total,
+                    "failedCount" to failedCount,
+                    "errorCode" to errCode,
+                    "exitCode" to lastErrRc,
+                    "errorDetail" to errDetail,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_delete_failed, errors.joinToString("; ")),
+                )
+            }
         }
     }
 
@@ -1279,15 +1383,35 @@ object CertManager {
     /**
      * Root 环境下直装系统级证书（Android 14+ APEX tmpfs 叠加挂载，Android 13- 直写 /system）。
      */
-    fun installSystemCertRoot(ctx: Context, pemBytes: ByteArray, hashFileName: String): Map<String, Any> {
+    fun installSystemCertRoot(
+        ctx: Context,
+        pemBytes: ByteArray,
+        hashFileName: String,
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
+    ): Map<String, Any> {
         val cert = parsePemCert(pemBytes)
         val finalHash = hashFileName.ifBlank { if (cert != null) computeAndroidCertHash(cert) else "" }
         if (finalHash.isBlank() || !CERT_FILE_REGEX.matches(finalHash)) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_hash_name))
+            onProgress?.invoke("failed", 0.10, finalHash)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to "hot_invalid_hash",
+                "errorDetail" to finalHash,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_hash_name),
+            )
         }
-        if (!checkRootAvailable()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root_hint))
+        onProgress?.invoke("check_root", 0.16, "")
+        val rootCheck = checkRootDetailed()
+        if (!rootCheck.ok) {
+            onProgress?.invoke("failed", 0.16, rootCheck.detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to rootCheck.errorCode,
+                "errorDetail" to rootCheck.detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root_hint),
+            )
         }
+        onProgress?.invoke("system_mount", 0.34, finalHash)
         val tmp = File(ctx.cacheDir, finalHash)
         tmp.writeBytes(pemBytes)
 
@@ -1299,6 +1423,7 @@ object CertManager {
             chmod 0700 "${'$'}STAGE_DIR"
             trap 'rm -rf "${'$'}STAGE_DIR"' EXIT
 
+            echo "stage: copy apex cacerts"
             nsenter -t 1 -m -- /system/bin/sh -c "cp ${'$'}APEX_DIR/* ${'$'}STAGE_DIR/" 2>/dev/null || true
             if [ -z "$(ls -A "${'$'}STAGE_DIR" 2>/dev/null)" ]; then
                 for p in 1 $(pidof zygote zygote64 system_server 2>/dev/null); do
@@ -1314,6 +1439,7 @@ object CertManager {
                 local pid="${'$'}1"
                 [ -z "${'$'}pid" ] && return 0
                 [ ! -e "/proc/${'$'}pid/ns/mnt" ] && return 0
+                echo "inject: pid=${'$'}pid"
                 nsenter -t "${'$'}pid" -m -- /system/bin/sh -c "
                     if ! grep -q ' ${'$'}APEX_DIR tmpfs' /proc/mounts 2>/dev/null; then
                         mount -t tmpfs tmpfs ${'$'}APEX_DIR || exit 0
@@ -1336,7 +1462,9 @@ object CertManager {
         } else {
             """
             set -e
+            echo "remount: /system"
             mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
+            echo "write: /system/etc/security/cacerts/$finalHash"
             cp "${tmp.absolutePath}" "/system/etc/security/cacerts/$finalHash"
             chmod 644 "/system/etc/security/cacerts/$finalHash"
             chown root:root "/system/etc/security/cacerts/$finalHash"
@@ -1345,11 +1473,28 @@ object CertManager {
             """.trimIndent()
         }
 
-        val (code, out) = runRootCommand(script)
+        var lineStep = 0
+        val (code, out) = runRootCommandStreaming(script) { rawLine ->
+            val clean = rawLine.trim()
+            if (clean.isEmpty()) return@runRootCommandStreaming
+            lineStep++
+            val pct = (0.40 + 0.54 * (1.0 - Math.exp(-lineStep / 5.0))).coerceAtMost(0.95)
+            onProgress?.invoke("system_mount", pct, clean)
+        }
+        val errDetail = out.trim()
         return if (code == 0) {
-            mapOf("ok" to true, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_system_installed, finalHash), "detail" to out.trim())
+            onProgress?.invoke("done", 1.0, finalHash)
+            mapOf("ok" to true, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_system_installed, finalHash), "detail" to errDetail)
         } else {
-            mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_install, code, out.trim()))
+            val errCode = classifySystemInstallError(code, errDetail)
+            onProgress?.invoke("failed", 0.95, errDetail)
+            mapOf(
+                "ok" to false,
+                "errorCode" to errCode,
+                "exitCode" to code,
+                "errorDetail" to errDetail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_install, code, errDetail),
+            )
         }
     }
 

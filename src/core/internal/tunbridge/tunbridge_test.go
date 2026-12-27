@@ -690,3 +690,27 @@ func TestProbeExternalProxyHTTP407AndOK(t *testing.T) {
 		t.Fatalf("expected authenticated HTTP probe to pass, got: %v", err)
 	}
 }
+
+func TestMatchesExplicitPingPortPreventsControlPortHijack(t *testing.T) {
+	qingOn9000 := &CollabPingResult{Qing: true, ProxyPort: 9000, UIPort: 9001}
+
+	// 同机 9001 响应 Qing(9000)，但用户明确输入外部代理端口 8888：必须拒绝误劫持。
+	if matchesExplicitPingPort("192.168.1.10:9001", "192.168.1.10:8888", 8888, qingOn9000) {
+		t.Fatalf("control port 9001 must not hijack explicit external port 8888")
+	}
+
+	// 用户明确输入 9000（即便桌面端停抓导致 9000 未监听），经由 9001 返回 proxyPort=9000：精准命中。
+	if !matchesExplicitPingPort("192.168.1.10:9001", "192.168.1.10:9000", 9000, qingOn9000) {
+		t.Fatalf("control port 9001 should match explicit proxyPort 9000")
+	}
+
+	// 用户直接输入控制端口 9001：命中。
+	if !matchesExplicitPingPort("192.168.1.10:9001", "192.168.1.10:9001", 9001, qingOn9000) {
+		t.Fatalf("direct control port 9001 should match")
+	}
+
+	// 用户直接输入的端口本身回复了 Qing：命中。
+	if !matchesExplicitPingPort("192.168.1.10:8888", "192.168.1.10:8888", 8888, &CollabPingResult{Qing: true, ProxyPort: 8888, UIPort: 9001}) {
+		t.Fatalf("direct reply on explicit port 8888 should match")
+	}
+}

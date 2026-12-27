@@ -21,6 +21,7 @@
     <string name="cert_err_root_install">Root install failed (exit=%1$d): %2$s</string>
     <string name="cert_err_unsupported_module_action">Unsupported module action: %1$s</string>
     <string name="cert_msg_deleted_count">Deleted %1$d certificate(s) and applied immediately</string>
+    <string name="cert_msg_deleted_partial">Removed %1$s/%2$s certificate(s), %3$s failed</string>
     <string name="cert_msg_desktop_ca_appended">Auto-added desktop root CA to module (no reboot, coexists with local CA)</string>
     <string name="cert_msg_desktop_ca_exists">This desktop root CA is already active in the module (%1$s)</string>
     <string name="cert_msg_module_cleaned">Cleaned stale certificates and wrote current CA (active without reboot)</string>
@@ -194,6 +195,7 @@
     <string name="common_confirm">Confirm</string>
     <string name="common_copied">Copied</string>
     <string name="common_copy">Copy</string>
+    <string name="common_copy_detail">Copy details</string>
     <string name="common_copy_failed">Copy failed</string>
     <string name="common_desktop_only_export">Export is only supported on desktop</string>
     <string name="common_export_failed">Export failed</string>
@@ -202,9 +204,22 @@
     <string name="common_save_failed">Save failed: %1$s</string>
     <string name="common_saved_to">Saved to %1$s</string>
     <string name="common_show_in_folder">Show in Folder</string>
+    <string name="err_action_failed_with_reason">%1$s failed (%2$s)</string>
+    <string name="err_cat_aborted">Request canceled</string>
+    <string name="err_cat_decode">Invalid response</string>
+    <string name="err_cat_http">HTTP %1$s</string>
+    <string name="err_cat_timeout">Request timed out</string>
+    <string name="err_cat_timeout_sec">Timed out (%1$ss)</string>
+    <string name="err_cat_transport">Connection failed</string>
+    <string name="err_cat_unconfigured">Target not configured</string>
+    <string name="err_init_flows_failed">Failed to load initial flows (%1$s)</string>
     <string name="err_invalid_json">Request body is not valid JSON</string>
     <string name="err_invalid_locale">Unsupported locale mode: %1$s</string>
     <string name="err_invalid_png">Invalid PNG data</string>
     <string name="err_method_not_allowed">Method not allowed</string>
+    <string name="err_summary_with_detail">%1$s: %2$s</string>
+    <string name="err_target_collab_desktop">Desktop (%1$s)</string>
+    <string name="err_target_collab_unset">Desktop</string>
+    <string name="err_target_local_core">Local core</string>
     <string name="locale_system">Follow System</string>
 </resources>

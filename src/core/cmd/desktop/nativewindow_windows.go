@@ -575,7 +575,11 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				closeTrace("flush-eval")
 				w.Eval(`(function(){
   try {
-    if (window.__qingFlushHistory) { Promise.resolve(window.__qingFlushHistory()).catch(function(){}); return; }
+    if (window.__qingFlushHistory) {
+      if (window.winCloseAck) window.winCloseAck();
+      Promise.resolve(window.__qingFlushHistory()).catch(function(){});
+      return;
+    }
   } catch (e) {}
   if (window.winFinishClose) window.winFinishClose();
 })()`)
@@ -865,66 +869,83 @@ func nativeClose(hwnd uintptr) {
 // 3. winFinishClose → nativeFinishClose → 标记完成 + 再 PostMessage(WM_CLOSE)；
 // 4. 第二次 WM_CLOSE 看到主状态已完成 → 放行，正常销毁窗口；
 // 5. 20 秒兜底：JS 报错/老页面没有该函数时也要能退出（绝不卡住用户）。
-var (
-	mainCloseMu      sync.Mutex
-	mainCloseWaiting bool // 已发起保存、正在等回电
-	mainCloseDone    bool // 回电/兜底已触发，下一次 WM_CLOSE 放行
-)
+var mainClose = newMainCloseState()
 
-func mainCloseShouldDefer(hwnd uintptr) bool {
-	mainCloseMu.Lock()
-	if mainCloseDone {
-		mainCloseDone = false
-		mainCloseWaiting = false
-		mainCloseMu.Unlock()
-		return false // 放行：真正关闭
-	}
-	if mainCloseWaiting {
-		mainCloseMu.Unlock()
-		return true // 保存中，忽略重复关闭
-	}
-	w := windowView(hwnd)
-	if w == nil {
-		mainCloseMu.Unlock()
+// hasAliveWebViewChild 检查宿主窗口下的 webview_widget 是否仍挂载 WebView2 子窗口。
+// 当外部注入（如 OSD 钩子）或异常把 WebView2 浏览器进程打崩时，宿主窗口与 webview_widget
+// 仍在，但其内部子窗口会消失；此时继续投递 JS 落盘只会白等超时。
+func hasAliveWebViewChild(hwnd uintptr) bool {
+	if hwnd == 0 {
 		return false
 	}
-	mainCloseWaiting = true
-	mainCloseMu.Unlock()
+	cls, err := syscall.UTF16PtrFromString("webview_widget")
+	if err != nil {
+		return false
+	}
+	widget, _, _ := procFindWindowExW.Call(hwnd, 0, uintptr(unsafe.Pointer(cls)), 0)
+	if widget == 0 {
+		return false
+	}
+	child, _, _ := procFindWindowExW.Call(widget, 0, 0, 0)
+	return child != 0
+}
+
+func mainCloseShouldDefer(hwnd uintptr) bool {
+	alive := windowView(hwnd) != nil && hasAliveWebViewChild(hwnd)
+	action, gen, reason := mainClose.onClose(time.Now(), alive)
+	switch action {
+	case mainCloseProceed:
+		if reason != "" {
+			if reason == "webview-dead" {
+				closeTraceBegin(hwnd)
+			}
+			closeTrace(reason)
+		}
+		return false
+	case mainCloseIgnoreRepeat:
+		return true
+	}
 
 	closeTraceBegin(hwnd)
 	scheduleCloseOverlay(hwnd)
 
 	// 页面没定义 __qingFlushHistory（旧版 UI / 非主界面）时立刻回电，别白等兜底超时。
 	//
-	// ⚠ ：必须回到 UI 线程再 Eval —— third_party/webview 的 eval_impl 是
-	// `m_webview->ExecuteScript(...)` **直接在当前线程调用**（webview.h:3427-3430，没有
-	// dispatch_impl 那层 PostMessageW）。在 goroutine 里调 = 跨线程调 COM，错误被 handler
-	// 吞掉、脚本永不执行 ⇒ 每次关闭都白等满 20 秒兜底（实测 TAG=close 只有 fallback-20s，
-	// 前端 js-start / 后端 be-save-recv 一行都没有）。
+	// 必须回到 UI 线程再 Eval —— third_party/webview 的 eval_impl 直接在当前线程
+	// 调用 m_webview->ExecuteScript(...)，跨线程调用会被静默吞掉导致永远等满兜底超时。
 	procPostMessageW.Call(hwnd, wmCloseFlush, 0, 0)
 	closeTrace("flush-post")
-	go func() {
-		// 落盘可能要把整批会话的响应正文复制到历史目录；给足 20 秒，避免「保存没完窗口先关」。
-		time.Sleep(20 * time.Second)
-		mainCloseMu.Lock()
-		if mainCloseDone {
-			mainCloseMu.Unlock()
-			return
+
+	// 分段超时：1.5s 内未收到前端握手回执（winCloseAck）提前放行；
+	// 收到回执说明正在复制大批量历史响应体，给足 20s 写盘保护。
+	time.AfterFunc(mainCloseAckTimeout, func() {
+		if mainClose.expireAck(gen) {
+			closeTrace("fallback-no-ack")
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
 		}
-		mainCloseDone = true
-		mainCloseWaiting = false
-		mainCloseMu.Unlock()
-		closeTrace("fallback-20s")
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	}()
+	})
+	time.AfterFunc(mainCloseSaveTimeout, func() {
+		if mainClose.expireSave(gen) {
+			closeTrace("fallback-20s")
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		}
+	})
 	return true
 }
 
 // mainCloseStillWaiting 供关闭覆盖窗的延迟显示判断：等回电期间才需要提示。
 func mainCloseStillWaiting() bool {
-	mainCloseMu.Lock()
-	defer mainCloseMu.Unlock()
-	return mainCloseWaiting && !mainCloseDone
+	return mainClose.stillWaiting()
+}
+
+// nativeAckClose 记录前端已收到退出落盘指令并开始执行。
+func nativeAckClose(hwnd uintptr) {
+	if !isMainWinHwnd(hwnd) {
+		return
+	}
+	if mainClose.ack() {
+		closeTrace("js-ack")
+	}
 }
 
 // childCloseConfirm 记录「哪些子窗关前要脏确认、哪些已放行、哪些正在等回电」。
@@ -956,8 +977,8 @@ func childCloseShouldDefer(hwnd uintptr) bool {
 	if !post {
 		return true // 已投递、正在等回电：重复关闭不再弹第二个确认框
 	}
-	if windowView(hwnd) == nil {
-		// 没有可询问的页面：撤销等待态，走正常关闭。
+	if windowView(hwnd) == nil || !hasAliveWebViewChild(hwnd) {
+		// 没有可询问的存活页面：撤销等待态，走正常关闭，避免白等超时。
 		childCloseConfirm.cancelWait(hwnd)
 		return false
 	}
@@ -989,14 +1010,9 @@ func nativeFinishClose(hwnd uintptr) {
 		procPostMessageW.Call(hwnd, wmClose, 0, 0)
 		return
 	}
-	mainCloseMu.Lock()
-	if !mainCloseWaiting || mainCloseDone {
-		mainCloseMu.Unlock()
+	if !mainClose.finish() {
 		return
 	}
-	mainCloseDone = true
-	mainCloseWaiting = false
-	mainCloseMu.Unlock()
 	closeTrace("js-finish")
 	procPostMessageW.Call(hwnd, wmClose, 0, 0)
 }
@@ -1062,6 +1078,7 @@ func bindChildWindowControlsOnly(w webview.WebView, hwnd uintptr) {
 	w.Bind("winClose", func() { nativeClose(hwnd) })
 	// 前端历史记录落盘完成后回电：主窗口走这里才真正销毁（见 mainCloseShouldDefer）。
 	w.Bind("winFinishClose", func() { nativeFinishClose(hwnd) })
+	w.Bind("winCloseAck", func() { nativeAckClose(hwnd) })
 	w.Bind("winClosePromptShown", func() { childCloseConfirm.markPrompting(hwnd) })
 	w.Bind("winCancelClose", func() { childCloseConfirm.cancelWait(hwnd) })
 	w.Bind("winIsMaximized", func() bool { return nativeIsMaximized(hwnd) })

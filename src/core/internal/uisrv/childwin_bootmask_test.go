@@ -97,8 +97,8 @@ func TestAllChildRoutesNoMissingWindowFlagsOrUnguardedInit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取内嵌 index.html 失败: %v", err)
 	}
-	if len(childLibNeedsByRoute) != 33 {
-		t.Fatalf("childLibNeedsByRoute 路由数=%d, 期望 33", len(childLibNeedsByRoute))
+	if len(childLibNeedsByRoute) != 34 {
+		t.Fatalf("childLibNeedsByRoute 路由数=%d, 期望 34", len(childLibNeedsByRoute))
 	}
 	for route := range childLibNeedsByRoute {
 		rec := httptest.NewRecorder()

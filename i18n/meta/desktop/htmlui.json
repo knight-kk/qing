@@ -1298,6 +1298,14 @@
   "desktop.htmlui.set_tun_bypass_cidr_ph": {
     "desc": "index.html static UI: Bypass CIDRs input placeholder"
   },
+  "desktop.htmlui.set_tun_bypass_conflict_all": {
+    "desc": "设置抽屉中出站绕过 TUN 选择「全部流量」且同时启用了上游代理时的冲突提示",
+    "dynamic": true
+  },
+  "desktop.htmlui.set_tun_bypass_conflict_remote": {
+    "desc": "设置抽屉中出站绕过 TUN 选择「仅远程设备」且上游代理未绕过远程流量时的冲突提示",
+    "dynamic": true
+  },
   "desktop.htmlui.set_tun_bypass_desc": {
     "desc": "设置项：出站绕过第三方 TUN 描述",
     "platforms": [

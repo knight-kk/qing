@@ -118,5 +118,35 @@ func syncAllChildTitles(effective string) {
 		}
 	}
 	syncMulti(&rewriteEditMu, rewriteEditWins, rewriteNewKeyPrefix, i18n.KeyShellTitleRewriteNew, i18n.KeyShellTitleRewriteEdit)
+	// 同步多实例工具页窗口标题
+	toolPageMu.Lock()
+	type tpPair struct {
+		v     webview.WebView
+		title string
+	}
+	var tpList []tpPair
+	for id, cw := range toolPageWins {
+		if cw == nil {
+			continue
+		}
+		cw.mu.Lock()
+		v := cw.view
+		cw.mu.Unlock()
+		if v == nil {
+			continue
+		}
+		baseKey, dupTag := splitToolPageID(id)
+		title := t(toolPageTitleKey(baseKey))
+		if dupTag != "" {
+			title = title + " #" + dupTag
+		}
+		tpList = append(tpList, tpPair{v: v, title: title})
+	}
+	toolPageMu.Unlock()
+	for _, it := range tpList {
+		title := it.title
+		v := it.v
+		v.Dispatch(func() { v.SetTitle(title) })
+	}
 	syncMulti(&bpEditMu, bpEditWins, "", i18n.KeyShellTitleBpEdit, i18n.KeyShellTitleBpEdit)
 }

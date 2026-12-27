@@ -3878,7 +3878,9 @@ private:
       ShowWindow(m_widget, SW_SHOW);
       UpdateWindow(m_widget);
     }
-    if (m_owns_window) {
+    // qing 补丁：延迟显示窗口（如隐藏预热的子窗壳）在创建期严禁抢占焦点，
+    // 否则会向主窗口派发 blur 事件，触发右键菜单等失焦关闭浮层意外收起。
+    if (m_owns_window && !defer_show_requested()) {
       focus_webview();
     }
     return true;

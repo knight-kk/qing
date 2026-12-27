@@ -67,7 +67,7 @@ function toggleDNSCache(){
         toast(QI18N.t(next ? 'up.dns_cache_on' : 'up.dns_cache_off'));
       });
     })
-    .catch(e => toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })));
+    .catch(e => toastError(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) }), e));
 }
 function clearDNSCache(){
   return coreFetch(CORE + '/api/proxy/dns-cache/clear', {
@@ -82,7 +82,7 @@ function clearDNSCache(){
       }
       toast(QI18N.t('up.dns_cache_cleared'));
     })
-    .catch(e => toast(QI18N.t('up.dns_cache_clear_fail', { msg: coreErrText(e) })));
+    .catch(e => toastError(QI18N.t('up.dns_cache_clear_fail', { msg: coreErrText(e) }), e));
 }
 
 // ---------- 调试菜单：极速模式 / 无痕模式 ----------
@@ -116,7 +116,7 @@ function toggleIncognito(){
         toast(QI18N.t(next ? 'up.incognito_on' : 'up.incognito_off'));
       });
     })
-    .catch(e => toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })));
+    .catch(e => toastError(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) }), e));
 }
 
 // ---------- 代理菜单 ----------
@@ -138,7 +138,7 @@ function toggleAutoDebug(){
         toast(QI18N.t(next ? 'up.autodebug_on' : 'up.autodebug_off'));
       });
     })
-    .catch(e => toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })));
+    .catch(e => toastError(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) }), e));
 }
 
 // openPortEditor 打开「修改端口号」弹窗。
@@ -188,7 +188,7 @@ async function proxyRuleAction(id){
     if(_menuCfg) _menuCfg.sysProxyRule = n;
     toast(QI18N.t('up.rule_switched', { n }));
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
-  }catch(e){ toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) }), e); }
 }
 
 // toggleSysProxyLoopback 切换「配置回环」。
@@ -214,7 +214,7 @@ function toggleSysProxyLoopback(){
         toast(QI18N.t(next ? 'up.loopback_on' : 'up.loopback_off'));
       });
     })
-    .catch(e => toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })));
+    .catch(e => toastError(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) }), e));
 }
 
 // ==================== 二级代理（独立窗口 /upstream + 纯文字统一菜单 + 浏览器页内弹窗兜底）====================
@@ -372,7 +372,7 @@ function applyUpstreamFromCfg(payload){
 
 async function refreshUpstreamStatus(quiet){
   try{
-    const r = await fetch(CORE + '/api/upstream/status', { cache:'no-store' });
+    const r = await coreFetch(CORE + '/api/upstream/status', { cache:'no-store' });
     if(!r.ok) return null;
     const j = await r.json();
     if(j && j.ok !== false){
@@ -401,7 +401,7 @@ async function postUpstreamPatch(body, okMsg){
     if(okMsg) toast(okMsg);
     return j;
   }catch(e){
-    toast(QI18N.t('up.op_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('up.op_fail', { msg: coreErrText(e) }), e);
     return null;
   }
 }
@@ -478,7 +478,7 @@ async function retryUpstreamConnection(){
       toast(QI18N.t('up.unreachable_msg', { msg: (j && j.error) || QI18N.t('up.conn_fail') }));
     }
   }catch(e){
-    toast(QI18N.t('up.check_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('up.check_fail', { msg: coreErrText(e) }), e);
   }
 }
 
@@ -954,6 +954,8 @@ async function upDetectOpen(){
   const mask = document.getElementById('upDetectDlg');
   const tbody = document.getElementById('upDetectRows');
   const empty = document.getElementById('upDetectEmpty');
+  const listWrap = tbody && tbody.closest ? tbody.closest('.qlist-wrap') : null;
+  const refBtn = document.getElementById('upDetectRefresh');
   if(!mask || !tbody) return;
   qlistAttach('upDetectRows');
   if(window.QLIST && QLIST.bindRows){
@@ -963,8 +965,14 @@ async function upDetectOpen(){
       onEnter: (_, tr) => { const b = tr && tr.querySelector('button[data-det-idx]'); if(b) b.click(); }
     });
   }
-  tbody.innerHTML = '';
-  if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.scanning'); }
+  const hasRows = tbody.childElementCount > 0;
+  if(hasRows){
+    if(listWrap) listWrap.classList.add('qdlg-stage', 'is-refreshing');
+  }else{
+    tbody.innerHTML = '';
+    if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.scanning'); }
+  }
+  if(refBtn && typeof setBtnDisabled === 'function') setBtnDisabled(refBtn, true);
   mask.classList.add('show');
   if(window.QLIST && QLIST.autoFit) QLIST.autoFit('upDetectRows');
   try{
@@ -973,6 +981,7 @@ async function upDetectOpen(){
     const j = await r.json();
     const items = (j && Array.isArray(j.items)) ? j.items : [];
     if(items.length === 0){
+      tbody.innerHTML = '';
       if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.detect_none'); }
       return;
     }
@@ -982,14 +991,18 @@ async function upDetectOpen(){
       + '<td>' + upEsc(it.name || QI18N.t('up.local_proxy')) + '</td>'
       + '<td>' + upEsc(String(it.scheme || 'http').toUpperCase()) + '</td>'
       + '<td class="pat">' + upEsc(it.url) + '</td>'
-      + '<td>' + upEsc(String(it.latencyMs || 0) + ' ms') + '</td>'
+      + '<td class="tabular-nums">' + upEsc(String(it.latencyMs || 0) + ' ms') + '</td>'
       + '<td class="u-tr"><button class="btn primary" type="button" data-det-idx="' + i + '">' + upEsc(QI18N.t('up.add_and_enable')) + '</button></td>'
       + '</tr>'
     ).join('');
     tbody._items = items;
     if(window.QLIST && QLIST.syncRows) QLIST.syncRows('upDetectRows');
   }catch(e){
-    if(empty){ empty.style.display = ''; empty.textContent = QI18N.t('up.detect_fail', { msg: coreErrText(e) }); }
+    tbody.innerHTML = '';
+    if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.detect_fail', { msg: coreErrText(e) }); }
+  }finally{
+    if(listWrap) listWrap.classList.remove('is-refreshing');
+    if(refBtn && typeof setBtnDisabled === 'function') setBtnDisabled(refBtn, false);
   }
 }
 
@@ -1105,7 +1118,7 @@ function upBindPage(){
           const res = await upTestRawURL(p.url);
           if(res && res.ok) toast(res.message || QI18N.t('up.conn_ok_short', { ms: res.latencyMs || 0 }));
           else toast(QI18N.t('up.test_fail_msg', { msg: (res && res.error) || QI18N.t('up.unreachable_short') }));
-        }catch(err){ toast(QI18N.t('up.test_fail_msg', { msg: coreErrText(err) })); }
+        }catch(err){ toastError(QI18N.t('up.test_fail_msg', { msg: coreErrText(err) }), err); }
       }else if(act === 'retry'){
         await retryUpstreamConnection();
       }else if(act === 'edit'){

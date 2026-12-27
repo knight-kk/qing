@@ -21,6 +21,7 @@
     <string name="cert_err_root_install">Root 安装失败(exit=%1$d): %2$s</string>
     <string name="cert_err_unsupported_module_action">不支持的模块操作: %1$s</string>
     <string name="cert_msg_deleted_count">已删除 %1$d 张证书并热生效</string>
+    <string name="cert_msg_deleted_partial">已移除 %1$s/%2$s 张证书，%3$s 张失败</string>
     <string name="cert_msg_desktop_ca_appended">已自动热追加该桌面端根 CA 至证书模块（免重启，与本机 CA 共存）</string>
     <string name="cert_msg_desktop_ca_exists">该桌面端根 CA 已在证书模块中生效（%1$s）</string>
     <string name="cert_msg_module_cleaned">已清理无效旧证书并写入当前 CA（免重启生效）</string>
@@ -194,6 +195,7 @@
     <string name="common_confirm">确认</string>
     <string name="common_copied">已复制</string>
     <string name="common_copy">复制</string>
+    <string name="common_copy_detail">复制详情</string>
     <string name="common_copy_failed">复制失败</string>
     <string name="common_desktop_only_export">仅桌面版支持导出</string>
     <string name="common_export_failed">导出失败</string>
@@ -202,9 +204,22 @@
     <string name="common_save_failed">保存失败：%1$s</string>
     <string name="common_saved_to">已保存到 %1$s</string>
     <string name="common_show_in_folder">打开文件夹</string>
+    <string name="err_action_failed_with_reason">%1$s失败（%2$s）</string>
+    <string name="err_cat_aborted">请求已取消</string>
+    <string name="err_cat_decode">响应解析失败</string>
+    <string name="err_cat_http">HTTP %1$s</string>
+    <string name="err_cat_timeout">请求超时</string>
+    <string name="err_cat_timeout_sec">请求超时（%1$ss）</string>
+    <string name="err_cat_transport">连接失败</string>
+    <string name="err_cat_unconfigured">未配置目标</string>
+    <string name="err_init_flows_failed">初始化会话列表失败（%1$s）</string>
     <string name="err_invalid_json">请求体不是合法 JSON</string>
     <string name="err_invalid_locale">不支持的语言模式：%1$s</string>
     <string name="err_invalid_png">PNG 数据无效</string>
     <string name="err_method_not_allowed">不支持的请求方法</string>
+    <string name="err_summary_with_detail">%1$s：%2$s</string>
+    <string name="err_target_collab_desktop">协同桌面端（%1$s）</string>
+    <string name="err_target_collab_unset">协同桌面端</string>
+    <string name="err_target_local_core">本地内核</string>
     <string name="locale_system">跟随系统</string>
 </resources>

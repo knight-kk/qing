@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -58,27 +57,42 @@ func newDataTransferTestServer(t *testing.T, base string) *Server {
 	return s
 }
 
-func makeMultipartZipRequest(t *testing.T, target string, zipBytes []byte, optionsJSON string) *http.Request {
+func writeTempZip(t *testing.T, zipBytes []byte) string {
 	t.Helper()
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	fw, err := mw.CreateFormFile("file", "bundle.zip")
+	p := filepath.Join(t.TempDir(), "bundle.zip")
+	if err := os.WriteFile(p, zipBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func makeImportInspectRequest(t *testing.T, zipPath string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"path": zipPath})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fw.Write(zipBytes); err != nil {
-		t.Fatal(err)
-	}
-	if optionsJSON != "" {
-		if err := mw.WriteField("options", optionsJSON); err != nil {
-			t.Fatal(err)
+	req := httptest.NewRequest(http.MethodPost, "/api/data-transfer/import/inspect", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "127.0.0.1:12345"
+	return req
+}
+
+func makeImportApplyRequest(t *testing.T, target, zipPath string, optsMap map[string]any) *http.Request {
+	t.Helper()
+	payload := map[string]any{"path": zipPath}
+	if optsMap != nil {
+		for k, v := range optsMap {
+			payload[k] = v
 		}
 	}
-	if err := mw.Close(); err != nil {
+	body, err := json.Marshal(payload)
+	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, target, &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "127.0.0.1:12345"
 	return req
 }
 
@@ -226,8 +240,18 @@ func TestDataTransfer_ExportExcludesCAAndMachineFields(t *testing.T) {
 	}
 	_, _ = dst.aiStore.Update(ai.UpdateInput{WorkDir: ptrStr(`D:\dst-work`)})
 
+	zipPath := writeTempZip(t, rec2.Body.Bytes())
 	impRec := httptest.NewRecorder()
-	impReq := makeMultipartZipRequest(t, "/api/data-transfer/import/apply", rec2.Body.Bytes(), "")
+	impReq := makeImportApplyRequest(t, "/api/data-transfer/import/apply", zipPath, map[string]any{
+		"mode": "replace",
+		"modules": map[string]bool{
+			"coreConfig": true,
+			"rules":      true,
+			"scripts":    true,
+			"rest":       true,
+			"ai":         true,
+		},
+	})
 	dst.handleDataTransferImportApply(impRec, impReq)
 	if impRec.Code != http.StatusOK {
 		t.Fatalf("import status=%d body=%s", impRec.Code, impRec.Body.String())
@@ -296,8 +320,9 @@ func TestDataTransfer_HistoryMultiSelectAndMerge(t *testing.T) {
 	}
 
 	// Inspect should mark batch-1 alreadyExists=true
+	zipPath := writeTempZip(t, rec.Body.Bytes())
 	insRec := httptest.NewRecorder()
-	insReq := makeMultipartZipRequest(t, "/api/data-transfer/import/inspect", rec.Body.Bytes(), "")
+	insReq := makeImportInspectRequest(t, zipPath)
 	dst.handleDataTransferImportInspect(insRec, insReq)
 	if insRec.Code != http.StatusOK {
 		t.Fatalf("inspect status=%d body=%s", insRec.Code, insRec.Body.String())
@@ -322,9 +347,12 @@ func TestDataTransfer_HistoryMultiSelectAndMerge(t *testing.T) {
 	}
 
 	// Apply with both batch-1 and batch-2 selected: batch-1 skipped, batch-2 added, existing-old kept
-	opts := `{"modules":{"captureHistory":true},"historyBatchIds":["batch-1","batch-2"]}`
 	impRec := httptest.NewRecorder()
-	impReq := makeMultipartZipRequest(t, "/api/data-transfer/import/apply", rec.Body.Bytes(), opts)
+	impReq := makeImportApplyRequest(t, "/api/data-transfer/import/apply", zipPath, map[string]any{
+		"mode":            "incremental",
+		"modules":         map[string]bool{"captureHistory": true},
+		"historyBatchIds": []string{"batch-1", "batch-2"},
+	})
 	dst.handleDataTransferImportApply(impRec, impReq)
 	if impRec.Code != http.StatusOK {
 		t.Fatalf("apply status=%d body=%s", impRec.Code, impRec.Body.String())
@@ -366,7 +394,7 @@ func TestDataTransfer_RejectsMaliciousZip(t *testing.T) {
 		_ = zw.Close()
 
 		rec := httptest.NewRecorder()
-		req := makeMultipartZipRequest(t, "/api/data-transfer/import/inspect", buf.Bytes(), "")
+		req := makeImportInspectRequest(t, writeTempZip(t, buf.Bytes()))
 		dst.handleDataTransferImportInspect(rec, req)
 		if rec.Code == http.StatusOK {
 			t.Fatalf("expected malicious zip (%s) to be rejected", badName)
@@ -437,9 +465,12 @@ func TestDataTransfer_SelectiveExportAndImport(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dstCertDir, "hosts.json"), []byte(`[{"host":"dst.old"}]`), 0o644)
 	dst.initTUNController()
 
-	opts := `{"modules":{"coreConfig":true,"rules":true,"scripts":true},"items":["rules.hosts","core.tun","scripts.templates"]}`
 	impRec := httptest.NewRecorder()
-	impReq := makeMultipartZipRequest(t, "/api/data-transfer/import/apply", fullRec.Body.Bytes(), opts)
+	impReq := makeImportApplyRequest(t, "/api/data-transfer/import/apply", writeTempZip(t, fullRec.Body.Bytes()), map[string]any{
+		"mode":    "incremental",
+		"modules": map[string]bool{"coreConfig": true, "rules": true, "scripts": true},
+		"items":   []string{"rules.hosts", "core.tun", "scripts.templates"},
+	})
 	dst.handleDataTransferImportApply(impRec, impReq)
 	if impRec.Code != http.StatusOK {
 		t.Fatalf("selective import status=%d body=%s", impRec.Code, impRec.Body.String())
@@ -552,7 +583,7 @@ func TestDataTransferExportToTargetDir(t *testing.T) {
 	// 导出的包可被 import/inspect 正常解析
 	dst := newDataTransferTestServer(t, t.TempDir())
 	insRec := httptest.NewRecorder()
-	insReq := makeMultipartZipRequest(t, "/api/data-transfer/import/inspect", raw, "")
+	insReq := makeImportInspectRequest(t, writeTempZip(t, raw))
 	dst.handleDataTransferImportInspect(insRec, insReq)
 	if insRec.Code != http.StatusOK {
 		t.Fatalf("inspect exported zip status=%d body=%s", insRec.Code, insRec.Body.String())
@@ -682,7 +713,7 @@ func TestDataTransfer_SmartCompressionAndLargeStream(t *testing.T) {
 	// 导入端完整校验解包兼容
 	dst := newDataTransferTestServer(t, t.TempDir())
 	insRec := httptest.NewRecorder()
-	dst.handleDataTransferImportInspect(insRec, makeMultipartZipRequest(t, "/api/data-transfer/import/inspect", raw, ""))
+	dst.handleDataTransferImportInspect(insRec, makeImportInspectRequest(t, writeTempZip(t, raw)))
 	if insRec.Code != http.StatusOK {
 		t.Fatalf("inspect status=%d body=%s", insRec.Code, insRec.Body.String())
 	}
@@ -882,5 +913,308 @@ func TestDataTransfer_AsyncExportCancelCleansTmp(t *testing.T) {
 			t.Fatal("leftover .tmp file remained after cancel")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func newDataTransferHTTPServer(t *testing.T, base string) *Server {
+	t.Helper()
+	s := newDataTransferTestServer(t, base)
+	s.mux = http.NewServeMux()
+	s.routes()
+	return s
+}
+
+func TestDataTransfer_ImportThroughCSRFHandler(t *testing.T) {
+	src := newDataTransferTestServer(t, t.TempDir())
+	src.cfg = Config{Theme: "light"}
+	src.saveConfig()
+	expRec := httptest.NewRecorder()
+	src.handleDataTransferExport(expRec, httptest.NewRequest(http.MethodPost, "/api/data-transfer/export", strings.NewReader(`{"includeSecrets":true}`)))
+	if expRec.Code != http.StatusOK {
+		t.Fatalf("export failed: %d %s", expRec.Code, expRec.Body.String())
+	}
+	zipPath := writeTempZip(t, expRec.Body.Bytes())
+
+	dst := newDataTransferHTTPServer(t, t.TempDir())
+	h := dst.Handler()
+
+	// 1. 合法本机 JSON 请求通过完整 lanGuard -> cors -> csrfGuard -> mux
+	req := makeImportInspectRequest(t, zipPath)
+	req.Host = "127.0.0.1:9001"
+	req.Header.Set("Origin", "http://127.0.0.1:9001")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("inspect via Handler() failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. 跨源写请求被 403 拦截
+	badOrigin := makeImportInspectRequest(t, zipPath)
+	badOrigin.Header.Set("Origin", "http://evil.example.com")
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badOrigin)
+	if badRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin should be 403, got %d", badRec.Code)
+	}
+
+	// 3. 非绝对路径与非 .zip 文件被 400 拒绝
+	for _, badPath := range []string{"", "relative/bundle.zip", filepath.Join(t.TempDir(), "fake.txt")} {
+		bRec := httptest.NewRecorder()
+		h.ServeHTTP(bRec, makeImportInspectRequest(t, badPath))
+		if bRec.Code != http.StatusBadRequest {
+			t.Fatalf("badPath=%q expected 400, got %d (%s)", badPath, bRec.Code, bRec.Body.String())
+		}
+	}
+}
+
+func TestDataTransfer_IncrementalNoConflictAndIdenticalSkip(t *testing.T) {
+	src := newDataTransferTestServer(t, t.TempDir())
+	certDir := src.dtCertDir()
+	cfgDir := src.dtConfigDir()
+	sameRule := `[{"id":"r1","enabled":true,"kind":"rewrite","urlPattern":"https://a.com/*"}]`
+	_ = os.WriteFile(filepath.Join(certDir, "rules.json"), []byte(sameRule), 0o644)
+	_ = os.MkdirAll(filepath.Join(cfgDir, "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(cfgDir, "scripts", "s1.js"), []byte("console.log(1);"), 0o644)
+	_ = os.MkdirAll(filepath.Join(cfgDir, "skills"), 0o755)
+	_ = os.WriteFile(filepath.Join(cfgDir, "skills", "sk1.md"), []byte("# skill 1"), 0o644)
+	_, _ = src.aiStore.Update(ai.UpdateInput{WorkDir: ptrStr(`D:\src-work`)})
+
+	expRec := httptest.NewRecorder()
+	src.handleDataTransferExport(expRec, httptest.NewRequest(http.MethodPost, "/api/data-transfer/export", strings.NewReader(`{"includeSecrets":true}`)))
+	zipPath := writeTempZip(t, expRec.Body.Bytes())
+
+	// 目标机拥有完全一致的 r1/s1.js/sk1.md 以及独有的 r-local/local.js
+	dst := newDataTransferTestServer(t, t.TempDir())
+	dstCert := dst.dtCertDir()
+	dstCfg := dst.dtConfigDir()
+	_ = os.WriteFile(filepath.Join(dstCert, "rules.json"), []byte(`[{"id":"r1","enabled":true,"kind":"rewrite","urlPattern":"https://a.com/*"},{"id":"r-local","enabled":true,"kind":"rewrite","urlPattern":"https://local.com/*"}]`), 0o644)
+	_ = os.MkdirAll(filepath.Join(dstCfg, "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(dstCfg, "scripts", "s1.js"), []byte("console.log(1);"), 0o644)
+	_ = os.WriteFile(filepath.Join(dstCfg, "scripts", "local.js"), []byte("console.log('local');"), 0o644)
+	_ = os.MkdirAll(filepath.Join(dstCfg, "skills"), 0o755)
+	_ = os.WriteFile(filepath.Join(dstCfg, "skills", "sk1.md"), []byte("# skill 1"), 0o644)
+
+	cRec := httptest.NewRecorder()
+	dst.handleDataTransferImportConflicts(cRec, makeImportApplyRequest(t, "/api/data-transfer/import/conflicts", zipPath, map[string]any{
+		"mode":    "incremental",
+		"modules": map[string]bool{"rules": true, "scripts": true, "ai": true},
+		"items":   []string{"rules.rules", "scripts.files", "ai.skills"},
+	}))
+	if cRec.Code != http.StatusOK {
+		t.Fatalf("conflicts failed: %d %s", cRec.Code, cRec.Body.String())
+	}
+	var cResp struct {
+		Conflicts []dataTransferConflictItem `json:"conflicts"`
+	}
+	if err := json.Unmarshal(cRec.Body.Bytes(), &cResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(cResp.Conflicts) != 0 {
+		t.Fatalf("expected 0 conflicts for identical entries, got %+v", cResp.Conflicts)
+	}
+}
+
+func TestDataTransfer_IncrementalConflictDecisionsAndAICrypto(t *testing.T) {
+	src := newDataTransferTestServer(t, t.TempDir())
+	_ = os.WriteFile(filepath.Join(src.dtCertDir(), "rules.json"), []byte(`[
+		{"id":"r-ow","enabled":true,"kind":"rewrite","urlPattern":"https://incoming-ow.com/*"},
+		{"id":"r-keep","enabled":true,"kind":"rewrite","urlPattern":"https://incoming-keep.com/*"},
+		{"id":"r-new","enabled":true,"kind":"rewrite","urlPattern":"https://incoming-new.com/*"}
+	]`), 0o644)
+	_ = os.MkdirAll(filepath.Join(src.dtConfigDir(), "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(src.dtConfigDir(), "scripts", "dup.js"), []byte("// incoming"), 0o644)
+	_, _ = src.aiStore.Update(ai.UpdateInput{
+		Profiles: &[]ai.Profile{{ID: "p1", Name: "Primary", Model: "gpt-4o", APIKey: "sk-same-secret"}},
+	})
+
+	expRec := httptest.NewRecorder()
+	src.handleDataTransferExport(expRec, httptest.NewRequest(http.MethodPost, "/api/data-transfer/export", strings.NewReader(`{"includeSecrets":true}`)))
+	zipPath := writeTempZip(t, expRec.Body.Bytes())
+
+	dst := newDataTransferTestServer(t, t.TempDir())
+	_ = os.WriteFile(filepath.Join(dst.dtCertDir(), "rules.json"), []byte(`[
+		{"id":"r-ow","enabled":false,"kind":"rewrite","urlPattern":"https://local-ow.com/*"},
+		{"id":"r-keep","enabled":true,"kind":"rewrite","urlPattern":"https://local-keep.com/*"},
+		{"id":"r-local-only","enabled":true,"kind":"rewrite","urlPattern":"https://local-only.com/*"}
+	]`), 0o644)
+	_ = os.MkdirAll(filepath.Join(dst.dtConfigDir(), "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(dst.dtConfigDir(), "scripts", "dup.js"), []byte("// local"), 0o644)
+	_, _ = dst.aiStore.Update(ai.UpdateInput{
+		Profiles: &[]ai.Profile{{ID: "p1", Name: "Primary", Model: "gpt-4o", APIKey: "sk-same-secret"}},
+	})
+
+	opts := map[string]any{
+		"mode":    "incremental",
+		"modules": map[string]bool{"rules": true, "scripts": true, "ai": true},
+		"items":   []string{"rules.rules", "scripts.files", "ai.config"},
+	}
+	cRec := httptest.NewRecorder()
+	dst.handleDataTransferImportConflicts(cRec, makeImportApplyRequest(t, "/api/data-transfer/import/conflicts", zipPath, opts))
+	if cRec.Code != http.StatusOK {
+		t.Fatalf("conflicts failed: %d %s", cRec.Code, cRec.Body.String())
+	}
+	var cResp struct {
+		Conflicts []dataTransferConflictItem `json:"conflicts"`
+	}
+	_ = json.Unmarshal(cRec.Body.Bytes(), &cResp)
+	keys := map[string]bool{}
+	for _, c := range cResp.Conflicts {
+		keys[c.Key] = true
+		if strings.HasPrefix(c.Key, "ai.config::") {
+			t.Fatalf("identical ai.json secret should not conflict, got %+v", c)
+		}
+	}
+	for _, want := range []string{"rules.rules::r-ow", "rules.rules::r-keep", "scripts.files::dup.js"} {
+		if !keys[want] {
+			t.Fatalf("missing expected conflict %q in %+v", want, cResp.Conflicts)
+		}
+	}
+
+	opts["conflictDecisions"] = map[string]string{
+		"rules.rules::r-ow":    "incoming",
+		"rules.rules::r-keep":  "local",
+		"scripts.files::dup.js": "local",
+	}
+	aRec := httptest.NewRecorder()
+	dst.handleDataTransferImportApply(aRec, makeImportApplyRequest(t, "/api/data-transfer/import/apply", zipPath, opts))
+	if aRec.Code != http.StatusOK {
+		t.Fatalf("apply failed: %d %s", aRec.Code, aRec.Body.String())
+	}
+	var res dataTransferImportResult
+	_ = json.Unmarshal(aRec.Body.Bytes(), &res)
+	if res.OverwrittenConflicts != 1 || res.SkippedConflicts != 2 {
+		t.Fatalf("expected ow=1 skip=2, got %+v", res)
+	}
+	rulesAfter, _ := os.ReadFile(filepath.Join(dst.dtCertDir(), "rules.json"))
+	sRules := string(rulesAfter)
+	for _, must := range []string{"incoming-ow.com", "local-keep.com", "incoming-new.com", "local-only.com"} {
+		if !strings.Contains(sRules, must) {
+			t.Fatalf("merged rules missing %q: %s", must, sRules)
+		}
+	}
+	dupAfter, _ := os.ReadFile(filepath.Join(dst.dtConfigDir(), "scripts", "dup.js"))
+	if string(dupAfter) != "// local" {
+		t.Fatalf("expected local dup.js preserved, got %q", string(dupAfter))
+	}
+}
+
+func TestDataTransfer_ReplaceModeScopedAndHistoryClear(t *testing.T) {
+	src := newDataTransferTestServer(t, t.TempDir())
+	_ = os.MkdirAll(filepath.Join(src.dtConfigDir(), "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(src.dtConfigDir(), "scripts", "new.js"), []byte("// new"), 0o644)
+	_ = os.WriteFile(filepath.Join(src.dtCertDir(), "rules.json"), []byte(`[{"id":"src-r"}]`), 0o644)
+	bNew := filepath.Join(src.dtHistoryDir(), "batches", "b-new")
+	_ = os.MkdirAll(bNew, 0o755)
+	bjson, _ := json.Marshal(history.Batch{ID: "b-new", Name: "b-new", StartedAt: 1700000000000, Count: 1})
+	_ = os.WriteFile(filepath.Join(bNew, "batch.json"), bjson, 0o644)
+
+	expRec := httptest.NewRecorder()
+	src.handleDataTransferExport(expRec, httptest.NewRequest(http.MethodPost, "/api/data-transfer/export",
+		strings.NewReader(`{"includeSecrets":true,"includeCaptureHistory":true,"historyBatchIds":["b-new"]}`)))
+	zipPath := writeTempZip(t, expRec.Body.Bytes())
+
+	dst := newDataTransferTestServer(t, t.TempDir())
+	_ = os.MkdirAll(filepath.Join(dst.dtConfigDir(), "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(dst.dtConfigDir(), "scripts", "old.js"), []byte("// old"), 0o644)
+	_ = os.WriteFile(filepath.Join(dst.dtCertDir(), "rules.json"), []byte(`[{"id":"dst-untouched"}]`), 0o644)
+	bOld := filepath.Join(dst.dtHistoryDir(), "batches", "b-old")
+	_ = os.MkdirAll(bOld, 0o755)
+	_ = os.WriteFile(filepath.Join(bOld, "batch.json"), []byte(`{"id":"b-old"}`), 0o644)
+
+	// 替换模式仅勾选 scripts.files 和 captureHistory，不勾选 rules
+	aRec := httptest.NewRecorder()
+	dst.handleDataTransferImportApply(aRec, makeImportApplyRequest(t, "/api/data-transfer/import/apply", zipPath, map[string]any{
+		"mode":            "replace",
+		"modules":         map[string]bool{"scripts": true, "captureHistory": true},
+		"items":           []string{"scripts.files"},
+		"historyBatchIds": []string{"b-new"},
+	}))
+	if aRec.Code != http.StatusOK {
+		t.Fatalf("replace apply failed: %d %s", aRec.Code, aRec.Body.String())
+	}
+	var res dataTransferImportResult
+	_ = json.Unmarshal(aRec.Body.Bytes(), &res)
+	if res.ClearedBatches != 1 || res.ImportedBatches != 1 {
+		t.Fatalf("expected cleared=1 imported=1, got %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(dst.dtConfigDir(), "scripts", "old.js")); !os.IsNotExist(err) {
+		t.Fatal("old.js should be removed in replace mode")
+	}
+	if _, err := os.Stat(filepath.Join(dst.dtConfigDir(), "scripts", "new.js")); err != nil {
+		t.Fatal("new.js should be extracted")
+	}
+	if _, err := os.Stat(filepath.Join(res.BackupDir, "scripts", "old.js")); err != nil {
+		t.Fatal("backup should contain old.js")
+	}
+	if _, err := os.Stat(bOld); !os.IsNotExist(err) {
+		t.Fatal("old capture batch should be cleared in replace mode")
+	}
+	if _, err := os.Stat(filepath.Join(dst.dtHistoryDir(), "batches", "b-new", "batch.json")); err != nil {
+		t.Fatal("new capture batch should be written")
+	}
+	rulesAfter, _ := os.ReadFile(filepath.Join(dst.dtCertDir(), "rules.json"))
+	if !strings.Contains(string(rulesAfter), "dst-untouched") {
+		t.Fatalf("unselected rules should remain untouched, got %s", string(rulesAfter))
+	}
+}
+
+func TestDataTransfer_AsyncImportProgressSSE(t *testing.T) {
+	src := newDataTransferTestServer(t, t.TempDir())
+	src.cfg = Config{Theme: "light"}
+	src.saveConfig()
+	expRec := httptest.NewRecorder()
+	src.handleDataTransferExport(expRec, httptest.NewRequest(http.MethodPost, "/api/data-transfer/export", strings.NewReader(`{"includeSecrets":true}`)))
+	zipPath := writeTempZip(t, expRec.Body.Bytes())
+
+	dst := newDataTransferHTTPServer(t, t.TempDir())
+	ts := httptest.NewServer(dst.Handler())
+	defer ts.Close()
+
+	body, _ := json.Marshal(map[string]any{
+		"path":    zipPath,
+		"mode":    "replace",
+		"modules": map[string]bool{"coreConfig": true},
+		"items":   []string{"core.config"},
+	})
+	startRes, err := http.Post(ts.URL+"/api/data-transfer/import/start", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer startRes.Body.Close()
+	if startRes.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(startRes.Body)
+		t.Fatalf("start status=%d body=%s", startRes.StatusCode, string(b))
+	}
+	var startJSON struct {
+		OK     bool   `json:"ok"`
+		TaskID string `json:"taskId"`
+	}
+	if err := json.NewDecoder(startRes.Body).Decode(&startJSON); err != nil || !startJSON.OK || startJSON.TaskID == "" {
+		t.Fatalf("unexpected start response: %+v err=%v", startJSON, err)
+	}
+
+	sseRes, err := http.Get(ts.URL + "/api/data-transfer/import/progress?id=" + startJSON.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sseRes.Body.Close()
+	sc := bufio.NewScanner(sseRes.Body)
+	gotDone := false
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var ev dtImportProgress
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev) == nil && ev.Status == "done" {
+			gotDone = true
+			break
+		}
+	}
+	if !gotDone {
+		t.Fatal("did not receive terminal done event from import SSE")
+	}
+	if dst.cfg.Theme != "light" {
+		t.Fatalf("expected theme updated via async import, got %q", dst.cfg.Theme)
 	}
 }

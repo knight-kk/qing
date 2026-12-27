@@ -54,7 +54,7 @@ async function bpFillImages(root){
     const seg = key.split('|');
     if(seg.length < 3) continue;
     try{
-      const r = await fetch(bpBodyURL(seg[0], seg[1], seg[2]));
+      const r = await coreFetch(bpBodyURL(seg[0], seg[1], seg[2]));
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
@@ -185,7 +185,7 @@ function bpSetDraftBody(d, v){
 async function bpLoadBodyText(p){
   const side = bpSideOf(p);
   try{
-    const r = await fetch(bpBodyURL(p.id, side, -1));
+    const r = await coreFetch(bpBodyURL(p.id, side, -1));
     if(r.status === 409){ toast(QI18N.t('be.auto_forwarded')); await bpPollPending(); return; }
     if(!r.ok){ toast(QI18N.t('be.load_body_http', { status: r.status })); return; }
     const txt = await r.text();
@@ -202,7 +202,7 @@ async function bpLoadBodyText(p){
 async function bpLoadRawText(p){
   const side = bpSideOf(p);
   try{
-    const r = await fetch(bpBodyURL(p.id, side, -1) + '&as=text');
+    const r = await coreFetch(bpBodyURL(p.id, side, -1) + '&as=text');
     if(!r.ok){ toast(QI18N.t('be.load_raw_http', { status: r.status })); return; }
     const d = state.bpExec.drafts[p.id];
     if(!d) return;
@@ -226,7 +226,7 @@ function bpPickReplace(p, part){
     try{
       const b64 = await bpReadFileB64(f);
       // 写接口受 csrfGuard 约束：必须 application/json（见 uisrv.go），故 base64 传输
-      const r = await fetch(bpBodyURL(p.id, side, part), {
+      const r = await coreFetch(bpBodyURL(p.id, side, part), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({data: b64, filename: f.name, contentType: f.type || ''}),
       });
@@ -265,7 +265,7 @@ async function bpRevertBody(p, part){
     const list = part === -2 ? bpPartsOf(p).filter(x => x.replaced).map(x => x.index) : [part];
     if(part === -2 && !list.length) list.push(-1);
     for(const one of list){
-      const r = await fetch(bpBodyURL(p.id, side, one), {method:'DELETE', headers:{'Content-Type':'application/json'}});
+      const r = await coreFetch(bpBodyURL(p.id, side, one), {method:'DELETE', headers:{'Content-Type':'application/json'}});
       if(r.status === 409){ toast(QI18N.t('be.auto_forwarded')); await bpPollPending(); return; }
       if(!r.ok && r.status !== 400){ toast(QI18N.t('be.revert_http', { status: r.status })); return; }
     }
@@ -289,7 +289,7 @@ async function bpRevertBody(p, part){
 async function bpDownloadBody(p, part){
   const side = bpSideOf(p);
   try{
-    const r = await fetch(bpBodyURL(p.id, side, part));
+    const r = await coreFetch(bpBodyURL(p.id, side, part));
     if(!r.ok){ toast(QI18N.t('be.dl_http', { status: r.status })); return; }
     const blob = await r.blob();
     let name = 'body.bin';
@@ -729,7 +729,7 @@ async function bpResolve(action, opts){
   _bpResolving = true;
   bpSetActionsEnabled(false, p);
   try{
-    const r = await fetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
+    const r = await coreFetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload),
     });
     if(r.status === 409){
@@ -808,7 +808,7 @@ async function bpResolveAll(action, opts){
       const d = state.bpExec.drafts[p.id];
       if(!d) continue;
       try{
-        const r = await fetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
+        const r = await coreFetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify(bpResolvePayload(action, p, d, applyEdits)),
         });
@@ -837,7 +837,7 @@ function bpSyncDraftToKernel(){
   const payload = bpResolvePayload('resume', p, d);
   payload.draftOnly = true;   // 内核只写调试视图字段，不改客户端已放行的响应
   try{
-    fetch(CORE + '/api/breakpoints/draft-sync?id=' + encodeURIComponent(p.id), {
+    coreFetch(CORE + '/api/breakpoints/draft-sync?id=' + encodeURIComponent(p.id), {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload),
     }).catch(()=>{});
   }catch(e){}
@@ -936,7 +936,7 @@ async function bpExtend(){
   _bpResolving = true;
   bpSetActionsEnabled(false, p);
   try{
-    const r = await fetch(CORE + '/api/breakpoints/extend?id=' + encodeURIComponent(p.id), {
+    const r = await coreFetch(CORE + '/api/breakpoints/extend?id=' + encodeURIComponent(p.id), {
       method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
     });
     if(r.status === 409){ toast(QI18N.t('be.auto_forwarded')); await bpPollPending(); return; }

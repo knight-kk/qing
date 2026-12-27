@@ -1,17 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/desktop_grouping.dart';
 import '../core/native_bridge.dart';
+import '../l10n/generated/app_localizations.dart';
 import '../state/capture_controller.dart';
+import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 import '../theme/qing_theme.dart';
-import '../widgets/collab_target_sheet.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import 'qr_scan_page.dart';
-import '../l10n/generated/app_localizations.dart';
-import '../state/locale_controller.dart';
-import '../theme/qing_motion.dart';
 
 class CollabPage extends StatefulWidget {
   final CaptureController ctrl;
@@ -28,25 +29,26 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
 
   late final TextEditingController _addrCtrl;
   late final TextEditingController _nameCtrl;
-  late final TextEditingController _extUserCtrl;
-  late final TextEditingController _extPassCtrl;
+  late final TextEditingController _userCtrl;
+  late final TextEditingController _passCtrl;
   final FocusNode _addrFocus = FocusNode();
-  String _addKind = 'qing'; // qing | generic
-  String _extProto = 'http'; // http | socks5
-  bool _extPassObscure = true;
+
+  String _proto = 'http'; // http | socks5
+  bool _showMoreOptions = false;
+  bool _passObscure = true;
   bool _discovering = false;
   bool _testing = false;
   bool _syncing = false;
   String? _testMessage;
   bool _testOk = false;
+
   List<DiscoveredDesktop> _discovered = const [];
   final Map<String, int> _missedCounts = {};
+  final Map<String, String> _selectedDiscAddr = {};
   Timer? _autoScanTimer;
   Timer? _netDebounceTimer;
   String _lastNetworkLabel = '';
   bool _isForeground = true;
-  String? _probingEndpointKey;
-  final Map<String, String> _selectedDiscAddr = {};
 
   @override
   void initState() {
@@ -54,8 +56,8 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _addrCtrl = TextEditingController(text: widget.ctrl.prefs.collabAddr);
     _nameCtrl = TextEditingController();
-    _extUserCtrl = TextEditingController();
-    _extPassCtrl = TextEditingController();
+    _userCtrl = TextEditingController();
+    _passCtrl = TextEditingController();
     _lastNetworkLabel = widget.ctrl.status.underlyingNetwork;
     widget.ctrl.statusVersion.addListener(_onStatusChanged);
     _discover(isAuto: false);
@@ -71,8 +73,8 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     _addrFocus.dispose();
     _addrCtrl.dispose();
     _nameCtrl.dispose();
-    _extUserCtrl.dispose();
-    _extPassCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
     super.dispose();
   }
 
@@ -117,7 +119,7 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     }
   }
 
-  String _discKey(DiscoveredDesktop d) => d.address.trim().toLowerCase();
+  String _discKey(DiscoveredDesktop d) => normalizeProxyAddrKey(d.address);
 
   Future<void> _discover({bool isAuto = false}) async {
     if (_discovering) return;
@@ -177,213 +179,30 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
   }
 
   void _removeDiscoveredEndpoint(String proxyAddr) {
-    final targetKey = _normalizeAddr(proxyAddr).toLowerCase();
+    final targetKey = normalizeProxyAddrKey(proxyAddr);
     if (targetKey.isEmpty) return;
     setState(() {
       _discovered = _discovered
           .where((d) => _discKey(d) != targetKey)
           .toList(growable: false);
       _missedCounts.remove(targetKey);
-      _selectedDiscAddr.removeWhere((_, v) => v.trim().toLowerCase() == targetKey);
+      _selectedDiscAddr.removeWhere(
+        (_, v) => normalizeProxyAddrKey(v) == targetKey,
+      );
     });
-  }
-
-  bool _isNonQingResponseError(String errText) {
-    final s = errText.toLowerCase();
-    return s.contains('not qing') ||
-        s.contains('unexpected status') ||
-        s.contains('invalid character') ||
-        s.contains('cannot unmarshal') ||
-        s.contains('decode') ||
-        s.contains('http 404') ||
-        s.contains('http 405') ||
-        s.contains('http 502') ||
-        s.contains('http 400');
   }
 
   bool _hasExplicitPort(String addr) {
-    final s = _normalizeAddr(addr);
-    if (s.isEmpty) return false;
-    if (s.startsWith('[')) {
-      final closeIdx = s.indexOf(']');
-      if (closeIdx < 0 || closeIdx + 1 >= s.length || s[closeIdx + 1] != ':') {
-        return false;
-      }
-      final p = int.tryParse(s.substring(closeIdx + 2)) ?? 0;
-      return p > 0 && p <= 65535;
-    }
-    final colon = s.lastIndexOf(':');
-    if (colon <= 0) return false;
-    final p = int.tryParse(s.substring(colon + 1)) ?? 0;
+    final p = int.tryParse(splitHostPort(normalizeProxyAddrKey(addr)).port) ?? 0;
     return p > 0 && p <= 65535;
-  }
-
-  Future<void> _pairAndPing(
-    String rawAddr, {
-    String fallbackName = '',
-    bool fromDiscovery = false,
-    String? targetProfileId,
-  }) async {
-    _addrFocus.unfocus();
-    final trimmed = rawAddr.trim();
-    if (trimmed.isEmpty) {
-      _toast(LocaleController.currentL10n.collabErrInvalidAddr, isError: true);
-      return;
-    }
-    final customAlias = _nameCtrl.text.trim();
-    final normAddr = _normalizeAddr(trimmed);
-    final labelName = fallbackName.trim().isNotEmpty ? fallbackName.trim() : normAddr;
-
-    setState(() {
-      _testing = true;
-      _testMessage = null;
-    });
-
-    try {
-      final targetToPing = trimmed;
-      final res = await NativeBridge.pingDesktop(targetToPing);
-      if (!mounted) return;
-      final ok = res['ok'] == true;
-
-      // 彻底禁止直连失败时静默切到局域网其他桌面端，防止多机环境下错连或覆写既有配置。
-      final info = (res['info'] as Map?) ?? const {};
-
-      if (!ok) {
-        final l10n = LocaleController.currentL10n;
-        final errText = ((res['error'] as String?) ?? '').trim().isNotEmpty
-            ? (res['error'] as String).trim()
-            : l10n.commonNoResponse;
-
-        if (_isNonQingResponseError(errText)) {
-          final msg = l10n.collabDiscNonQingPort(normAddr);
-          setState(() {
-            _testOk = false;
-            _testMessage = msg;
-          });
-          _toast(
-            msg,
-            isError: true,
-            action: SnackBarAction(
-              label: l10n.collabSwitchToExtAction,
-              textColor: Colors.white,
-              onPressed: () {
-                if (!mounted) return;
-                setState(() {
-                  _addKind = 'generic';
-                  _addrCtrl.text = normAddr;
-                  _testMessage = null;
-                });
-              },
-            ),
-          );
-          return;
-        }
-
-        if (fromDiscovery) {
-          _removeDiscoveredEndpoint(normAddr);
-          final msg = l10n.collabDiscOfflineRemoved(labelName, normAddr);
-          setState(() {
-            _testOk = false;
-            _testMessage = msg;
-          });
-          _toast(msg, isError: true);
-          return;
-        }
-
-        // Qing 桌面端与外部代理严格解耦：直连失败仅在表单内联报错提示，绝不静默降级覆写为外部代理。
-        final msg = l10n.collabQingConnectFail(normAddr, errText);
-        setState(() {
-          _testOk = false;
-          _testMessage = msg;
-        });
-        return;
-      }
-
-      final proxyAddr =
-          ((info['proxyAddr'] as String?) ?? '').trim().isNotEmpty
-              ? (info['proxyAddr'] as String).trim()
-              : _normalizeAddr(targetToPing);
-      final uiPort = (info['uiPort'] as num?)?.toInt() ?? 9001;
-      final controlAddr =
-          ((info['controlAddr'] as String?) ?? '').trim().isNotEmpty
-              ? (info['controlAddr'] as String).trim()
-              : replaceAddressPort(proxyAddr, uiPort);
-      final capturing = info['capturing'] == true;
-      final defaultName = (info['name'] as String?)?.trim().isNotEmpty == true
-          ? (info['name'] as String).trim()
-          : (fallbackName.trim().isNotEmpty ? fallbackName.trim() : proxyAddr);
-      final desktopId = ((info['desktopId'] as String?) ?? '').trim();
-      final caSha256 = (info['caSha256'] as String?) ?? '';
-      final caHashFile = (info['caHashFile'] as String?) ?? '';
-
-      _addrCtrl.text = proxyAddr;
-
-      final saved = await widget.ctrl.upsertDesktop(
-        id: targetProfileId,
-        proxyAddr: proxyAddr,
-        controlAddr: controlAddr,
-        token: '',
-        defaultName: defaultName,
-        customName: customAlias.isNotEmpty ? customAlias : null,
-        desktopId: desktopId,
-        caSha256: caSha256,
-        caHashFile: caHashFile,
-        kind: 'qing',
-        setActive: true,
-        switchMode: true,
-      );
-      if (!mounted) return;
-      widget.ctrl.setCollabPreflightSnapshot(
-        state: capturing
-            ? CollabPreflightState.ready
-            : CollabPreflightState.desktopStopped,
-      );
-      _nameCtrl.clear();
-
-      var certNote = '';
-      final certRes = await NativeBridge.installDesktopCert(
-        desktopId: saved?.id ?? '',
-        controlAddr: controlAddr,
-        desktopName: saved?.displayName ?? defaultName,
-        method: 'auto_module',
-      );
-      if (certRes['autoInstalled'] == true) {
-        certNote = certRes['alreadyInstalled'] == true
-            ? LocaleController.currentL10n.collabCaActiveNote
-            : LocaleController.currentL10n.collabCaAutoAddedNote;
-      } else if (certRes['needsManualInstall'] == true) {
-        certNote = LocaleController.currentL10n.collabCaNeedInstallNote;
-      }
-
-      await _syncAppsNow(controlAddr, silent: true);
-      if (!mounted) return;
-
-      final displayName = saved?.displayName ?? defaultName;
-      final capHint = capturing
-          ? LocaleController.currentL10n.collabDeskCapturing
-          : LocaleController.currentL10n.collabDeskStoppedHint;
-      setState(() {
-        _testOk = true;
-        _testMessage = LocaleController.currentL10n.collabConnectedDeskMsg(displayName, capHint, certNote);
-      });
-      _toast(LocaleController.currentL10n.collabSavedSwitchToast(displayName));
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _testOk = false;
-        _testMessage = '${LocaleController.currentL10n.commonSaveFailedPlain}: $e';
-      });
-    } finally {
-      if (mounted) setState(() => _testing = false);
-    }
   }
 
   Future<bool> _confirmSaveDespiteProbeFailure(String addr, String err) async {
     final res = await showQingDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(AppLocalizations.of(ctx)!.collabProbeFailTitle),
-        content: Text(AppLocalizations.of(ctx)!.collabProbeFailMsg(addr, err)),
+        title: Text(AppLocalizations.of(ctx)!.collabProbeAnyFailTitle),
+        content: Text(AppLocalizations.of(ctx)!.collabProbeAnyFailMsg(addr, err)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -399,33 +218,52 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     return res == true;
   }
 
-  Future<void> _saveExternalProxy() async {
+  /// 统一连接并保存入口：
+  /// - 自动识别 Qing 桌面端与标准 HTTP/SOCKS5 外部代理；
+  /// - 同 IP/域名 + 端口静默覆盖（新备注为空时保留原备注）；
+  /// - 同一台 Qing 桌面端（同 desktopId）换 IP 时原地更新地址；
+  /// - 探测失败时询问是否仍强制保存。
+  Future<void> _connectAndSave(
+    String rawInput, {
+    String fallbackName = '',
+    bool fromDiscovery = false,
+    bool fromQr = false,
+    String? targetProfileId,
+  }) async {
     _addrFocus.unfocus();
-    final raw = _addrCtrl.text.trim();
-    if (raw.isEmpty) {
-      _toast(LocaleController.currentL10n.collabErrInvalidAddr);
-      return;
-    }
-    var proto = _extProto;
-    if (raw.toLowerCase().startsWith('socks5://') ||
-        raw.toLowerCase().startsWith('socks5h://')) {
-      proto = 'socks5';
-      if (_extProto != 'socks5') {
-        setState(() => _extProto = 'socks5');
-      }
-    }
-    final normProxy = _normalizeAddr(raw);
-    if (!_hasExplicitPort(normProxy)) {
-      setState(() {
-        _testOk = false;
-        _testMessage = LocaleController.currentL10n.collabErrNeedPort;
-      });
+    final l10n = LocaleController.currentL10n;
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      _toast(l10n.collabErrInvalidAddr, isError: true);
       return;
     }
 
-    final customAlias = _nameCtrl.text.trim();
-    final username = _extUserCtrl.text.trim();
-    final password = _extPassCtrl.text;
+    var proto = (fromDiscovery || fromQr) ? 'http' : _proto;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('socks5://') || lower.startsWith('socks5h://')) {
+      proto = 'socks5';
+      if (_proto != 'socks5') {
+        setState(() {
+          _proto = 'socks5';
+          _showMoreOptions = true;
+        });
+      }
+    }
+
+    final normAddr = normalizeProxyAddrKey(trimmed);
+    final customAlias = (fromDiscovery || fromQr) ? '' : _nameCtrl.text.trim();
+    final username = (fromDiscovery || fromQr) ? '' : _userCtrl.text.trim();
+    final password = (fromDiscovery || fromQr) ? '' : _passCtrl.text;
+    final hasExplicitAuth = username.isNotEmpty || password.isNotEmpty;
+    final hasPort = _hasExplicitPort(normAddr);
+
+    if ((proto == 'socks5' || hasExplicitAuth) && !hasPort) {
+      setState(() {
+        _testOk = false;
+        _testMessage = l10n.collabErrNeedPort;
+      });
+      return;
+    }
 
     setState(() {
       _testing = true;
@@ -433,38 +271,216 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     });
 
     try {
-      final probe = await NativeBridge.probeExternalProxy(
+      final probe = await widget.ctrl.probeTarget(
+        rawAddr: trimmed,
         proxyType: proto,
-        proxyAddr: normProxy,
         username: username,
         password: password,
+        timeoutMs: 2400,
       );
       if (!mounted) return;
-      final probeOk = probe['ok'] == true;
-      final latencyMs = (probe['latencyMs'] as num?)?.toInt() ?? 0;
 
-      if (!probeOk) {
-        final err = ((probe['error'] as String?) ?? '').trim().isNotEmpty
-            ? (probe['error'] as String).trim()
-            : LocaleController.currentL10n.commonNoResponse;
-        setState(() => _testing = false);
-        final forceSave = await _confirmSaveDespiteProbeFailure(normProxy, err);
+      if (probe.ok && probe.isQing) {
+        final proxyAddr =
+            probe.proxyAddr.isNotEmpty ? probe.proxyAddr : normAddr;
+        final controlAddr = probe.controlAddr;
+        final defaultName = probe.defaultName.isNotEmpty
+            ? probe.defaultName
+            : (fallbackName.trim().isNotEmpty
+                ? fallbackName.trim()
+                : proxyAddr);
+
+        _addrCtrl.text = proxyAddr;
+        final saved = await widget.ctrl.upsertDesktop(
+          id: targetProfileId,
+          proxyAddr: proxyAddr,
+          controlAddr: controlAddr,
+          defaultName: defaultName,
+          customName: customAlias.isNotEmpty ? customAlias : null,
+          desktopId: probe.desktopId,
+          caSha256: probe.caSha256,
+          caHashFile: probe.caHashFile,
+          kind: 'qing',
+          setActive: true,
+          switchMode: true,
+        );
         if (!mounted) return;
-        if (!forceSave) {
-          setState(() {
-            _testOk = false;
-            _testMessage = err;
-          });
-          return;
+
+        widget.ctrl.setCollabPreflightSnapshot(
+          state: probe.capturing
+              ? CollabPreflightState.ready
+              : CollabPreflightState.desktopStopped,
+        );
+        _clearOptionalInputs();
+
+        var certNote = '';
+        if (controlAddr.isNotEmpty) {
+          final trackAutoCert = !CertProgressController.instance.isRunning;
+          if (trackAutoCert) {
+            // 仅在原生真正进入模块热写入阶段（收到事件流）或写入失败时才显现浮窗；
+            // 无 Root、未装模块或证书已存在时保持静默。
+            CertProgressController.instance.start(
+              opType: 'hot_update',
+              stage: 'check_root',
+              progress: 0.08,
+              waitForReveal: true,
+              listenProgressStream: true,
+            );
+          }
+          try {
+            final certRes = await NativeBridge.installDesktopCert(
+              desktopId: saved?.id ?? '',
+              controlAddr: controlAddr,
+              desktopName: saved?.displayName ?? defaultName,
+              method: 'auto_module',
+            );
+            final errCode = ((certRes['errorCode'] as String?) ?? '').trim();
+            final errMsg = ((certRes['error'] as String?) ?? '').trim();
+            if (certRes['autoInstalled'] == true) {
+              final already = certRes['alreadyInstalled'] == true;
+              certNote = already
+                  ? l10n.collabCaActiveNote
+                  : l10n.collabCaAutoAddedNote;
+              if (trackAutoCert) {
+                if (already) {
+                  CertProgressController.instance.dismiss();
+                } else {
+                  CertProgressController.instance.finish(
+                    ok: true,
+                    message: (certRes['message'] as String?) ??
+                        l10n.collabCaAutoAddedNote,
+                  );
+                }
+              }
+            } else if (errCode.isNotEmpty || errMsg.isNotEmpty) {
+              certNote = l10n.collabCaNeedInstallNote;
+              if (trackAutoCert) {
+                CertProgressController.instance.finish(
+                  ok: false,
+                  error: resolveCertError(
+                    l10n,
+                    certRes,
+                    fallbackOpType: 'hot_update',
+                  ),
+                );
+              }
+            } else {
+              if (certRes['needsManualInstall'] == true) {
+                certNote = l10n.collabCaNeedInstallNote;
+              }
+              if (trackAutoCert) {
+                CertProgressController.instance.dismiss();
+              }
+            }
+          } catch (e) {
+            if (trackAutoCert) {
+              CertProgressController.instance.finish(
+                ok: false,
+                error: resolveCertError(
+                  l10n,
+                  {'error': '$e'},
+                  fallbackOpType: 'hot_update',
+                ),
+              );
+            }
+          }
+          await _syncAppsNow(controlAddr, silent: true);
         }
-        setState(() => _testing = true);
+        if (!mounted) return;
+
+        final displayName = saved?.displayName ?? defaultName;
+        final capHint = probe.capturing
+            ? l10n.collabDeskCapturing
+            : l10n.collabDeskStoppedHint;
+        setState(() {
+          _testOk = true;
+          _testMessage =
+              l10n.collabConnectedDeskMsg(displayName, capHint, certNote);
+        });
+        _toast(l10n.collabSavedSwitchToast(displayName));
+        return;
       }
 
+      if (probe.ok && !probe.isQing) {
+        final proxyAddr =
+            probe.proxyAddr.isNotEmpty ? probe.proxyAddr : normAddr;
+        final saved = await widget.ctrl.upsertDesktop(
+          proxyAddr: proxyAddr,
+          controlAddr: '',
+          defaultName: proxyAddr,
+          customName: customAlias.isNotEmpty ? customAlias : null,
+          kind: 'generic',
+          proxyType: proto,
+          username: username,
+          password: password.isNotEmpty ? password : null,
+          clearPassword: password.isEmpty,
+          setActive: true,
+          switchMode: true,
+        );
+        if (!mounted) return;
+
+        widget.ctrl.setCollabPreflightSnapshot(
+          state: CollabPreflightState.ready,
+          latencyMs: probe.latencyMs,
+        );
+        _addrCtrl.text = proxyAddr;
+        _clearOptionalInputs();
+
+        final displayName = saved?.displayName ?? proxyAddr;
+        final protoLabel = proto.toUpperCase();
+        setState(() {
+          _testOk = true;
+          _testMessage = l10n.collabSavedExtProbeOk(
+            '${probe.latencyMs ?? 0}',
+            displayName,
+            protoLabel,
+            proxyAddr,
+          );
+        });
+        _toast(l10n.collabSavedSwitchToast(displayName));
+        return;
+      }
+
+      // 探测失败
+      final errText =
+          probe.error.isNotEmpty ? probe.error : l10n.commonNoResponse;
+      if (fromDiscovery) {
+        _removeDiscoveredEndpoint(normAddr);
+        final labelName =
+            fallbackName.trim().isNotEmpty ? fallbackName.trim() : normAddr;
+        final msg = l10n.collabDiscOfflineRemoved(labelName, normAddr);
+        setState(() {
+          _testOk = false;
+          _testMessage = msg;
+        });
+        _toast(msg, isError: true);
+        return;
+      }
+
+      if (!hasPort) {
+        setState(() {
+          _testOk = false;
+          _testMessage = l10n.collabErrNeedPort;
+        });
+        return;
+      }
+
+      setState(() => _testing = false);
+      final forceSave = await _confirmSaveDespiteProbeFailure(normAddr, errText);
+      if (!mounted) return;
+      if (!forceSave) {
+        setState(() {
+          _testOk = false;
+          _testMessage = errText;
+        });
+        return;
+      }
+      setState(() => _testing = true);
+
       final saved = await widget.ctrl.upsertDesktop(
-        proxyAddr: normProxy,
+        proxyAddr: normAddr,
         controlAddr: '',
-        token: '',
-        defaultName: normProxy,
+        defaultName: normAddr,
         customName: customAlias.isNotEmpty ? customAlias : null,
         kind: 'generic',
         proxyType: proto,
@@ -475,56 +491,48 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
         switchMode: true,
       );
       if (!mounted) return;
+
       widget.ctrl.setCollabPreflightSnapshot(
-        state: probeOk
-            ? CollabPreflightState.ready
-            : CollabPreflightState.unreachable,
-        message: probeOk
-            ? ''
-            : (((probe['error'] as String?) ?? '').trim().isNotEmpty
-                ? (probe['error'] as String).trim()
-                : LocaleController.currentL10n.commonNoResponse),
-        latencyMs: probeOk && latencyMs >= 0 ? latencyMs : null,
+        state: CollabPreflightState.unreachable,
+        message: errText,
       );
-      _addrCtrl.text = normProxy;
-      _nameCtrl.clear();
-      _extUserCtrl.clear();
-      _extPassCtrl.clear();
-      final displayName = saved?.displayName ?? normProxy;
-      final protoLabel = proto.toUpperCase();
+      _addrCtrl.text = normAddr;
+      _clearOptionalInputs();
+
+      final displayName = saved?.displayName ?? normAddr;
       setState(() {
         _testOk = true;
-        _testMessage = probeOk
-            ? LocaleController.currentL10n.collabSavedExtProbeOk(
-                '$latencyMs',
-                displayName,
-                protoLabel,
-                normProxy,
-              )
-            : LocaleController.currentL10n.collabSavedExtOffline(
-                displayName,
-                protoLabel,
-                normProxy,
-              );
+        _testMessage = l10n.collabSavedExtOffline(
+          displayName,
+          proto.toUpperCase(),
+          normAddr,
+        );
       });
-      _toast(LocaleController.currentL10n.collabSavedExtToast(displayName));
+      _toast(l10n.collabSavedSwitchToast(displayName));
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _testOk = false;
-        _testMessage = '${LocaleController.currentL10n.commonSaveFailedPlain}: $e';
+        _testMessage = '${l10n.commonSaveFailedPlain}: $e';
       });
     } finally {
       if (mounted) setState(() => _testing = false);
     }
   }
 
-  Future<void> _editExternalProxyDialog(DesktopProfile desk) async {
-    final aliasCtrl = TextEditingController(text: desk.customName);
-    final addrCtrl = TextEditingController(text: desk.proxyAddr);
-    final userCtrl = TextEditingController(text: desk.username);
+  void _clearOptionalInputs() {
+    _nameCtrl.clear();
+    _userCtrl.clear();
+    _passCtrl.clear();
+  }
+
+  /// 统一编辑弹窗：修改地址、备注、协议或账号密码；保存时自动识别 Qing / 外部代理并按地址去重覆盖。
+  Future<void> _editTargetDialog(DesktopProfile target) async {
+    final aliasCtrl = TextEditingController(text: target.customName);
+    final addrCtrl = TextEditingController(text: target.proxyAddr);
+    final userCtrl = TextEditingController(text: target.username);
     final passCtrl = TextEditingController();
-    var proto = desk.normalizedProxyType;
+    var proto = target.normalizedProxyType;
     var clearPass = false;
     var obscure = true;
     String? addrErr;
@@ -532,121 +540,127 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     final form = await showQingDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text(AppLocalizations.of(ctx)!.collabEditExtTitle),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                QingSegmentedTabs<String>(
-                  items: const [
-                    ('http', 'HTTP'),
-                    ('socks5', 'SOCKS5'),
-                  ],
-                  selected: proto,
-                  onChanged: (v) => setDlgState(() => proto = v),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: addrCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(ctx)!.collabAddrLabel,
-                    hintText: AppLocalizations.of(ctx)!.collabAddrHint,
-                    errorText: addrErr,
-                    isDense: true,
-                    border: const OutlineInputBorder(),
+        builder: (ctx, setDlgState) {
+          final l10n = AppLocalizations.of(ctx)!;
+          return AlertDialog(
+            title: Text(l10n.collabEditTargetTitle),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: addrCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.collabAddrLabel,
+                      hintText: l10n.collabAddrHint,
+                      errorText: addrErr,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      if (addrErr != null) setDlgState(() => addrErr = null);
+                    },
                   ),
-                  onChanged: (_) {
-                    if (addrErr != null) setDlgState(() => addrErr = null);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: aliasCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(ctx)!.collabNoteNameLabel,
-                    hintText: AppLocalizations.of(ctx)!.collabNoteNameHint,
-                    isDense: true,
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: aliasCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.collabCustomNameLabel,
+                      hintText: l10n.collabCustomNameHint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: userCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(ctx)!.collabUsernameLabel,
-                    hintText: AppLocalizations.of(ctx)!.collabUsernameHint,
-                    isDense: true,
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  QingSegmentedTabs<String>(
+                    items: const [
+                      ('http', 'HTTP'),
+                      ('socks5', 'SOCKS5'),
+                    ],
+                    selected: proto,
+                    onChanged: (v) => setDlgState(() => proto = v),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: passCtrl,
-                  obscureText: obscure,
-                  enabled: !clearPass,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(ctx)!.collabPasswordLabel,
-                    hintText: desk.hasPassword
-                        ? AppLocalizations.of(ctx)!.collabPasswordKeepHint
-                        : AppLocalizations.of(ctx)!.collabPasswordHint,
-                    isDense: true,
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                        size: 18,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: userCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.collabUsernameLabel,
+                      hintText: l10n.collabUsernameHint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: obscure,
+                    enabled: !clearPass,
+                    decoration: InputDecoration(
+                      labelText: l10n.collabPasswordLabel,
+                      hintText: target.hasPassword
+                          ? l10n.collabPasswordKeepHint
+                          : l10n.collabPasswordHint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 18,
+                        ),
+                        onPressed: () =>
+                            setDlgState(() => obscure = !obscure),
                       ),
-                      onPressed: () => setDlgState(() => obscure = !obscure),
                     ),
                   ),
-                ),
-                if (desk.hasPassword) ...[
-                  const SizedBox(height: 4),
-                  CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(
-                      AppLocalizations.of(ctx)!.collabClearPassword,
-                      style: const TextStyle(fontSize: 13),
+                  if (target.hasPassword) ...[
+                    const SizedBox(height: 4),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        l10n.collabClearPassword,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      value: clearPass,
+                      onChanged: (v) => setDlgState(() {
+                        clearPass = v == true;
+                        if (clearPass) passCtrl.clear();
+                      }),
                     ),
-                    value: clearPass,
-                    onChanged: (v) => setDlgState(() {
-                      clearPass = v == true;
-                      if (clearPass) passCtrl.clear();
-                    }),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(AppLocalizations.of(ctx)!.commonCancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                final norm = _normalizeAddr(addrCtrl.text);
-                if (!_hasExplicitPort(norm)) {
-                  setDlgState(() => addrErr = AppLocalizations.of(ctx)!.collabErrNeedPort);
-                  return;
-                }
-                Navigator.pop(ctx, {
-                  'proxyAddr': norm,
-                  'proxyType': proto,
-                  'customName': aliasCtrl.text.trim(),
-                  'username': userCtrl.text.trim(),
-                  'password': passCtrl.text,
-                  'clearPassword': clearPass,
-                });
-              },
-              child: Text(AppLocalizations.of(ctx)!.commonSave),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(l10n.commonCancel),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final norm = normalizeProxyAddrKey(addrCtrl.text);
+                  if (!_hasExplicitPort(norm)) {
+                    setDlgState(() => addrErr = l10n.collabErrNeedPort);
+                    return;
+                  }
+                  Navigator.pop(ctx, {
+                    'proxyAddr': norm,
+                    'proxyType': proto,
+                    'customName': aliasCtrl.text.trim(),
+                    'username': userCtrl.text.trim(),
+                    'password': passCtrl.text,
+                    'clearPassword': clearPass,
+                  });
+                },
+                child: Text(l10n.commonSave),
+              ),
+            ],
+          );
+        },
       ),
     );
     aliasCtrl.dispose();
@@ -661,65 +675,93 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     final nextUser = form['username'] as String;
     final nextPass = form['password'] as String;
     final nextClearPass = form['clearPassword'] == true;
+    final isActive = widget.ctrl.prefs.activeDesktopId == target.id;
+    final l10n = LocaleController.currentL10n;
 
     setState(() => _testing = true);
     try {
-      final probe = await NativeBridge.probeExternalProxy(
+      final probe = await widget.ctrl.probeTarget(
+        rawAddr: nextAddr,
         proxyType: nextProto,
-        proxyAddr: nextAddr,
         username: nextUser,
         password: nextPass,
-        profileId: desk.id,
+        profileId: target.id,
+        hasStoredPassword: target.hasPassword,
         clearPassword: nextClearPass,
+        timeoutMs: 2400,
       );
       if (!mounted) return;
-      if (probe['ok'] != true) {
-        final err = ((probe['error'] as String?) ?? '').trim().isNotEmpty
-            ? (probe['error'] as String).trim()
-            : LocaleController.currentL10n.commonNoResponse;
+
+      if (!probe.ok) {
+        final err =
+            probe.error.isNotEmpty ? probe.error : l10n.commonNoResponse;
         setState(() => _testing = false);
         final forceSave = await _confirmSaveDespiteProbeFailure(nextAddr, err);
         if (!mounted || !forceSave) return;
         setState(() => _testing = true);
       }
 
+      final isQing = probe.ok && probe.isQing;
       final saved = await widget.ctrl.upsertDesktop(
-        id: desk.id,
-        proxyAddr: nextAddr,
-        controlAddr: '',
-        token: '',
-        defaultName: nextAddr,
+        id: target.id,
+        proxyAddr: isQing && probe.proxyAddr.isNotEmpty
+            ? probe.proxyAddr
+            : nextAddr,
+        controlAddr: isQing ? probe.controlAddr : '',
+        defaultName: isQing && probe.defaultName.isNotEmpty
+            ? probe.defaultName
+            : (target.defaultName.isNotEmpty &&
+                    normalizeProxyAddrKey(target.proxyAddr) == nextAddr
+                ? target.defaultName
+                : nextAddr),
         customName: nextCustom,
-        kind: 'generic',
-        proxyType: nextProto,
-        username: nextUser,
-        password: nextPass.isNotEmpty ? nextPass : null,
-        clearPassword: nextClearPass,
-        setActive: widget.ctrl.prefs.activeDesktopId == desk.id,
+        desktopId: isQing ? probe.desktopId : '',
+        caSha256: isQing ? probe.caSha256 : '',
+        caHashFile: isQing ? probe.caHashFile : '',
+        kind: isQing ? 'qing' : 'generic',
+        proxyType: isQing ? 'http' : nextProto,
+        username: isQing ? '' : nextUser,
+        password: (!isQing && nextPass.isNotEmpty) ? nextPass : null,
+        clearPassword: isQing || nextClearPass,
+        setActive: isActive,
         switchMode: widget.ctrl.prefs.mode == 'collaborative',
       );
       if (!mounted) return;
-      if (widget.ctrl.prefs.activeDesktopId == desk.id) {
-        _addrCtrl.text = nextAddr;
+
+      if (isActive) {
+        _addrCtrl.text = saved?.proxyAddr ?? nextAddr;
+        widget.ctrl.setCollabPreflightSnapshot(
+          state: !probe.ok
+              ? CollabPreflightState.unreachable
+              : (probe.isQing
+                  ? (probe.capturing
+                      ? CollabPreflightState.ready
+                      : CollabPreflightState.desktopStopped)
+                  : CollabPreflightState.ready),
+          message: probe.ok ? '' : probe.error,
+          latencyMs: probe.latencyMs,
+        );
       }
-      _toast(LocaleController.currentL10n.collabExtUpdatedToast(saved?.displayName ?? nextAddr));
+      _toast(l10n.collabTargetUpdatedToast(saved?.displayName ?? nextAddr));
     } finally {
       if (mounted) setState(() => _testing = false);
     }
   }
 
-  Future<void> _switchDesktop(DesktopProfile desk) async {
+  Future<void> _switchTarget(DesktopProfile target) async {
     setState(() => _testing = true);
     try {
-      final err = await widget.ctrl.selectDesktop(desk.id, switchMode: true);
+      final err = await widget.ctrl.selectDesktop(target.id, switchMode: true);
       if (!mounted) return;
       if (err != null) {
-        _toast(err);
+        _toast(err, isError: true);
       } else {
-        _addrCtrl.text = desk.proxyAddr;
-        _toast(LocaleController.currentL10n.collabSwitchedTarget(desk.displayName));
-        if (desk.isQingDesktop && desk.effectiveControlAddr.isNotEmpty) {
-          await _syncAppsNow(desk.effectiveControlAddr, silent: true);
+        _addrCtrl.text = target.proxyAddr;
+        _toast(
+          LocaleController.currentL10n.collabSwitchedTarget(target.displayName),
+        );
+        if (target.isQingDesktop && target.effectiveControlAddr.isNotEmpty) {
+          unawaited(_syncAppsNow(target.effectiveControlAddr, silent: true));
         }
       }
     } finally {
@@ -727,80 +769,28 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _renameDesktopDialog(DesktopProfile desk) async {
-    final ctrl = TextEditingController(text: desk.customName);
-    final result = await showQingDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(AppLocalizations.of(ctx)!.collabCustomNameTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppLocalizations.of(ctx)!.collabDefaultNameInfo(desk.defaultName.isNotEmpty ? desk.defaultName : desk.proxyAddr),
-              style: TextStyle(
-                fontSize: 12.5,
-                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(ctx)!.collabCustomNameLabel,
-                hintText: AppLocalizations.of(ctx)!.collabCustomNameHint,
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(AppLocalizations.of(ctx)!.commonCancel),
-          ),
-          if (desk.customName.isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, ''),
-              child: Text(AppLocalizations.of(ctx)!.collabRestoreDefault),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: Text(AppLocalizations.of(ctx)!.commonSave),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (result == null || !mounted) return;
-    final ok = await widget.ctrl.renameDesktop(desk.id, result);
-    if (!mounted) return;
-    _toast(ok
-        ? (result.isEmpty ? LocaleController.currentL10n.collabRestoredDefaultName : LocaleController.currentL10n.historyRenamedTo(result))
-        : LocaleController.currentL10n.collabRenameFail);
-  }
-
-  Future<void> _deleteDesktopConfirm(DesktopProfile desk) async {
+  Future<void> _deleteTargetConfirm(DesktopProfile target) async {
+    final l10n = AppLocalizations.of(context)!;
     final ok = await showDangerConfirmDialog(
       context,
-      title: AppLocalizations.of(context)!.collabRemoveTitle,
-      message: AppLocalizations.of(context)!.collabRemoveMsg(desk.displayName, desk.proxyAddr),
-      confirmLabel: AppLocalizations.of(context)!.collabRemoveBtn,
+      title: l10n.collabRemoveTitle,
+      message: l10n.collabRemoveMsg(target.displayName, target.proxyAddr),
+      confirmLabel: l10n.collabRemoveBtn,
     );
     if (!ok || !mounted) return;
     try {
-      final deleted = await widget.ctrl.deleteDesktop(desk.id);
+      final deleted = await widget.ctrl.deleteDesktop(target.id);
       if (!mounted) return;
       _addrCtrl.text = widget.ctrl.prefs.collabAddr;
       _toast(
-        deleted ? LocaleController.currentL10n.collabRemovedOk(desk.displayName) : LocaleController.currentL10n.collabRemovedFail(desk.displayName),
+        deleted
+            ? LocaleController.currentL10n.collabRemovedOk(target.displayName)
+            : LocaleController.currentL10n
+                .collabRemovedFail(target.displayName),
       );
     } catch (e) {
       if (!mounted) return;
-      _toast(LocaleController.currentL10n.collabRemoveErr('$e'));
+      _toast(LocaleController.currentL10n.collabRemoveErr('$e'), isError: true);
     }
   }
 
@@ -821,11 +811,17 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
           final icons = res['icons'] ?? 0;
           _toast(
             already
-                ? LocaleController.currentL10n.collabAppsUpToDate('${res['count'] ?? 0}')
-                : LocaleController.currentL10n.collabAppsSynced('$pushed', '$icons'),
+                ? LocaleController.currentL10n
+                    .collabAppsUpToDate('${res['count'] ?? 0}')
+                : LocaleController.currentL10n
+                    .collabAppsSynced('$pushed', '$icons'),
           );
         } else {
-          _toast(LocaleController.currentL10n.collabPushFail('${res['error'] ?? ""}'));
+          _toast(
+            LocaleController.currentL10n
+                .collabPushFail('${res['error'] ?? ""}'),
+            isError: true,
+          );
         }
       }
     } finally {
@@ -839,28 +835,12 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
       qingPageRoute(const QrScanPage()),
     );
     if (scanned == null || scanned.trim().isEmpty) return;
-    await _pairAndPing(scanned);
+    await _connectAndSave(scanned, fromQr: true);
   }
 
-  String _normalizeAddr(String raw) {
-    var s = raw.trim();
-    s = s.replaceFirst(RegExp(r'^(https?|socks5h?|qing)://', caseSensitive: false), '');
-    final slash = s.indexOf('/');
-    if (slash >= 0) s = s.substring(0, slash);
-    final q = s.indexOf('?');
-    if (q >= 0) s = s.substring(0, q);
-    final at = s.lastIndexOf('@');
-    if (at >= 0) s = s.substring(at + 1);
-    return s.trim();
-  }
-
-  void _toast(
-    String msg, {
-    bool isError = false,
-    SnackBarAction? action,
-  }) {
+  void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
-    showQingToast(context, msg, isError: isError, action: action);
+    showQingToast(context, msg, isError: isError);
   }
 
   @override
@@ -870,20 +850,21 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
       builder: (context, _) {
         final theme = Theme.of(context);
         final accent = theme.colorScheme.primary;
+        final l10n = AppLocalizations.of(context)!;
         final prefs = widget.ctrl.prefs;
-        final groupedTargets = widget.ctrl.groupedDesktops;
-        final activeGroup = widget.ctrl.activeGroupedDesktop;
-        final groupedDiscovered = widget.ctrl.endpointStore
-            .groupDiscovered(_discovered, groupedTargets);
+        final targets = widget.ctrl.savedTargets;
+        final activeId = prefs.activeDesktopId;
+        final isCollabMode = prefs.mode == 'collaborative';
         final paired = prefs.collabAddr.isNotEmpty;
+        final groupedDiscovered = groupDiscoveredDesktops(_discovered, targets);
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(AppLocalizations.of(context)!.collabTitle),
+            title: Text(l10n.collabTitle),
             actions: [
               IconButton(
-                tooltip: AppLocalizations.of(context)!.collabRefreshLanTip,
-                onPressed: _discovering ? null : _discover,
+                tooltip: l10n.collabRefreshLanTip,
+                onPressed: _discovering ? null : () => _discover(isAuto: false),
                 icon: _discovering
                     ? const SizedBox(
                         width: 18,
@@ -897,230 +878,53 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 108),
             children: [
-              // 1. 当前激活客户端主卡（多 IP/端口胶囊直切 + BottomSheet 切换器）
-              if (activeGroup != null) ...[
-                _buildActiveDesktopCard(
-                  theme: theme,
-                  accent: accent,
-                  target: activeGroup,
-                  totalTargets: groupedTargets.length,
-                  isCollabMode: prefs.mode == 'collaborative',
-                ),
-                const SizedBox(height: 12),
-              ],
+              // 1. 统一添加 / 连接入口（扫码 + 单一地址框 + 可折叠高级项）
+              _buildUnifiedAddCard(theme: theme, accent: accent, l10n: l10n),
 
-              // 2. 添加 / 配对新目标（显式区分 Qing 桌面端与外部代理，彻底消除 9001 端口劫持与误降级）
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppLocalizations.of(context)!.collabAddTargetTitle,
-                        style: const TextStyle(
-                            fontSize: 15.5, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 10),
-                      QingSegmentedTabs<String>(
-                        items: [
-                          ('qing', AppLocalizations.of(context)!.collabTypeQing),
-                          ('generic', AppLocalizations.of(context)!.collabTypeExt),
-                        ],
-                        selected: _addKind,
-                        onChanged: _testing
-                            ? (_) {}
-                            : (v) => setState(() {
-                                  _addKind = v;
-                                  _testMessage = null;
-                                }),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _addKind == 'qing'
-                            ? AppLocalizations.of(context)!.collabAddQingDesc
-                            : AppLocalizations.of(context)!.collabAddExtDesc,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.45,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_addKind == 'qing') ...[
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: accent,
-                              foregroundColor: inkOnAccent(accent),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            onPressed: _testing ? null : _scanQr,
-                            icon: const Icon(Icons.qr_code_scanner_rounded),
-                            label: Text(
-                              AppLocalizations.of(context)!.collabScanQrBtn,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ] else ...[
-                        Row(
-                          children: [
-                            Text(
-                              AppLocalizations.of(context)!.collabProtoLabel,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: QingSegmentedTabs<String>(
-                                items: const [
-                                  ('http', 'HTTP'),
-                                  ('socks5', 'SOCKS5'),
-                                ],
-                                selected: _extProto,
-                                onChanged: _testing
-                                    ? (_) {}
-                                    : (v) => setState(() => _extProto = v),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _addrCtrl,
-                              focusNode: _addrFocus,
-                              decoration: InputDecoration(
-                                labelText: AppLocalizations.of(context)!.collabAddrLabel,
-                                hintText:
-                                    AppLocalizations.of(context)!.collabAddrHint,
-                                isDense: true,
-                                border: const OutlineInputBorder(),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: _testing
-                                ? null
-                                : () => _addKind == 'qing'
-                                    ? _pairAndPing(_addrCtrl.text)
-                                    : _saveExternalProxy(),
-                            child: _testing
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : Text(_addKind == 'qing'
-                                    ? AppLocalizations.of(context)!.collabConnectSaveBtn
-                                    : AppLocalizations.of(context)!.collabSaveExtBtn),
-                          ),
-                        ],
-                      ),
-                      if (_addKind == 'generic') ...[
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _extUserCtrl,
-                                decoration: InputDecoration(
-                                  labelText: AppLocalizations.of(context)!.collabUsernameLabel,
-                                  hintText: AppLocalizations.of(context)!.collabUsernameHint,
-                                  isDense: true,
-                                  border: const OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _extPassCtrl,
-                                obscureText: _extPassObscure,
-                                decoration: InputDecoration(
-                                  labelText: AppLocalizations.of(context)!.collabPasswordLabel,
-                                  hintText: AppLocalizations.of(context)!.collabPasswordHint,
-                                  isDense: true,
-                                  border: const OutlineInputBorder(),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _extPassObscure
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: 18,
-                                    ),
-                                    onPressed: () => setState(
-                                        () => _extPassObscure = !_extPassObscure),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _nameCtrl,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context)!.collabNoteNameLabel,
-                          hintText: AppLocalizations.of(context)!.collabNoteNameHint,
-                          isDense: true,
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      if (_testMessage != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: (_testOk
-                                    ? const Color(0xFF16A34A)
-                                    : const Color(0xFFDC2626))
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _testMessage!,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              height: 1.4,
-                              color: _testOk
-                                  ? const Color(0xFF16A34A)
-                                  : const Color(0xFFDC2626),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+              // 2. 平铺单层「已保存目标」列表
+              if (targets.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  l10n.collabSavedTargetsCount(targets.length),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
+                const SizedBox(height: 8),
+                ...targets.map(
+                  (t) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _buildTargetCard(
+                      theme: theme,
+                      accent: accent,
+                      l10n: l10n,
+                      target: t,
+                      isActive: t.id == activeId,
+                      isCollabMode: isCollabMode,
+                    ),
+                  ),
+                ),
+              ],
 
               // 3. 局域网自动发现
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Text(
-                    AppLocalizations.of(context)!.collabLanDiscoveryTitle,
-                    style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    l10n.collabLanDiscoveryTitle,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const Spacer(),
                   TextButton(
-                    onPressed: _discovering ? null : _discover,
-                    child: Text(_discovering ? AppLocalizations.of(context)!.collabSearching : AppLocalizations.of(context)!.collabRescan),
+                    onPressed:
+                        _discovering ? null : () => _discover(isAuto: false),
+                    child: Text(
+                      _discovering ? l10n.collabSearching : l10n.collabRescan,
+                    ),
                   ),
                 ],
               ),
@@ -1130,8 +934,8 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
                     padding: const EdgeInsets.all(14),
                     child: Text(
                       _discovering
-                          ? AppLocalizations.of(context)!.collabBroadcastingHint
-                          : AppLocalizations.of(context)!.collabNoLanFound,
+                          ? l10n.collabBroadcastingHint
+                          : l10n.collabNoLanFound,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: theme.colorScheme.onSurfaceVariant,
@@ -1140,183 +944,41 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
                   ),
                 )
               else
-                ...groupedDiscovered.map((g) {
-                  final l10n = AppLocalizations.of(context)!;
-                  final preferred = g.endpoints.firstWhere(
-                    (e) =>
-                        e.raw.address.toLowerCase() ==
-                        (_selectedDiscAddr[g.groupKey] ?? '').toLowerCase(),
-                    orElse: () => g.endpoints.firstWhere(
-                      (e) => e.state == DiscoveredEndpointState.newIp,
-                      orElse: () => g.endpoints.firstWhere(
-                        (e) => e.state == DiscoveredEndpointState.newPort,
-                        orElse: () => g.endpoints.first,
-                      ),
-                    ),
-                  );
-                  final isCurrentSel =
-                      preferred.state == DiscoveredEndpointState.current;
-                  final hasNewAddr = g.hasNewIp || g.hasNewPort;
-                  final badgeColor = hasNewAddr
-                      ? const Color(0xFFD97706)
-                      : const Color(0xFF16A34A);
-                  final actionLabel = !g.isPaired
-                      ? l10n.collabConnectBtn
-                      : (isCurrentSel
-                          ? l10n.collabEpReprobeBtn
-                          : l10n.collabEpUpdateSwitchBtn);
-
-                  return Padding(
+                ...groupedDiscovered.map(
+                  (g) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.computer_rounded,
-                                    color: accent, size: 20),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    g.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                if (g.isPaired) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: badgeColor.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      hasNewAddr
-                                          ? l10n.collabEpDiscMultiHint
-                                          : l10n.collabDiscTagSaved,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: badgeColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              [
-                                if (g.matchedTarget != null &&
-                                    g.name.isNotEmpty &&
-                                    g.name != g.displayName)
-                                  l10n.collabOrigName(g.name),
-                                g.capturing
-                                    ? l10n.collabDiscStateRun
-                                    : l10n.collabDiscStateIdle,
-                                if (g.endpoints.length > 1)
-                                  l10n.collabEpDiscTapHint,
-                              ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: g.endpoints.map((item) {
-                                final isSel = item.raw.address.toLowerCase() ==
-                                    preferred.raw.address.toLowerCase();
-                                final (badge, color) = switch (item.state) {
-                                  DiscoveredEndpointState.current => (
-                                      l10n.collabEpActiveBadge,
-                                      const Color(0xFF16A34A),
-                                    ),
-                                  DiscoveredEndpointState.newIp => (
-                                      l10n.collabEpNewIpBadge,
-                                      const Color(0xFFD97706),
-                                    ),
-                                  DiscoveredEndpointState.newPort => (
-                                      l10n.collabEpNewPortBadge,
-                                      const Color(0xFF0284C7),
-                                    ),
-                                  DiscoveredEndpointState.unpaired => (
-                                      null,
-                                      null,
-                                    ),
-                                };
-                                return EndpointChip(
-                                  endpoint: DesktopEndpoint(
-                                    proxyAddr: item.raw.address,
-                                  ),
-                                  accent: accent,
-                                  isActive: isSel,
-                                  badgeText: badge,
-                                  badgeColor: color,
-                                  disabled: _testing,
-                                  onTap: () => setState(() {
-                                    _selectedDiscAddr[g.groupKey] =
-                                        item.raw.address;
-                                  }),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: FilledButton.tonal(
-                                onPressed: _testing
-                                    ? null
-                                    : () => _pairAndPing(
-                                          'http://${preferred.raw.address}/?ui=${preferred.raw.uiPort}',
-                                          fallbackName: g.displayName,
-                                          fromDiscovery: true,
-                                          targetProfileId:
-                                              g.matchedTarget?.activeProfile.id,
-                                        ),
-                                child: Text(actionLabel),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    child: _buildDiscoveredCard(
+                      theme: theme,
+                      accent: accent,
+                      l10n: l10n,
+                      g: g,
                     ),
-                  );
-                }),
+                  ),
+                ),
 
+              // 4. 当前协同操作
               if (paired) ...[
                 const SizedBox(height: 14),
                 Text(
-                  AppLocalizations.of(context)!.collabCurrentActionsSec,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  l10n.collabCurrentActionsSec,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Card(
                   child: Column(
                     children: [
-                      if (prefs.activeDesktop?.isQingDesktop ?? true) ...[
+                      if (prefs.activeDesktop?.isQingDesktop ?? false) ...[
                         ListTile(
                           leading: const Icon(Icons.sync_rounded),
                           title: Text(
-                            AppLocalizations.of(context)!.collabResyncAppsTitle(prefs.activeDesktopDisplayName),
+                            l10n.collabResyncAppsTitle(
+                              prefs.activeDesktopDisplayName,
+                            ),
                           ),
-                          subtitle: Text(
-                              AppLocalizations.of(context)!.collabResyncAppsSub),
+                          subtitle: Text(l10n.collabResyncAppsSub),
                           trailing: _syncing
                               ? const SizedBox(
                                   width: 18,
@@ -1332,27 +994,29 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
                                     force: true,
                                   ),
                         ),
-                        const Divider(),
+                        const Divider(height: 1),
                       ],
                       ListTile(
                         leading: const Icon(Icons.swap_horiz_rounded),
                         title: Text(
-                          prefs.mode == 'collaborative'
-                              ? AppLocalizations.of(context)!.collabToggleCollabOn
-                              : AppLocalizations.of(context)!.collabToggleCollabOff,
+                          isCollabMode
+                              ? l10n.collabToggleCollabOn
+                              : l10n.collabToggleCollabOff,
                         ),
-                        subtitle: Text(
-                          AppLocalizations.of(context)!.collabToggleCollabSub,
-                        ),
+                        subtitle: Text(l10n.collabToggleCollabSub),
                         onTap: () async {
-                          final next = prefs.mode == 'collaborative'
+                          final next = isCollabMode
                               ? 'standalone'
                               : 'collaborative';
                           await widget.ctrl.updatePrefs({'mode': next});
                           if (!mounted) return;
-                          _toast(next == 'collaborative'
-                              ? LocaleController.currentL10n.collabSwitchedCollab
-                              : LocaleController.currentL10n.collabSwitchedStandalone);
+                          _toast(
+                            next == 'collaborative'
+                                ? LocaleController.currentL10n
+                                    .collabSwitchedCollab
+                                : LocaleController.currentL10n
+                                    .collabSwitchedStandalone,
+                          );
                         },
                       ),
                     ],
@@ -1366,302 +1030,490 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _onTapEndpointChip(
-    GroupedDesktopTarget target,
-    DesktopEndpoint ep,
-  ) async {
-    final key = '${target.groupKey}|${ep.normalizedKey}';
-    setState(() {
-      _probingEndpointKey = key;
-      _testMessage = null;
-    });
-    final res = await widget.ctrl.switchDesktopEndpoint(
-      target,
-      ep,
-      switchMode: true,
-    );
-    if (!mounted) return;
-    setState(() => _probingEndpointKey = null);
-    if (res.ok) {
-      _addrCtrl.text = ep.proxyAddr;
-      _toast(LocaleController.currentL10n.collabEpSwitchedToast(ep.proxyAddr));
-      setState(() {
-        _testOk = true;
-        _testMessage =
-            LocaleController.currentL10n.collabEpSwitchedToast(ep.proxyAddr);
-      });
-    } else {
-      final msg = LocaleController.currentL10n.collabEpProbeFail(
-        ep.proxyAddr,
-        res.error ?? LocaleController.currentL10n.commonNoResponse,
-      );
-      setState(() {
-        _testOk = false;
-        _testMessage = msg;
-      });
-      _toast(msg);
-    }
-  }
-
-  Widget _buildActiveDesktopCard({
+  Widget _buildUnifiedAddCard({
     required ThemeData theme,
     required Color accent,
-    required GroupedDesktopTarget target,
-    required int totalTargets,
+    required AppLocalizations l10n,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.collabAddTargetTitle,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l10n.collabUnifiedDesc,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: inkOnAccent(accent),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: _testing ? null : _scanQr,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: Text(
+                  l10n.collabScanQrBtn,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _addrCtrl,
+                    focusNode: _addrFocus,
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) {
+                      if (!_testing) _connectAndSave(_addrCtrl.text);
+                    },
+                    decoration: InputDecoration(
+                      labelText: l10n.collabAddrLabel,
+                      hintText: l10n.collabAddrHint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
+                  onPressed:
+                      _testing ? null : () => _connectAndSave(_addrCtrl.text),
+                  child: _testing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(l10n.collabConnectSaveBtn),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _showMoreOptions = !_showMoreOptions),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _showMoreOptions
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      l10n.collabMoreOptions,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_showMoreOptions) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Text(
+                    l10n.collabProtoLabel,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: QingSegmentedTabs<String>(
+                      items: const [
+                        ('http', 'HTTP'),
+                        ('socks5', 'SOCKS5'),
+                      ],
+                      selected: _proto,
+                      onChanged: _testing
+                          ? (_) {}
+                          : (v) => setState(() => _proto = v),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _userCtrl,
+                      decoration: InputDecoration(
+                        labelText: l10n.collabUsernameLabel,
+                        hintText: l10n.collabUsernameHint,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _passCtrl,
+                      obscureText: _passObscure,
+                      decoration: InputDecoration(
+                        labelText: l10n.collabPasswordLabel,
+                        hintText: l10n.collabPasswordHint,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _passObscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                          ),
+                          onPressed: () =>
+                              setState(() => _passObscure = !_passObscure),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.collabNoteNameLabel,
+                  hintText: l10n.collabNoteNameHint,
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+            if (_testMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (_testOk
+                          ? const Color(0xFF16A34A)
+                          : const Color(0xFFDC2626))
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _testMessage!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: _testOk
+                        ? const Color(0xFF16A34A)
+                        : const Color(0xFFDC2626),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTargetCard({
+    required ThemeData theme,
+    required Color accent,
+    required AppLocalizations l10n,
+    required DesktopProfile target,
+    required bool isActive,
     required bool isCollabMode,
   }) {
-    final l10n = AppLocalizations.of(context)!;
-    final selected = target.activeProfile;
-    final shortCa = target.caSha256.length >= 10
-        ? '${target.caSha256.substring(0, 6)}…${target.caSha256.substring(target.caSha256.length - 4)}'
-        : '';
-    final metaParts = <String>[
+    final highlighted = isActive && isCollabMode;
+    final subParts = <String>[
+      target.proxyAddr,
       if (target.customName.isNotEmpty &&
           target.defaultName.isNotEmpty &&
-          target.customName != target.defaultName)
+          target.customName != target.defaultName &&
+          normalizeProxyAddrKey(target.defaultName) !=
+              normalizeProxyAddrKey(target.proxyAddr))
         l10n.collabOrigName(target.defaultName),
-      if (!target.isQingDesktop) selected.normalizedProxyType.toUpperCase(),
-      if (!target.isQingDesktop && selected.username.isNotEmpty)
-        selected.username,
-      if (target.isQingDesktop && shortCa.isNotEmpty) 'CA $shortCa',
+      if (!target.isQingDesktop && target.username.isNotEmpty) target.username,
     ];
 
     return Card(
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: isCollabMode
-            ? BorderSide(color: accent.withValues(alpha: 0.72), width: 1.3)
-            : BorderSide.none,
+        side: highlighted
+            ? BorderSide(color: accent.withValues(alpha: 0.78), width: 1.35)
+            : BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+              ),
       ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _testing ? null : () => _switchTarget(target),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          child: Row(
+            children: [
+              Icon(
+                highlighted
+                    ? Icons.check_circle_rounded
+                    : (target.isQingDesktop
+                        ? Icons.desktop_windows_rounded
+                        : Icons.lan_outlined),
+                size: 20,
+                color: highlighted
+                    ? accent
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          target.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        _TargetBadge(
+                          text: target.isQingDesktop
+                              ? l10n.collabTagQingDesktop
+                              : '${l10n.collabTagExtProxy} · ${target.normalizedProxyType.toUpperCase()}',
+                          color: target.isQingDesktop
+                              ? readableAccentText(accent, theme.brightness)
+                              : const Color(0xFF0284C7),
+                        ),
+                        if (target.hasAuth)
+                          _TargetBadge(
+                            text: l10n.collabAuthTag,
+                            color: const Color(0xFF16A34A),
+                          ),
+                        if (highlighted)
+                          _TargetBadge(
+                            text: l10n.collabActiveTag,
+                            color: readableAccentText(accent, theme.brightness),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.collabEditTargetTitle,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                onPressed: _testing ? null : () => _editTargetDialog(target),
+              ),
+              IconButton(
+                tooltip: l10n.collabRemoveDesktopTip,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                onPressed: _testing ? null : () => _deleteTargetConfirm(target),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDiscoveredCard({
+    required ThemeData theme,
+    required Color accent,
+    required AppLocalizations l10n,
+    required GroupedDiscoveredDesktop g,
+  }) {
+    final preferred = g.endpoints.firstWhere(
+      (e) =>
+          normalizeProxyAddrKey(e.raw.address) ==
+          normalizeProxyAddrKey(_selectedDiscAddr[g.groupKey] ?? ''),
+      orElse: () => g.endpoints.firstWhere(
+        (e) => e.state == DiscoveredEndpointState.newIp,
+        orElse: () => g.endpoints.firstWhere(
+          (e) => e.state == DiscoveredEndpointState.newPort,
+          orElse: () => g.endpoints.first,
+        ),
+      ),
+    );
+    final isCurrentSel = preferred.state == DiscoveredEndpointState.current;
+    final hasNewAddr = g.hasNewIp || g.hasNewPort;
+    final badgeColor =
+        hasNewAddr ? const Color(0xFFD97706) : const Color(0xFF16A34A);
+    final actionLabel = !g.isPaired
+        ? l10n.collabConnectBtn
+        : (isCurrentSel
+            ? l10n.collabEpReprobeBtn
+            : l10n.collabEpUpdateSwitchBtn);
+
+    return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(
-                  isCollabMode
-                      ? Icons.check_circle_rounded
-                      : (target.isQingDesktop
-                          ? Icons.desktop_windows_rounded
-                          : Icons.lan_outlined),
-                  size: 20,
-                  color: isCollabMode
-                      ? accent
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
+                Icon(Icons.computer_rounded, color: accent, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            target.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: (target.isQingDesktop
-                                      ? accent
-                                      : const Color(0xFF0284C7))
-                                  .withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              target.isQingDesktop
-                                  ? l10n.collabTagQingDesktop
-                                  : '${l10n.collabTagExtProxy} · ${selected.normalizedProxyType.toUpperCase()}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: target.isQingDesktop
-                                    ? readableAccentText(
-                                        accent, theme.brightness)
-                                    : const Color(0xFF0284C7),
-                              ),
-                            ),
-                          ),
-                          if (selected.hasAuth)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF16A34A)
-                                    .withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                l10n.collabAuthTag,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF16A34A),
-                                ),
-                              ),
-                            ),
-                          if (isCollabMode)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                l10n.collabActiveTag,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: readableAccentText(
-                                      accent, theme.brightness),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (metaParts.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          metaParts.join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
+                  child: Text(
+                    g.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                IconButton(
-                  tooltip: target.isQingDesktop
-                      ? l10n.collabCustomNameTip
-                      : l10n.collabEditExtTip,
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 34, minHeight: 34),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-                  onPressed: _testing
-                      ? null
-                      : () => target.isQingDesktop
-                          ? _renameDesktopDialog(selected)
-                          : _editExternalProxyDialog(selected),
-                ),
-                IconButton(
-                  tooltip: l10n.collabRemoveDesktopTip,
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 34, minHeight: 34),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                  onPressed:
-                      _testing ? null : () => _deleteDesktopConfirm(selected),
-                ),
+                if (g.isPaired) ...[
+                  const SizedBox(width: 6),
+                  _TargetBadge(
+                    text: hasNewAddr
+                        ? l10n.collabDiscTagIpChanged
+                        : l10n.collabDiscTagSaved,
+                    color: badgeColor,
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
             Text(
-              l10n.collabEpSectionHint,
+              [
+                if (g.matchedTarget != null &&
+                    g.name.isNotEmpty &&
+                    g.name != g.displayName)
+                  l10n.collabOrigName(g.name),
+                g.capturing ? l10n.collabDiscStateRun : l10n.collabDiscStateIdle,
+                if (g.endpoints.length == 1) preferred.raw.address,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 7),
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: target.endpoints.map((ep) {
-                  final epKey = '${target.groupKey}|${ep.normalizedKey}';
-                  final epActive = ep.normalizedKey ==
-                      target.activeEndpoint.normalizedKey;
-                  return EndpointChip(
-                    endpoint: ep,
-                    accent: accent,
-                    isActive: epActive,
-                    probing: _probingEndpointKey == epKey,
-                    disabled: _testing ||
-                        (_probingEndpointKey != null &&
-                            _probingEndpointKey != epKey),
-                    onTap: () => _onTapEndpointChip(target, ep),
-                    onLongPress: () async {
-                      final next = await showEndpointLabelDialog(
-                        context,
-                        proxyAddr: ep.proxyAddr,
-                        initialLabel: ep.label,
-                      );
-                      if (next == null) return;
-                      await widget.ctrl.setEndpointLabel(
-                        target.groupKey,
-                        ep.proxyAddr,
-                        next,
-                      );
-                      if (!mounted) return;
-                      _toast(LocaleController.currentL10n.collabEpSavedLabel);
-                    },
+            if (g.endpoints.length > 1) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: g.endpoints.map((item) {
+                  final isSel = normalizeProxyAddrKey(item.raw.address) ==
+                      normalizeProxyAddrKey(preferred.raw.address);
+                  return ChoiceChip(
+                    label: Text(
+                      item.raw.address,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    selected: isSel,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: _testing
+                        ? null
+                        : (_) => setState(() {
+                              _selectedDiscAddr[g.groupKey] = item.raw.address;
+                            }),
                   );
                 }).toList(),
               ),
-            ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _testing
-                          ? null
-                          : () => showCollabTargetPickerSheet(
-                                context,
-                                widget.ctrl,
-                                onToast: _toast,
-                              ),
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                      label: Text(
-                        l10n.collabEpSwitchBtn('$totalTargets'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  if (target.isQingDesktop) ...[
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _testing
-                          ? null
-                          : () => showEndpointManageSheet(
-                                context,
-                                widget.ctrl,
-                                target,
-                                onToast: _toast,
-                              ),
-                      icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: Text(l10n.collabEpManageBtn),
-                    ),
-                  ],
-                ],
+            ],
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonal(
+                onPressed: _testing
+                    ? null
+                    : () => _connectAndSave(
+                          'http://${preferred.raw.address}/?ui=${preferred.raw.uiPort}',
+                          fallbackName: g.displayName,
+                          fromDiscovery: true,
+                          targetProfileId: g.matchedTarget?.id,
+                        ),
+                child: Text(actionLabel),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TargetBadge extends StatelessWidget {
+  final String text;
+  final Color color;
+
+  const _TargetBadge({required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: color,
         ),
       ),
     );

@@ -19,6 +19,7 @@
   "android.cert_err_root_install": "Root install failed (exit={p1}): {p2}",
   "android.cert_err_unsupported_module_action": "Unsupported module action: {p1}",
   "android.cert_msg_deleted_count": "Deleted {p1} certificate(s) and applied immediately",
+  "android.cert_msg_deleted_partial": "Removed {p1}/{p2} certificate(s), {p3} failed",
   "android.cert_msg_desktop_ca_appended": "Auto-added desktop root CA to module (no reboot, coexists with local CA)",
   "android.cert_msg_desktop_ca_exists": "This desktop root CA is already active in the module ({p1})",
   "android.cert_msg_module_cleaned": "Cleaned stale certificates and wrote current CA (active without reboot)",

@@ -65,6 +65,7 @@
   "desktop.dw.proto_mgr_title": "Protobuf / .proto スキーマ管理",
   "desktop.dw.proto_paths_lbl": ".protoファイルまたはディレクトリパス（1行1件）",
   "desktop.dw.proto_status": "{files} ファイル・{msgs} Message・{methods} gRPC Method をコンパイル済み（protoc不要）",
+  "desktop.dw.proto_wire_hint": "ヒント：エラーテキスト、JSON、または独自形式・暗号化されたペイロードが返された場合は、「Raw」または「Hex」に切り替えて実際の内容を確認してください。",
   "desktop.dw.refl_dlg_title": "gRPC Server Reflection 取得",
   "desktop.dw.refl_fetching": "取得中…",
   "desktop.dw.replay_grpc": "gRPC で再実行",

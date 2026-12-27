@@ -568,7 +568,7 @@ async function kvFillFileHex(){
     if(!id || host.getAttribute('data-filled') === '1') continue;
     host.setAttribute('data-filled', '1');
     try{
-      const res = await fetch(flowApiBase(id) + '/body', { headers: { Range: 'bytes=0-262143' } });
+      const res = await coreFetch(flowApiBase(id) + '/body', { headers: { Range: 'bytes=0-262143' } });
       if(!res.ok){ host.innerHTML = '<div class="empty-hdr">' + esc(QI18N.t('df.read_raw_fail_cleaned')) + '</div>'; continue; }
       const buf = new Uint8Array(await res.arrayBuffer());
       host.innerHTML = renderHexView(buf);
@@ -2091,26 +2091,45 @@ function renderRespRawText(f, opts){
   const _ctResp = f.respContentType || headerVal(f.respHeaders, 'content-type') || '';
   const _bytesResp = (f._respBytes instanceof Uint8Array) ? f._respBytes.subarray(0, 8192) : firstBytes(f.respBodyBase64, 8192);
   const _clsResp = classifyBody(bodyFull, _bytesResp, _ctResp, f.url);
-  if(_clsResp.kind === 'binary'){
+  const _respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
+  const _respPrev = typeof isRespBodyPreview === 'function' && isRespBodyPreview(f);
+  const _respSniff = String(f.respBodySniff || '').toLowerCase();
+  if(_clsResp.kind === 'binary' || _respSniff === 'image' || _respSniff === 'binary'){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsResp.reason)}</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
   }
-  if(!f._largeRawLoaded && respBodyOver(f, LARGE_RAW_MAX)){
+  // Raw 页签「头先出、体异步」：正文尚未就绪时先画出状态行与全部响应头，正文位置内联显示加载中或重试。
+  if(_respLite && !_respPrev){
+    const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+    if(f._respBodyLoadErr){
+      rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }))} <button type="button" class="btn sm" data-qd-raw-retry="resp">${esc(QI18N.t('dr.retry_load'))}</button></span></div>`);
+    } else {
+      const sz = Number(f.respBodySize || f.respSize || 0);
+      const szLbl = sz > 0 && typeof fmtSize === 'function' ? fmtSize(sz) : '';
+      const msg = szLbl ? QI18N.t('dr.raw_body_loading', { size: szLbl }) : QI18N.t('dr.raw_body_loading_short');
+      rows.push(`<div class="rawrow rawrow-state" aria-busy="true"><span class="rawln"></span><span class="rawtext"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span></div>`);
+    }
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+  }
+  if(!_respPrev && !f._largeRawLoaded && respBodyOver(f, LARGE_RAW_MAX)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln"></span><span class="rawtext rh-oversize" id="respRawLarge" data-tip="${esc(QI18N.t('df.dblclick_big_text'))}">&lt;...&gt;</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
   }
+  const _previewBar = (_respPrev && typeof renderPreviewFooterHTML === 'function')
+    ? renderPreviewFooterHTML('resp', f, bodyFull.length, Number(f._respBodyPreviewTotal || f.respBodySize || f.respSize || 0))
+    : '';
   const lineCnt = qhlRawLineCount(bodyFull);
   // 非折行大原始响应走行虚拟化（保留彩色状态行与头部），彻底消除切大响应时全量 flex 行与超长单行的数百毫秒 paint 卡顿。
   if(!wantWrap && lineCnt <= QHL_RAW_MAX_LINES && (bodyFull.length > VIEW_MAX || lineCnt > RAW_VIRT_MIN_LINES)){
     const fullText = headRawLines.join('\n') + '\n' + bodyFull;
-    return `<div class="det-scroll">${renderVirtualBodyView(fullText, 'raw', _clsResp.lang, { headHtml })}</div>`;
+    return `<div class="det-scroll">${renderVirtualBodyView(fullText, 'raw', _clsResp.lang, { headHtml })}${_previewBar}</div>`;
   }
   if(lineCnt > QHL_RAW_MAX_LINES || bodyFull.length > QHL_RAW_COLOR_MAX){
     const _rawRes = buildRawText(f, false);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}">${renderPlainTextHTML(_rawRes, 'http',
-      bodyFull ? _rawRes.length - bodyFull.length : 0, _clsResp.lang)}</div>`;
+      bodyFull ? _rawRes.length - bodyFull.length : 0, _clsResp.lang)}${_previewBar}</div>`;
   }
   const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
   const n = headHtml.length + 1;
@@ -2124,7 +2143,7 @@ function renderRespRawText(f, opts){
     const jid = qhlRegisterAsyncJob({ kind: 'raw', text: srcFull, rawLines: rawBodyLines, lang: _langResp || 'plain', capped: false, cacheKey: cKey, lineOffset: n - 1 });
     const firstEnd = Math.min(rawBodyLines.length, QHL_MOUNT_FIRST);
     const previewRows = buildRawRowsHTML(rawBodyLines, null, 0, firstEnd, 'plain', n - 1);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}<div class="qhl-async-wrap" data-qhl-job="${jid}">${previewRows}</div></div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}<div class="qhl-async-wrap" data-qhl-job="${jid}">${previewRows}</div></div>${_previewBar}</div>`;
   }
   const _cappedBig = srcFull.length > QHL_RAW_COLOR_MAX;
   const _lines = cHit
@@ -2135,13 +2154,13 @@ function renderRespRawText(f, opts){
   if(rawBodyLines.length > QHL_MOUNT_FIRST + 100 && typeof qhlRegisterChunkJob === 'function'){
     const cid = qhlRegisterChunkJob({ kind: 'raw', rawLines: rawBodyLines, hlLines: _lines, startIdx: QHL_MOUNT_FIRST, lang: _langResp || 'plain', lineOffset: n - 1 });
     const firstRows = buildRawRowsHTML(rawBodyLines, _lines, 0, QHL_MOUNT_FIRST, _langResp, n - 1);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}<div class="qhl-async-wrap" data-qhl-chunk="${cid}">${firstRows}</div></div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}<div class="qhl-async-wrap" data-qhl-chunk="${cid}">${firstRows}</div></div>${_previewBar}</div>`;
   }
   for(let i = 0; i < rawBodyLines.length; i++){
     const inner = qhlLineHtmlWithCap(rawBodyLines[i], _lines[i], _langResp);
     rows.push(`<div class="rawrow"><span class="rawln">${n + i}</span><span class="rawtext">${inner || ' '}</span></div>`);
   }
-  return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+  return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div>${_previewBar}</div>`;
 }
 
 

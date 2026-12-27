@@ -146,6 +146,9 @@
   "mobile.collab.edit_ext_title": {
     "desc": "编辑外部代理弹窗标题"
   },
+  "mobile.collab.edit_target_title": {
+    "desc": "编辑已保存协同或外部代理目标的弹窗标题"
+  },
   "mobile.collab.ep_active_badge": {
     "desc": "当前",
     "platforms": [
@@ -293,6 +296,9 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:528"
   },
+  "mobile.collab.more_options": {
+    "desc": "添加目标表单中可折叠高级选项标题"
+  },
   "mobile.collab.no_lan_found": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:546"
@@ -321,6 +327,15 @@
   "mobile.collab.password_label": {
     "desc": "外部代理认证密码输入框标签"
   },
+  "mobile.collab.picker_title": {
+    "desc": "抓包页快捷切换目标底部弹窗标题"
+  },
+  "mobile.collab.probe_any_fail_msg": {
+    "desc": "统一探测目标失败后的确认弹窗正文"
+  },
+  "mobile.collab.probe_any_fail_title": {
+    "desc": "统一探测目标失败后的确认弹窗标题"
+  },
   "mobile.collab.probe_fail_msg": {
     "desc": "外部代理握手探测失败询问是否仍要保存"
   },
@@ -343,6 +358,9 @@
   "mobile.collab.refresh_lan_tip": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:387"
+  },
+  "mobile.collab.refresh_status_tip": {
+    "desc": "模式切换面板与目标选择弹窗顶部的手动刷新在线状态按钮提示"
   },
   "mobile.collab.remove_btn": {
     "legacy": true,
@@ -461,6 +479,21 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:535"
   },
+  "mobile.collab.status_checking": {
+    "desc": "协同目标状态胶囊：正在探测目标在线状态"
+  },
+  "mobile.collab.status_offline": {
+    "desc": "协同目标状态胶囊：目标当前离线或不可达"
+  },
+  "mobile.collab.status_online": {
+    "desc": "协同目标状态胶囊：桌面端在线抓包中或外部代理可达"
+  },
+  "mobile.collab.status_online_latency": {
+    "desc": "协同目标状态胶囊：外部代理在线并展示探测延迟"
+  },
+  "mobile.collab.status_standby": {
+    "desc": "协同目标状态胶囊：桌面端在线但未开启抓包"
+  },
   "mobile.collab.switch_to_ext_action": {
     "desc": "协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮"
   },
@@ -487,6 +520,9 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:715"
   },
+  "mobile.collab.target_updated_toast": {
+    "desc": "编辑目标成功后的轻提示"
+  },
   "mobile.collab.title": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:384"
@@ -508,6 +544,9 @@
   },
   "mobile.collab.type_qing": {
     "desc": "协同页添加目标类型切换：Qing 桌面端"
+  },
+  "mobile.collab.unified_desc": {
+    "desc": "统一协同与外部代理表单顶部说明"
   },
   "mobile.collab.username_hint": {
     "desc": "外部代理认证用户名提示"

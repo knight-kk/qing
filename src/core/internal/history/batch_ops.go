@@ -160,6 +160,7 @@ func (s *Store) commitAutoDeltaLocked(b *Batch, delta []*proxy.Flow, flowDelta i
 		ListReady:              false, // 已有增量变更，旧 list.json 不再直接命中
 		ListNdjsonReady:        hasListND,
 		ListV2:                 hasListND,
+		ListV3:                 hasListND,
 		DirBytes:               b.SizeBytes,
 	}
 	s.writeMetaDiskFull(b.ID, dm)
@@ -375,14 +376,22 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 	}
 	closeWindow() // 索引提交前关窗：此后所有读都走 s.mu，必见完整新快照
 
-	// 定时自动保存且本批已有基础索引时走增量追加，不再整包重写几十 MB batch.json / list.json。
+	// 定时自动保存且本批已有基础索引且 list.ndjson 已升级为 V3 时走增量追加，
+	// 避免旧 V2 批次出现前半段缺计数、后半段带计数的混合索引。
 	if isAutoSaveReason(in.Reason) && hasBaseBatch && hasListND {
-		// flowDelta 已在上方并入 b.SizeBytes，此处仅修正顶层索引文件差值。
-		if err := s.commitAutoDeltaLocked(b, delta, 0); err != nil {
-			return nil, res, err
+		var dm batchMetaDisk
+		listV3Ready := false
+		if mdata, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil && json.Unmarshal(mdata, &dm) == nil {
+			listV3Ready = dm.ListV3
 		}
-		s.upsertBatchesIndex(b)
-		return b, res, nil
+		if listV3Ready {
+			// flowDelta 已在上方并入 b.SizeBytes，此处仅修正顶层索引文件差值。
+			if err := s.commitAutoDeltaLocked(b, delta, 0); err != nil {
+				return nil, res, err
+			}
+			s.upsertBatchesIndex(b)
+			return b, res, nil
+		}
 	}
 	if err := s.saveBatchWithTopDeltaLocked(b, isNewBatch); err != nil {
 		return nil, res, err

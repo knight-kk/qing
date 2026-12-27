@@ -924,14 +924,13 @@ function syncOlderBtn(){
 async function loadOlderFlows(){
   if(_older.busy || _older.done) return;
   if(typeof isBatchTab === 'function' && isBatchTab()) return;
-  if(!state.coreOnline){ toast(QI18N.t('common.core_offline')); return; }
   const oldest = state.flows[0];
   if(!oldest){ toast(QI18N.t('fl.list_empty')); return; }
   _older.busy = true; syncOlderBtn();
   try{
     const url = CORE + '/api/flows?limit=' + PAGE_OLDER + '&before=' + encodeURIComponent(oldest.id);
-    const r = await fetch(url, { cache: 'no-store' });
-    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const r = await coreFetch(url, { cache: 'no-store' });
+    if(!r.ok) throw await coreReadError(r, 'GET', url);
     const arr = await r.json();
     const list = Array.isArray(arr) ? arr : [];
     if(!list.length){ _older.done = true; toast(QI18N.t('fl.no_older')); }

@@ -111,6 +111,18 @@
   "mobile.cert.err_exit_code_fmt": {
     "desc": "原始错误详情中的退出码前缀"
   },
+  "mobile.cert.err_hint_delete_empty": {
+    "desc": "未选中有效证书文件错误建议"
+  },
+  "mobile.cert.err_hint_delete_failed": {
+    "desc": "移除证书失败建议"
+  },
+  "mobile.cert.err_hint_delete_partial": {
+    "desc": "批量移除证书部分失败建议"
+  },
+  "mobile.cert.err_hint_delete_protected": {
+    "desc": "受保护证书删除被拦截建议"
+  },
   "mobile.cert.err_hint_desk_401_403": {
     "desc": "桌面端拒绝访问的处理建议"
   },
@@ -204,11 +216,26 @@
   "mobile.cert.err_hint_root_not_found": {
     "desc": "未检测到 Root 权限的处理建议"
   },
+  "mobile.cert.err_hint_sys_install_failed": {
+    "desc": "Root 系统直装失败建议"
+  },
   "mobile.cert.err_manual_hint": {
     "desc": "未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数"
   },
   "mobile.cert.err_manual_title": {
     "desc": "未找到 Root 命令行并导出模块包后的引导标题"
+  },
+  "mobile.cert.err_reason_delete_empty": {
+    "desc": "未选中有效证书文件错误标题"
+  },
+  "mobile.cert.err_reason_delete_failed": {
+    "desc": "移除证书失败标题"
+  },
+  "mobile.cert.err_reason_delete_partial": {
+    "desc": "批量移除证书部分失败标题"
+  },
+  "mobile.cert.err_reason_delete_protected": {
+    "desc": "受保护证书删除被拦截标题"
   },
   "mobile.cert.err_reason_desk_401_403": {
     "desc": "拉取桌面端 CA 报错：HTTP 401/403 拒绝访问"
@@ -302,6 +329,9 @@
   },
   "mobile.cert.err_reason_root_not_found": {
     "desc": "证书操作报错：未检测到 Root 权限"
+  },
+  "mobile.cert.err_reason_sys_install_failed": {
+    "desc": "Root 系统直装失败标题"
   },
   "mobile.cert.expand_addrs_tip": {
     "desc": "展开查看全部 {count} 个关联地址",
@@ -557,6 +587,9 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:871"
   },
+  "mobile.cert.prog_busy_toast": {
+    "desc": "全局单任务互斥提示文案"
+  },
   "mobile.cert.prog_collapse_hint": {
     "desc": "证书进度弹窗底部提示点击空白处收起为可拖动浮窗"
   },
@@ -566,11 +599,56 @@
   "mobile.cert.prog_expand_tip": {
     "desc": "证书进度小浮窗展开提示"
   },
+  "mobile.cert.prog_pill_clean_stale": {
+    "desc": "收起态小浮窗标题：清理失效证书进度"
+  },
+  "mobile.cert.prog_pill_clear_bypass": {
+    "desc": "收起态小浮窗标题：清空自动绕过列表进度"
+  },
+  "mobile.cert.prog_pill_clear_flows": {
+    "desc": "收起态小浮窗标题：清空抓包列表进度"
+  },
+  "mobile.cert.prog_pill_delete": {
+    "desc": "收起态小浮窗标题：移除证书进度"
+  },
+  "mobile.cert.prog_pill_export_cert": {
+    "desc": "收起态小浮窗标题：导出证书进度"
+  },
+  "mobile.cert.prog_pill_export_data": {
+    "desc": "收起态小浮窗标题：导出数据进度"
+  },
   "mobile.cert.prog_pill_flash": {
     "desc": "刷入模块小浮窗主文案，含百分比参数"
   },
+  "mobile.cert.prog_pill_history_clear": {
+    "desc": "收起态小浮窗标题：清理历史进度"
+  },
+  "mobile.cert.prog_pill_history_delete": {
+    "desc": "收起态小浮窗标题：批量删除历史进度"
+  },
+  "mobile.cert.prog_pill_history_snapshot": {
+    "desc": "收起态小浮窗标题：保存历史快照进度"
+  },
   "mobile.cert.prog_pill_hot_update": {
     "desc": "热更新证书小浮窗主文案，含百分比参数"
+  },
+  "mobile.cert.prog_pill_import_data": {
+    "desc": "收起态小浮窗标题：导入数据进度"
+  },
+  "mobile.cert.prog_pill_regen_ca": {
+    "desc": "收起态小浮窗标题：重新生成根 CA 进度"
+  },
+  "mobile.cert.prog_pill_replay_flow": {
+    "desc": "收起态小浮窗标题：重放请求进度"
+  },
+  "mobile.cert.prog_pill_storage_migrate": {
+    "desc": "收起态小浮窗标题：迁移存储目录进度"
+  },
+  "mobile.cert.prog_pill_system_install": {
+    "desc": "收起态小浮窗标题：Root 直装系统证书进度"
+  },
+  "mobile.cert.prog_stage_check_protected": {
+    "desc": "移除证书阶段：校验本机与已配对桌面端受保护证书"
   },
   "mobile.cert.prog_stage_check_root": {
     "desc": "证书操作进度阶段：检查 Root 权限"
@@ -578,11 +656,32 @@
   "mobile.cert.prog_stage_clean_stale": {
     "desc": "证书操作进度阶段：清理过期或孤立证书"
   },
+  "mobile.cert.prog_stage_clear_bypass": {
+    "desc": "清空 SSL 自动绕过记录阶段文案"
+  },
+  "mobile.cert.prog_stage_clear_flows": {
+    "desc": "清空抓包列表阶段文案"
+  },
+  "mobile.cert.prog_stage_clear_history": {
+    "desc": "历史清空或清理过期阶段文案"
+  },
+  "mobile.cert.prog_stage_delete_cert": {
+    "desc": "移除证书阶段：执行模块与系统目录删除并热撤销"
+  },
+  "mobile.cert.prog_stage_delete_history": {
+    "desc": "历史批量删除阶段文案"
+  },
   "mobile.cert.prog_stage_done": {
     "desc": "证书操作进度阶段：已完成"
   },
+  "mobile.cert.prog_stage_export_cert": {
+    "desc": "导出证书阶段文案"
+  },
   "mobile.cert.prog_stage_failed": {
     "desc": "证书操作进度阶段：失败"
+  },
+  "mobile.cert.prog_stage_fetch_data": {
+    "desc": "数据导出阶段 1：从内核获取并打包"
   },
   "mobile.cert.prog_stage_fetch_desktop_ca": {
     "desc": "证书操作进度阶段：拉取桌面端根 CA"
@@ -596,8 +695,17 @@
   "mobile.cert.prog_stage_inspect_module": {
     "desc": "证书操作进度阶段：检测模块与证书"
   },
+  "mobile.cert.prog_stage_migrate_storage": {
+    "desc": "存储目录迁移阶段文案"
+  },
   "mobile.cert.prog_stage_pack_module": {
     "desc": "证书操作进度阶段：打包模块"
+  },
+  "mobile.cert.prog_stage_parse_file": {
+    "desc": "数据导入阶段 1：解析文件内容"
+  },
+  "mobile.cert.prog_stage_partial": {
+    "desc": "部分失败态阶段副标题"
   },
   "mobile.cert.prog_stage_patch_scripts": {
     "desc": "证书操作进度阶段：修补模块脚本兼容性"
@@ -605,8 +713,44 @@
   "mobile.cert.prog_stage_prepare": {
     "desc": "证书操作进度阶段：准备中"
   },
+  "mobile.cert.prog_stage_regen_ca": {
+    "desc": "重生成根 CA 阶段文案"
+  },
+  "mobile.cert.prog_stage_replay_flow": {
+    "desc": "单条重放阶段文案"
+  },
+  "mobile.cert.prog_stage_save_rules": {
+    "desc": "规则导入阶段 2：持久化写入内核"
+  },
+  "mobile.cert.prog_stage_save_snapshot": {
+    "desc": "保存历史快照阶段文案"
+  },
+  "mobile.cert.prog_stage_system_mount": {
+    "desc": "Root 系统直装阶段：挂载并写入系统信任库"
+  },
+  "mobile.cert.prog_stage_write_file": {
+    "desc": "数据导出阶段 2：写入本地存储并拉起分享"
+  },
+  "mobile.cert.prog_title_clean_stale": {
+    "desc": "全局进度浮窗标题：清理过期或无主证书"
+  },
+  "mobile.cert.prog_title_clear_bypass": {
+    "desc": "全局进度浮窗标题：清空 SSL 自动绕过列表"
+  },
+  "mobile.cert.prog_title_clear_flows": {
+    "desc": "全局进度浮窗标题：清空当前抓包列表"
+  },
+  "mobile.cert.prog_title_delete": {
+    "desc": "全局进度浮窗标题：移除证书"
+  },
   "mobile.cert.prog_title_done": {
     "desc": "证书操作进度弹窗完成标题"
+  },
+  "mobile.cert.prog_title_export_cert": {
+    "desc": "全局进度浮窗标题：导出或拉取证书"
+  },
+  "mobile.cert.prog_title_export_data": {
+    "desc": "全局进度浮窗标题：导出抓包或规则数据"
   },
   "mobile.cert.prog_title_failed": {
     "desc": "证书操作进度弹窗失败标题"
@@ -614,8 +758,35 @@
   "mobile.cert.prog_title_flash": {
     "desc": "证书模块刷入进度弹窗标题"
   },
+  "mobile.cert.prog_title_history_clear": {
+    "desc": "全局进度浮窗标题：清空或清理过期历史记录"
+  },
+  "mobile.cert.prog_title_history_delete": {
+    "desc": "全局进度浮窗标题：批量删除历史记录"
+  },
+  "mobile.cert.prog_title_history_snapshot": {
+    "desc": "全局进度浮窗标题：保存当前抓包为历史快照"
+  },
   "mobile.cert.prog_title_hot_update": {
     "desc": "证书免重启热更新进度弹窗标题"
+  },
+  "mobile.cert.prog_title_import_data": {
+    "desc": "全局进度浮窗标题：导入抓包或规则数据"
+  },
+  "mobile.cert.prog_title_partial": {
+    "desc": "全局进度浮窗标题：任务部分成功且存在失败项"
+  },
+  "mobile.cert.prog_title_regen_ca": {
+    "desc": "全局进度浮窗标题：重新生成本机根 CA"
+  },
+  "mobile.cert.prog_title_replay_flow": {
+    "desc": "全局进度浮窗标题：重放单条请求"
+  },
+  "mobile.cert.prog_title_storage_migrate": {
+    "desc": "全局进度浮窗标题：迁移抓包与历史存储目录"
+  },
+  "mobile.cert.prog_title_system_install": {
+    "desc": "全局进度浮窗标题：Root 直装系统级证书"
   },
   "mobile.cert.reboot_btn": {
     "legacy": true,
@@ -745,6 +916,15 @@
   "mobile.cert.system_active_verified": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:455"
+  },
+  "mobile.cert.task_generic_fail_hint": {
+    "desc": "通用任务失败时的默认建议提示"
+  },
+  "mobile.cert.task_partial_history_hint": {
+    "desc": "批量删除历史部分失败建议"
+  },
+  "mobile.cert.task_partial_history_title": {
+    "desc": "批量删除历史部分失败标题"
   },
   "mobile.cert.title": {
     "legacy": true,

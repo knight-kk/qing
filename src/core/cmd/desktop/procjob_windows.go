@@ -68,7 +68,7 @@ func installProcessJobGuard() error {
 	return appJobErr
 }
 
-// startDetachedCommand 启动希望独立于 qing 生命周期的外部程序（如 explorer.exe）。
+// startDetachedCommand 启动希望独立于 qing 生命周期的外部程序（如控制台子命令）。
 // 优先带 CREATE_BREAKAWAY_FROM_JOB 脱离当前 Job；若上层宿主 Job（如受限沙箱/IDE 终端）
 // 禁止脱离导致启动失败，则自动回退为普通 HideWindow 启动。
 func startDetachedCommand(name string, args ...string) error {
@@ -82,5 +82,33 @@ func startDetachedCommand(name string, args ...string) error {
 	}
 	fallback := exec.Command(name, args...)
 	fallback.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return fallback.Start()
+}
+
+// buildExplorerRevealCmdLine 构造 explorer.exe 原始命令行。
+// 不经 Go 的 EscapeArg：否则 "/select," + abs 在路径含空格时会变成 `"/select,C:\..."`，
+// explorer.exe 无法解析该参数而静默退出。
+func buildExplorerRevealCmdLine(absPath string, isDir bool) string {
+	if isDir {
+		return `explorer.exe "` + absPath + `"`
+	}
+	return `explorer.exe /select,"` + absPath + `"`
+}
+
+// startDetachedGUI 启动脱离当前 Job 的 GUI 外部程序（如 explorer.exe）。
+// 不设置 HideWindow，避免资源管理器主窗口被 SW_HIDE 隐藏或无法置顶。
+func startDetachedGUI(name string, rawCmdLine string) error {
+	c := exec.Command(name)
+	c.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:       rawCmdLine,
+		CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB,
+	}
+	if err := c.Start(); err == nil {
+		return nil
+	}
+	fallback := exec.Command(name)
+	fallback.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine: rawCmdLine,
+	}
 	return fallback.Start()
 }

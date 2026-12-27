@@ -1,7 +1,6 @@
 package uisrv
 
 import (
-	"qing/core/internal/i18n"
 	"bytes"
 	"context"
 	"crypto/x509"
@@ -12,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
 	"runtime"
 	"sort"
@@ -27,6 +27,7 @@ func (a *Server) registerToolRoutes() {
 	a.mux.HandleFunc("/api/cert/android-devices", a.handleAndroidCertDevices)
 	a.mux.HandleFunc("/api/cert/p12", a.handleCertP12)
 	a.mux.HandleFunc("/api/codec", a.handleCodec)
+	a.mux.HandleFunc("/api/qr/decode", a.handleQRDecode)
 	a.mux.HandleFunc("/api/terminal/curl", a.handleTerminalCurl)
 	a.mux.HandleFunc("/api/reverseproxy", a.handleReverseProxy)
 	a.mux.HandleFunc("/api/ipquery", a.handleIPQuery)
@@ -61,7 +62,7 @@ func (a *Server) handleCertInstallJava(w http.ResponseWriter, r *http.Request) {
 	keytool, jdkHome, err := findKeytool()
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":    false,
+			"ok":   false,
 			"code": "JAVA_KEYTOOL_MISSING", "error": a.tReq(r, i18n.KeyCoreErrJavaKeytoolMissing, "err", err.Error()),
 		})
 		return

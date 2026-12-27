@@ -24,6 +24,7 @@ on:
       - "frontend/**"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
+      - "i18n/**"
       - "scripts/**"
       - ".github/release-notes-footer.md"
       - ".github/workflows/crosscheck.yml"
@@ -38,6 +39,7 @@ on:
       - "frontend/**"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
+      - "i18n/**"
       - "scripts/**"
       - ".github/release-notes-footer.md"
       - ".github/workflows/crosscheck.yml"
@@ -130,6 +132,16 @@ jobs:
         with:
           go-version: "1.27.x"
           cache-dependency-path: src/core/go.sum
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 安装 OpenCC 并执行多语言词典发布门禁
+        run: |
+          python3 -m pip install opencc==1.4.2
+          python3 scripts/check-i18n.py --release
 
       - name: 校验版本号与更新说明规范
         run: python3 scripts/release-notes.py --check

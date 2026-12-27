@@ -19,6 +19,7 @@ LOCALES_JSON = I18N_DIR / "locales.json"
 CONFIG_JSON = I18N_DIR / "config.json"
 
 SEGMENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_OPENCC_CACHE: dict[str, Any] = {}
 ALL_PLATFORMS = ("web", "go", "flutter", "android")
 
 
@@ -105,6 +106,9 @@ class LocaleEntry:
     status: str = "beta"
     pseudo: bool = False
     hidden: bool = False
+    # Derived locales are machine-converted from another locale (e.g. zh-TW from zh-CN via OpenCC);
+    # only hand-tuned exceptions live on disk as overrides.
+    derive: dict[str, Any] | None = None
 
 
 @dataclass
@@ -119,7 +123,13 @@ class I18nProject:
     meta: dict[str, dict[str, Any]] = field(default_factory=dict)
     meta_files: dict[str, str] = field(default_factory=dict)  # key -> relpath
     state: dict[str, dict[str, str]] = field(default_factory=dict)  # loc -> key -> sha12
+    overrides: dict[str, dict[str, str]] = field(default_factory=dict)  # derived loc -> key -> text
+    derived_auto: dict[str, dict[str, str]] = field(default_factory=dict)  # derived loc -> key -> converted text
     load_errors: list[str] = field(default_factory=list)
+
+    def is_derived(self, code: str) -> bool:
+        entry = self.locale_map().get(code)
+        return bool(entry and entry.derive)
 
     def locale_map(self) -> dict[str, LocaleEntry]:
         return {l.code: l for l in self.locales}
@@ -197,6 +207,7 @@ def load_project() -> I18nProject:
                 status=item.get("status", "beta"),
                 pseudo=bool(item.get("pseudo", False)),
                 hidden=bool(item.get("hidden", False)),
+                derive=item.get("derive") or None,
             )
         )
 
@@ -210,7 +221,7 @@ def load_project() -> I18nProject:
     )
 
     for entry in locales:
-        if entry.pseudo:
+        if entry.pseudo or entry.derive:
             continue
         loc_dir = I18N_DIR / entry.code
         proj.messages[entry.code] = {}
@@ -256,6 +267,10 @@ def load_project() -> I18nProject:
                 proj.meta[k] = v
                 proj.meta_files[k] = rel
 
+    for entry in locales:
+        if entry.derive and not entry.pseudo:
+            _load_derived(proj, entry, errors)
+
     if STATE_DIR.is_dir():
         for entry in locales:
             if entry.pseudo or entry.code == proj.source:
@@ -270,3 +285,85 @@ def load_project() -> I18nProject:
                     errors.append(f"[state] JSON 解析失败 i18n/.state/{entry.code}.json: {exc}")
 
     return proj
+
+
+def derive_paths(entry: LocaleEntry) -> tuple[Path, Path]:
+    d = entry.derive or {}
+    terms = I18N_DIR / str(d.get("terms") or f"{entry.code}.terms.json")
+    overrides = I18N_DIR / str(d.get("overrides") or f"{entry.code}.overrides.json")
+    return terms, overrides
+
+
+def make_converter(entry: LocaleEntry, errors: list[str]):
+    """Return text -> derived text, or None when the engine is unavailable."""
+    d = entry.derive or {}
+    engine = d.get("engine", "opencc")
+    if engine != "opencc":
+        errors.append(f"[derive] {entry.code} 不支持的派生引擎 '{engine}'")
+        return None
+    cfg = str(d.get("config", "s2twp"))
+    want = str(d.get("engineVersion", "")).strip()
+    try:
+        import opencc  # type: ignore
+        from importlib.metadata import version as _pkg_version
+    except ImportError:
+        pin = f"=={want}" if want else ""
+        errors.append(f"[derive] {entry.code} 需要 OpenCC：pip install opencc{pin}")
+        return None
+    try:
+        got = _pkg_version("opencc")
+    except Exception:
+        got = ""
+    # Different dictionary versions produce different text, which would show up as drift in generated catalogs.
+    if want and got and got != want:
+        errors.append(f"[derive] OpenCC 版本 {got} 与约定 {want} 不一致：pip install opencc=={want}")
+        return None
+    cc = _OPENCC_CACHE.get(cfg)
+    if cc is None:
+        cc = opencc.OpenCC(cfg)
+        _OPENCC_CACHE[cfg] = cc
+    terms_path, _ = derive_paths(entry)
+    rules: list[tuple[re.Pattern[str], str]] = []
+    if terms_path.is_file():
+        try:
+            raw = json.loads(terms_path.read_text(encoding="utf-8"))
+            for item in raw:
+                rules.append((re.compile(item[0]), item[1]))
+        except Exception as exc:
+            errors.append(f"[derive] 术语补丁表解析失败 {terms_path.name}: {exc}")
+            return None
+
+    def convert(text: str) -> str:
+        out = cc.convert(text)
+        for rx, repl in rules:
+            out = rx.sub(repl, out)
+        return out
+
+    return convert
+
+
+def _load_derived(proj: I18nProject, entry: LocaleEntry, errors: list[str]) -> None:
+    base = str((entry.derive or {}).get("from", proj.source))
+    src_msgs = proj.messages.get(base, {})
+    _, ov_path = derive_paths(entry)
+    overrides: dict[str, str] = {}
+    if ov_path.is_file():
+        try:
+            data = json.loads(ov_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                overrides = {str(k): str(v) for k, v in data.items()}
+            else:
+                errors.append(f"[derive] 顶层必须是对象: i18n/{ov_path.name}")
+        except Exception as exc:
+            errors.append(f"[derive] JSON 解析失败 i18n/{ov_path.name}: {exc}")
+    proj.overrides[entry.code] = overrides
+    convert = make_converter(entry, errors)
+    auto: dict[str, str] = {}
+    msgs: dict[str, str] = {}
+    if convert is not None:
+        for k, v in src_msgs.items():
+            auto[k] = convert(v)
+            msgs[k] = overrides.get(k) or auto[k]
+    proj.derived_auto[entry.code] = auto
+    proj.messages[entry.code] = msgs
+    proj.key_files[entry.code] = dict(proj.key_files.get(base, {}))

@@ -260,7 +260,7 @@ function gwNormalizeOrder(){ if(state.gw) state.gw.gateways = gwFlatten(); }
 
 async function gwLoad(){
   try{
-    const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
+    const r = await coreFetch(CORE + '/api/gateway', { cache:'no-store' });
     if(!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     state.gw = { enabled: j.enabled === true,
@@ -291,7 +291,7 @@ async function gwSave(silent){
     // 广播给主窗口：顶栏图标与 tooltip 要跟着变（对齐断点/重写的跨窗口同步做法）
     if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
     return true;
-  }catch(e){ toast(QI18N.t('gw.save_msg', { msg: coreErrText(e) })); return false; }
+  }catch(e){ toastError(QI18N.t('gw.save_msg', { msg: coreErrText(e) }), e); return false; }
 }
 
 // 条目行。文件夹内的条目多缩进一级（与断点列表同款）。
@@ -579,7 +579,7 @@ async function gwLoadKnownApps(force){
   if(_gwKnownAppsReq) return _gwKnownAppsReq;
   _gwKnownAppsReq = (async () => {
     try{
-      const r = await fetch(CORE + '/api/apps', { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/apps', { cache: 'no-store' });
       if(!r.ok) return _gwKnownApps;
       const j = await r.json();
       if(j && Array.isArray(j.apps)){
@@ -1878,7 +1878,7 @@ async function gwDeleteRow(id){
 // 主窗口不持有整份网关配置，按需拉取一次即可（菜单里要列规则名与勾选态）。
 async function gwQuickLoad(){
   try{
-    const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
+    const r = await coreFetch(CORE + '/api/gateway', { cache:'no-store' });
     if(!r.ok) return null;
     return await r.json();
   }catch(e){ return null; }
@@ -2220,6 +2220,32 @@ async function initQRWindow(){
   applyThemeFromLocalOrSSR();
   try{ await syncThemeAfterSSR(); }catch(e){}
 
+  const genWrap = $('#qwGenWrap');
+  const decWrap = $('#qwDecodeWrap');
+  const genActs = $('#qwGenActs');
+  const modeSeg = $('#qwModeSeg');
+  let curMode = 'encode';
+  const applyMode = (m, animate) => {
+    curMode = (m === 'decode') ? 'decode' : 'encode';
+    if(genWrap) genWrap.hidden = curMode !== 'encode';
+    if(decWrap) decWrap.hidden = curMode !== 'decode';
+    if(genActs) genActs.hidden = curMode !== 'encode';
+    if(window.QTOOLS && typeof QTOOLS.syncSeg === 'function'){
+      QTOOLS.syncSeg(modeSeg, curMode, 'data-qrmode', !!animate);
+    } else if(modeSeg){
+      modeSeg.querySelectorAll('.qseg-btn').forEach(b => b.classList.toggle('on', b.getAttribute('data-qrmode') === curMode));
+    }
+  };
+  if(modeSeg){
+    if(window.QTOOLS && typeof QTOOLS.bindSeg === 'function'){
+      QTOOLS.bindSeg(modeSeg, 'data-qrmode', curMode, (m) => applyMode(m, true));
+    } else {
+      modeSeg.querySelectorAll('.qseg-btn').forEach(b => {
+        b.onclick = () => applyMode(b.getAttribute('data-qrmode'), true);
+      });
+    }
+  }
+
   const ta = $('#qwInput');
   if(ta){
     ta.oninput = qrPaint;
@@ -2227,7 +2253,97 @@ async function initQRWindow(){
     const ec = $('#qwEcc');  if(ec) ec.onchange = qrPaint;
     const dl = $('#qwDown'); if(dl) dl.onclick = qrSavePNG;
   }
-  window.addEventListener('storage', function(e){ if(e && e.key === QR_URL_KEY) qrLoadFromSignal(); });
+
+  // 离线二维码图片识别（支持选择文件 / 拖拽图片 / Ctrl+V 粘贴截图）
+  const drop = $('#qwDecDrop');
+  const fileInp = $('#qwDecFile');
+  const pickBtn = $('#qwDecPick');
+  const thumb = $('#qwDecThumb');
+  const hint = $('#qwDecHint');
+  const decErr = $('#qwDecErr');
+  const decOut = $('#qwDecOut');
+  const decCopy = $('#qwDecCopy');
+  const decOpen = $('#qwDecOpenUrl');
+
+  const decodeFile = async (file) => {
+    if(!file) return;
+    applyMode('decode', false);
+    if(decErr) decErr.hidden = true;
+    if(hint) hint.textContent = QI18N.t('tp.qr_decoding');
+    try{
+      const dataUrl = await new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onload = () => resolve(String(rd.result || ''));
+        rd.onerror = () => reject(new Error('read image failed'));
+        rd.readAsDataURL(file);
+      });
+      if(thumb){ thumb.src = dataUrl; thumb.hidden = false; }
+      const r = await coreFetch(CORE + '/api/qr/decode', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ imageB64: dataUrl }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if(!j || !j.ok){
+        if(decOut) decOut.value = '';
+        if(decOpen) decOpen.hidden = true;
+        if(decErr){ decErr.textContent = (j && j.error) || QI18N.t('tw2.unknown_err'); decErr.hidden = false; }
+        if(hint) hint.textContent = QI18N.t('tp.qr_drop_hint');
+        return;
+      }
+      const txt = String(j.text || '');
+      if(decOut) decOut.value = txt;
+      if(decOpen) decOpen.hidden = !/^https?:\/\//i.test(txt.trim());
+      if(hint) hint.textContent = file.name || QI18N.t('tp.qr_drop_hint');
+    }catch(e){
+      if(decErr){ decErr.textContent = coreErrText(e); decErr.hidden = false; }
+      if(hint) hint.textContent = QI18N.t('tp.qr_drop_hint');
+    }
+  };
+
+  if(pickBtn && fileInp) pickBtn.onclick = (e) => { e.stopPropagation(); fileInp.click(); };
+  if(fileInp) fileInp.onchange = () => decodeFile(fileInp.files && fileInp.files[0]);
+  if(drop){
+    drop.onclick = () => fileInp && fileInp.click();
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault(); drop.classList.remove('over');
+      decodeFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+  }
+  if(decCopy) decCopy.onclick = () => copyText((decOut && decOut.value) || '', QI18N.t('common.copied'));
+  if(decOpen) decOpen.onclick = () => {
+    const u = (decOut && decOut.value || '').trim();
+    if(!/^https?:\/\//i.test(u)) return;
+    coreFetch(CORE + '/api/open-url', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ url: u }),
+    }).catch(() => {});
+  };
+  document.addEventListener('paste', (e) => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for(let i = 0; i < items.length; i++){
+      if(items[i].type && items[i].type.startsWith('image/')){
+        const f = items[i].getAsFile();
+        if(f){ e.preventDefault(); decodeFile(f); return; }
+      }
+    }
+  });
+
+  if(window.QTOOLS && typeof QTOOLS.consumePreset === 'function'){
+    QTOOLS.consumePreset('qr', (p) => {
+      if(p && (p.mode === 'decode' || p.mode === 'encode')) applyMode(p.mode, false);
+    });
+  }
+
+  window.addEventListener('storage', function(e){
+    if(e && e.key === QR_URL_KEY){
+      applyMode('encode', false);
+      qrLoadFromSignal();
+    }
+  });
 
   qrLoadFromSignal();   // 没有信号时也把计数与空态画出来
   hideBootMask();       // 窗口立刻显示，遮罩在这里淡出（同其它独立窗口）
@@ -2445,7 +2561,7 @@ async function init(){
   // 该结果同时供下面复用，去掉原实现对 /api/proxy/config 的重复拉取。
   let cfgPayload = null;
   try{
-    const cfgr = await fetch(CORE + '/api/proxy/config', {cache:'no-store'});
+    const cfgr = await coreFetch(CORE + '/api/proxy/config', {cache:'no-store'});
     if(cfgr.ok){ cfgPayload = await cfgr.json(); applyConfigLimits(cfgPayload.config || cfgPayload); }
   }catch(e){ console.warn('启动拉取配置设置 maxFlows 上限失败，保留默认 MAX_STATE:', e); } // i18n-ignore: console.warn dev log
 
@@ -2455,12 +2571,12 @@ async function init(){
       // 并行化：rules / capturing / autodecrypt / rewrite config / breakpoints / gateway 彼此无依赖，一次并发拉齐；
       // 每个各自 catch → null，单个失败不连累其余（也仍走外层 catch 的兜底）。
       const batch = await Promise.all([
-        fetch(CORE+'/api/rules').catch(function(){ return null; }),
-        fetch(CORE+'/api/capturing').catch(function(){ return null; }),
-        fetch(CORE+'/api/autodecrypt').catch(function(){ return null; }),
-        fetch(CORE+'/api/rewrite/config', { cache:'no-store' }).catch(function(){ return null; }),
-        fetch(CORE+'/api/breakpoints').catch(function(){ return null; }),
-        fetch(CORE+'/api/gateway', { cache:'no-store' }).catch(function(){ return null; })
+        coreFetch(CORE+'/api/rules').catch(function(){ return null; }),
+        coreFetch(CORE+'/api/capturing').catch(function(){ return null; }),
+        coreFetch(CORE+'/api/autodecrypt').catch(function(){ return null; }),
+        coreFetch(CORE+'/api/rewrite/config', { cache:'no-store' }).catch(function(){ return null; }),
+        coreFetch(CORE+'/api/breakpoints').catch(function(){ return null; }),
+        coreFetch(CORE+'/api/gateway', { cache:'no-store' }).catch(function(){ return null; })
       ]);
       const rr = batch[0], cap = batch[1], ad = batch[2], rwc = batch[3], bpr = batch[4], gwr = batch[5];
       if(rr && rr.ok){
@@ -2539,15 +2655,16 @@ async function init(){
     refreshAppMeta(); // 手机应用信息表（包名→应用名），用于工作台「应用程序」分组
     // 需求：启动时不再弹连接成功提示，静默进入界面（界面本身已是连接成功的证明）
   } else {
-    // 内核离线 → 生成一批模拟数据用于演示界面
-    for(let i=0;i<8;i++) state.flows.push(genMockFlow());
-    setInterval(()=>{
-      const f = genMockFlow();
-      state.flows.push(f);
-      appendFlow(f); // 增量追加
-      if(state.flows.length>120) state.flows.splice(0, state.flows.length-120);
-    }, 2600);
-    toast(QI18N.t('gw.mock_loaded'));
+    // 冷启动拉取失败保持空态，透出真实报错与复制详情按钮，等待后台 probeOnline 自动恢复。
+    const initErr = state.lastCoreProbeError || QI18N.t('err.cat_transport');
+    const initErrObj = state.lastCoreProbeDiagnostic
+      ? { isCoreError: true, message: initErr, diagnostic: state.lastCoreProbeDiagnostic }
+      : new Error(initErr);
+    if(typeof toastError === 'function'){
+      toastError(QI18N.t('err.init_flows_failed', { err: initErr }), initErrObj, { ms: 6000 });
+    } else {
+      toast(QI18N.t('err.init_flows_failed', { err: initErr }), { ms: 6000 });
+    }
   }
   renderList(); renderDetail(); renderRules();
   bootMark('firstRender');

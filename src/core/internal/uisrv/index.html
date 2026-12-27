@@ -45,6 +45,7 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
 <link rel="stylesheet" href="/web/css/rules_hosts.css">
 <link rel="stylesheet" href="/web/css/grpc_proto.css">
 <link rel="stylesheet" href="/web/css/diff_win.css">
+<link rel="stylesheet" href="/web/css/tool_pages.css">
 <link rel="stylesheet" href="/web/css/rules_scripts.css">
 <link rel="stylesheet" href="/web/css/qmenu_tokens.css">
 <link rel="stylesheet" href="/web/css/menus_extra.css">
@@ -90,6 +91,7 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
       '/grpc': ['grpcwin'],
       '/protobuf': ['protobufwin'],
       '/diff': ['diffwin'],
+      '/tool': ['toolpagewin'],
       '/codec': ['codecwin'],
       '/qr': ['qrwin'],
       '/detail': ['detailwin'],
@@ -219,91 +221,40 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 
 <!-- 代理终端 -->
 <div class="tw-page" id="termPage" hidden>
-  <div class="tw-head">
-    <span class="tw-title" data-i18n="win.title.terminalwin">Proxy Terminal</span>
+  <div class="tw-bar">
     <span class="tw-sub" data-i18n="term.sub">Enter a curl command (direct)</span>
     <span class="tw-spacer"></span>
-    <button class="btn sm" id="termClear" type="button" data-i18n="term.clear">Clear Output</button>
+    <button class="btn sm ghost" id="termClear" type="button" data-i18n="term.clear">Clear Output</button>
     <button class="btn sm primary" id="termRun" type="button" data-i18n="term.run">Run</button>
   </div>
-  <textarea id="termCmd" spellcheck="false"
-    placeholder="curl -X POST -H &quot;Content-Type: application/json&quot; -d '{&quot;a&quot;:1}' https://example.com/api"></textarea>
-  <pre id="termOut" data-sel-scope="term-out" data-i18n="term.empty">No output yet</pre>
-  <div class="tw-sub" data-i18n="term.help" data-sc-text>Supports: -X / -H / -d / -u / -k / --compressed / -F / -I.</div>
+  <div class="tw-split-col">
+    <div class="tw-pane tw-pane-cmd">
+      <div class="tw-pane-head">
+        <span class="tw-pane-title" data-i18n="tp.input">Input</span>
+        <span class="tw-pane-hint">Ctrl+Enter</span>
+      </div>
+      <textarea id="termCmd" spellcheck="false"
+        placeholder="curl -X POST -H &quot;Content-Type: application/json&quot; -d '{&quot;a&quot;:1}' https://example.com/api"></textarea>
+    </div>
+    <div class="tp-split-h" id="termSplit"></div>
+    <div class="tw-pane tw-pane-grow">
+      <div class="tw-pane-head">
+        <span class="tw-pane-title" data-i18n="tp.output">Output</span>
+      </div>
+      <pre id="termOut" data-sel-scope="term-out" data-i18n="term.empty">No output yet</pre>
+    </div>
+  </div>
+  <div class="tw-foot" data-i18n="term.help" data-sc-text>Supports: -X / -H / -d / -u / -k / --compressed / -F / -I.</div>
 </div>
 
-<!-- 编解码 -->
-<div class="tw-page" id="codecPage" hidden>
-  <div class="tw-head">
-    <span class="tw-spacer"></span>
-    <div class="row u-row-6">
-      <label class="u-muted-sm" data-i18n="codec.op">Operation</label>
-      <select class="finput" id="codecOp" data-qsel style="width:100px"></select>
-      <label class="u-muted-sm" data-i18n="codec.algo">Algorithm</label>
-      <select class="finput" id="codecAlgo" data-qsel style="width:150px"></select>
-    </div>
-  </div>
-  <div class="codec-params">
-    <div class="row" id="codecKeyRow" hidden>
-      <label data-i18n="codec.key">Key</label><input class="finput" id="codecKey" type="text" spellcheck="false" data-i18n-placeholder="codec.key_ph" placeholder="HMAC key / symmetric key">
-    </div>
-    <div class="row" id="codecIvRow" hidden>
-      <label data-i18n="codec.iv">IV</label><input class="finput" id="codecIv" type="text" spellcheck="false" data-i18n-placeholder="codec.iv_ph" placeholder="16 bytes (12 bytes for GCM)">
-    </div>
-    <div class="row" id="codecModeRow" hidden>
-      <label data-i18n="col.mode">Mode</label>
-      <select class="finput" id="codecMode" data-qsel style="width:100px">
-        <option value="cbc">CBC</option>
-        <option value="ecb">ECB</option>
-        <option value="cfb">CFB</option>
-        <option value="ofb">OFB</option>
-        <option value="ctr">CTR</option>
-        <option value="gcm">GCM</option>
-      </select>
-    </div>
-    <div class="row" id="codecDirRow" hidden>
-      <label>
-        <input type="radio" name="codecDir" value="decrypt"> <span data-i18n="menu.tools.decrypt">Decrypt</span>
-      </label>
-      <label>
-        <input type="radio" name="codecDir" value="encrypt" checked> <span data-i18n="menu.tools.encrypt">Encrypt</span>
-      </label>
-    </div>
-    <div class="row" id="codecCharsetRow">
-      <label data-i18n="codec.charset">Charset</label>
-      <select class="finput" id="codecCharset" data-qsel style="width:130px">
-        <option value="utf-8">UTF-8</option>
-        <option value="ascii">ASCII</option>
-        <option value="iso-8859-1">ISO-8859-1</option>
-        <option value="utf-16le">UTF-16LE</option>
-        <option value="utf-16be">UTF-16BE</option>
-      </select>
-    </div>
-  </div>
-  <div class="codec-grid">
-    <div class="codec-col">
-      <label data-i18n="codec.input">Input</label>
-      <textarea id="codecIn" spellcheck="false" data-i18n-placeholder="codec.input_ph" placeholder="Paste content here"></textarea>
-    </div>
-    <div class="codec-col">
-      <label><span data-i18n="codec.output">Output</span><span class="tw-spacer"></span></label>
-      <textarea id="codecOut" spellcheck="false" data-i18n-placeholder="codec.output_ph" placeholder="Result appears here"></textarea>
-    </div>
-  </div>
-  <div class="tw-head">
-    <span id="codecHint"></span>
-    <span class="tw-spacer"></span>
-    <button class="btn sm" id="codecCopyOut" type="button" data-i18n="codec.copy_out">Copy Output</button>
-    <button class="btn sm primary" id="codecRun" type="button" data-i18n="term.run">Run</button>
-  </div>
-  <div class="tw-sub" id="codecRsaNote" hidden data-i18n="codec.rsa_note">RSA requires a key pair. Use AES / DES / 3DES.</div>
-</div>
+<!-- 工具箱启动台 (F6) -->
+<div class="tw-page" id="codecPage" hidden></div>
+
+<!-- 独立工具页 (/tool?id=*) -->
+<div class="tw-page tp-root" id="toolPage" hidden></div>
 
 <!-- 开发小工具 -->
 <div class="tw-page" id="dtPage" hidden>
-  <div class="tw-head">
-    <span class="tw-title" data-i18n="win.title.devtoolswin">Dev Tools</span>
-  </div>
   <div class="dt-tabs" id="dtTabs">
     <button class="dt-tab on" data-dt="ts" type="button" data-i18n="menu.tools.ts">Timestamp</button>
     <button class="dt-tab" data-dt="uuid" type="button">UUID</button>
@@ -314,7 +265,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
       <div class="dt-row">
         <input class="finput u-flex1" id="dtTsIn" type="text" spellcheck="false"
                data-i18n-placeholder="dt.ts_ph" placeholder="Enter 10/13-digit timestamp or date">
-        <button class="btn sm" id="dtTsNow" type="button" data-i18n="dt.now">Now</button>
+        <button class="btn sm ghost" id="dtTsNow" type="button" data-i18n="dt.now">Now</button>
         <button class="btn sm primary" id="dtTsRun" type="button" data-i18n="dt.convert">Convert</button>
       </div>
       <textarea class="dt-ta" id="dtTsOut" spellcheck="false" data-i18n-placeholder="codec.output_ph" placeholder="Result appears here"></textarea>
@@ -322,15 +273,15 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <div class="dt-pane" data-dt="uuid" hidden>
       <div class="dt-row">
         <label class="u-muted-sm" data-i18n="dt.count">Count</label>
-        <input class="finput" id="dtUuidCount" type="text" value="5" style="width:80px">
+        <input class="finput tw-inp-cnt" id="dtUuidCount" type="text" value="5">
         <button class="btn sm primary" id="dtUuidRun" type="button" data-i18n="dt.generate">Generate</button>
       </div>
       <textarea class="dt-ta" id="dtUuidOut" spellcheck="false" data-i18n-placeholder="dt.gen_out_ph" placeholder="Generated results appear here"></textarea>
     </div>
     <div class="dt-pane" data-dt="regex" hidden>
       <div class="dt-row">
-        <input class="finput" id="dtRePat" type="text" spellcheck="false" style="flex:2" data-i18n-placeholder="common.regex" placeholder="Regex">
-        <input class="finput" id="dtReFlags" type="text" value="g" style="width:70px" placeholder="flags">
+        <input class="finput tw-inp-repat" id="dtRePat" type="text" spellcheck="false" data-i18n-placeholder="common.regex" placeholder="Regex">
+        <input class="finput tw-inp-reflags" id="dtReFlags" type="text" value="g" placeholder="flags">
         <button class="btn sm primary" id="dtReRun" type="button" data-i18n="dt.test">Test</button>
       </div>
       <textarea class="dt-ta" id="dtReText" spellcheck="false" data-i18n-placeholder="dt.re_text_ph" placeholder="Text to match"></textarea>
@@ -341,39 +292,67 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 
 <!-- IP 查询 -->
 <div class="tw-page" id="ipqPage" hidden>
-  <div class="tw-head">
-    <span class="tw-title" data-i18n="win.title.ipquerywin">IP Lookup</span>
-    <span class="tw-spacer"></span>
-    <input class="finput" id="ipqInput" type="text" spellcheck="false" style="width:220px"
+  <div class="tw-bar">
+    <input class="finput tw-inp-ipq" id="ipqInput" type="text" spellcheck="false"
            data-i18n-placeholder="ipq.ph" placeholder="Enter IP or domain">
-    <button class="btn sm" id="ipqLocal" type="button" data-i18n="ipq.local">Local NICs</button>
+    <button class="btn sm ghost" id="ipqLocal" type="button" data-i18n="ipq.local">Local NICs</button>
     <button class="btn sm primary" id="ipqRun" type="button" data-i18n="ipq.run">Lookup</button>
+    <span class="tw-spacer"></span>
+    <span class="tw-pane-hint">DNS · LAN</span>
   </div>
   <pre id="ipqOut" data-i18n="ipq.loading">Looking up…</pre>
-  <div class="tw-sub" data-i18n="ipq.note">Geo-IP requires an external database; DNS and LAN only.</div>
+  <div class="tw-foot" data-i18n="ipq.note">Geo-IP requires an external database; DNS and LAN only.</div>
 </div>
 
 <!-- cURL 选项 -->
 <div class="tw-page" id="coPage" hidden>
-  <div class="tw-head">
-    <span class="tw-title" data-i18n="win.title.curloptwin">cURL Options</span>
+  <div class="tw-bar">
     <span class="tw-sub" data-i18n="co.sub">Affects Copy as cURL output</span>
     <span class="tw-spacer"></span>
-    <button class="btn sm" id="coReset" type="button" data-i18n="sc.reset_tip">Reset to default</button>
+    <button class="btn sm ghost" id="coReset" type="button" data-i18n="sc.reset_tip">Reset to default</button>
   </div>
-  <div id="coBody">
-    <label><input type="checkbox" data-k="cookie" data-label="Cookie"> <span data-i18n="co.cookie">Include Cookies</span>
-      <span class="co-desc" data-i18n="co.cookie_desc">(adds Cookie header)</span></label>
-    <label><input type="checkbox" data-k="compressed" data-label="--compressed"> <span data-i18n="co.compressed">Add --compressed</span>
-      <span class="co-desc" data-i18n="co.compressed_desc">(request compressed response)</span></label>
-    <label><input type="checkbox" data-k="escape" data-label="escape"> <span data-i18n="co.escape">Escape quotes</span>
-      <span class="co-desc" data-i18n="co.escape_desc">(wrap body in single quotes)</span></label>
-    <label><input type="checkbox" data-k="longForm" data-label="longForm"> <span data-i18n="co.long_form">Use long flags</span>
-      <span class="co-desc" data-i18n="co.long_form_desc">(--request / --header)</span></label>
-    <label><input type="checkbox" data-k="includeHeaders" data-label="includeHeaders"> <span data-i18n="co.inc_headers">Include headers</span>
-      <span class="co-desc" data-i18n="co.inc_headers_desc">(emit each header with -H)</span></label>
+  <div class="co-wrap">
+    <div class="co-inner">
+      <div class="set-card" id="coBody">
+        <label class="set-item">
+          <div class="set-item-text">
+            <div class="set-item-title" data-i18n="co.cookie">Include Cookies</div>
+            <div class="set-item-desc" data-i18n="co.cookie_desc">(adds Cookie header)</div>
+          </div>
+          <div class="set-item-ctrl"><span class="switch"><input type="checkbox" data-k="cookie" data-label="Cookie"><span class="slider"></span></span></div>
+        </label>
+        <label class="set-item">
+          <div class="set-item-text">
+            <div class="set-item-title" data-i18n="co.compressed">Add --compressed</div>
+            <div class="set-item-desc" data-i18n="co.compressed_desc">(request compressed response)</div>
+          </div>
+          <div class="set-item-ctrl"><span class="switch"><input type="checkbox" data-k="compressed" data-label="--compressed"><span class="slider"></span></span></div>
+        </label>
+        <label class="set-item">
+          <div class="set-item-text">
+            <div class="set-item-title" data-i18n="co.escape">Escape quotes</div>
+            <div class="set-item-desc" data-i18n="co.escape_desc">(wrap body in single quotes)</div>
+          </div>
+          <div class="set-item-ctrl"><span class="switch"><input type="checkbox" data-k="escape" data-label="escape"><span class="slider"></span></span></div>
+        </label>
+        <label class="set-item">
+          <div class="set-item-text">
+            <div class="set-item-title" data-i18n="co.long_form">Use long flags</div>
+            <div class="set-item-desc" data-i18n="co.long_form_desc">(--request / --header)</div>
+          </div>
+          <div class="set-item-ctrl"><span class="switch"><input type="checkbox" data-k="longForm" data-label="longForm"><span class="slider"></span></span></div>
+        </label>
+        <label class="set-item">
+          <div class="set-item-text">
+            <div class="set-item-title" data-i18n="co.inc_headers">Include headers</div>
+            <div class="set-item-desc" data-i18n="co.inc_headers_desc">(emit each header with -H)</div>
+          </div>
+          <div class="set-item-ctrl"><span class="switch"><input type="checkbox" data-k="includeHeaders" data-label="includeHeaders"><span class="slider"></span></span></div>
+        </label>
+      </div>
+    </div>
   </div>
-  <div class="tw-sub" data-i18n="co.note">Affects only copied command text.</div>
+  <div class="tw-foot" data-i18n="co.note">Affects only copied command text.</div>
 </div>
 
 <!-- 反向代理 -->
@@ -1851,9 +1830,25 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                     <span class="surface-alpha-val" id="surfaceAlphaVal">55%</span>
                     <button class="btn sm surface-alpha-reset" id="surfaceAlphaReset" type="button" disabled data-i18n="fx.reset">重置</button>
                   </div>
-                  <div class="surface-preview">
-                    <span class="surface-preview-bg" aria-hidden="true">GET /api/v2/sessions · 200 OK · 18 ms · application/json · keep-alive</span>
-                    <span class="surface-preview-card" id="surfacePreviewCard" data-i18n="theme.preview_glass">液态玻璃预览 · 弹窗 / 菜单 / 下拉浮层</span>
+                  <div class="surface-preview" id="surfacePreview">
+                    <div class="surface-preview-orbs" aria-hidden="true"></div>
+                    <div class="surface-preview-scene" aria-hidden="true">
+                      <div class="sp-row"><span class="sp-method sp-m-get">GET</span><span class="sp-path">/api/v2/sessions?active=1</span><span class="sp-status sp-st-ok">200</span><span class="sp-time">18 ms</span></div>
+                      <div class="sp-row"><span class="sp-method sp-m-post">POST</span><span class="sp-path">/v1/chat/completions</span><span class="sp-status sp-st-ok">201</span><span class="sp-time">142 ms</span></div>
+                      <div class="sp-row"><span class="sp-method sp-m-ws">WS</span><span class="sp-path">/stream/events · live</span><span class="sp-status sp-st-info">101</span><span class="sp-time">6 ms</span></div>
+                    </div>
+                    <div class="surface-preview-card" id="surfacePreviewBox">
+                      <div class="sp-card-head">
+                        <svg class="sp-card-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_capture_mirror"/></svg>
+                        <span class="sp-card-title" id="surfacePreviewCard" data-i18n="theme.preview_glass">液态玻璃预览 · 弹窗 / 菜单 / 下拉浮层</span>
+                        <span class="sp-card-badge" id="surfacePreviewBadge">55%</span>
+                      </div>
+                      <div class="sp-card-body" aria-hidden="true">
+                        <span class="sp-mock-field"></span>
+                        <span class="sp-mock-chip"></span>
+                        <span class="sp-mock-chip sp-mock-pri"></span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3337,6 +3332,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/protobuf_win.js"></script>
 <script src="/web/js/grpc_win.js"></script>
 <script src="/web/js/diff_win.js"></script>
+<script src="/web/js/tool_pages_core.js"></script>
+<script src="/web/js/tool_pages_codec.js"></script>
+<script src="/web/js/tool_pages_format.js"></script>
 <script src="/web/js/tool_shortcuts_export.js"></script>
 <script src="/web/js/caption_theme_edx.js"></script>
 <script src="/web/js/edx_editor.js"></script>
@@ -3362,70 +3360,94 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <div class="rpd dt-dlg" id="dataTransferDlg" role="dialog" aria-modal="true" aria-labelledby="dtTitle">
   <div class="rpd-head">
     <span id="dtTitle" data-i18n="datatransfer.export_title">导出配置数据</span>
+    <span class="dt-head-badge" id="dtHeadBadge" hidden></span>
     <span class="spacer"></span>
-    <button class="btn sm" id="dtCloseBtn" type="button" aria-label="关闭" data-i18n-aria-label="common.close">×</button>
+    <button class="qicon sm" id="dtCloseBtn" type="button" aria-label="关闭" data-i18n-aria-label="common.close"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button>
   </div>
-  <div class="rpd-body">
+  <div class="rpd-body dt-body">
     <div id="dtExportPane">
-      <div class="dt-section">
-        <div class="dt-head-bar">
-          <div class="dt-section-title" data-i18n="datatransfer.save_dir_title">保存位置</div>
-          <span class="spacer"></span>
-          <button class="btn sm" id="dtExportChangeDir" type="button" data-i18n="datatransfer.btn_change_dir">更改…</button>
-        </div>
-        <div class="dt-dir-path" id="dtExportDirPath" data-i18n="datatransfer.save_dir_unset">未选择（点击导出时选择文件夹）</div>
-        <div class="dt-note dt-note-warn" id="dtExportDirWarn" hidden data-i18n="datatransfer.save_dir_invalid">原保存目录不存在或不可访问，请重新选择</div>
+      <div class="dt-top-strip">
+        <span class="dt-top-lbl" data-i18n="datatransfer.save_to">保存到</span>
+        <span class="dt-dir-path" id="dtExportDirPath" data-i18n="datatransfer.save_dir_unset">未选择（点击导出时选择文件夹）</span>
+        <button class="btn sm" id="dtExportChangeDir" type="button" data-i18n="datatransfer.btn_change_dir">更改…</button>
       </div>
-      <div class="dt-section">
-        <div class="dt-head-bar">
-          <div class="dt-section-title" data-i18n="datatransfer.export_cfg_title">选择要导出的配置</div>
-          <span class="dt-batch-summary" id="dtExportCfgSummary"></span>
-          <span class="spacer"></span>
-          <button class="btn sm" id="dtExportCfgAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
-          <button class="btn sm" id="dtExportCfgNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
-        </div>
-        <div class="dt-note dt-muted" id="dtExportLoading" hidden>正在读取本地配置…</div>
-        <div class="dt-tree" id="dtExportTree"></div>
-        <div class="dt-note dt-muted" data-i18n="datatransfer.excluded_note">不包含本机 CA 证书私钥、运行缓存与本机路径，可安全导入其他电脑</div>
-      </div>
-      <div class="dt-section">
-        <label class="dt-chk-row">
-          <input type="checkbox" id="dtExpSecrets" checked>
-          <span data-i18n="datatransfer.inc_secrets">包含敏感凭据（AI API Key、代理认证密码、REST Cookie）</span>
-        </label>
-      </div>
-      <div class="dt-section">
-        <div class="dt-section-title" data-i18n="datatransfer.hist_opt_title">历史记录（可选）</div>
-        <label class="dt-chk-row">
-          <input type="checkbox" id="dtExpCapHist">
-          <span id="dtExpCapHistLabel" data-i18n="datatransfer.inc_cap_hist_plain">包含抓包历史批次</span>
-        </label>
-        <div class="dt-batch-wrap" id="dtExportBatchList" hidden>
-          <div class="dt-batch-bar">
-            <input data-qsearch class="finput dt-batch-search" id="dtExportBatchSearch" type="text" placeholder="搜索批次" autocomplete="off" spellcheck="false" data-i18n-placeholder="datatransfer.search_batches">
-            <button class="btn sm" id="dtExportSelAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
-            <button class="btn sm" id="dtExportSelNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+      <div class="dt-warn-strip" id="dtExportDirWarn" hidden data-i18n="datatransfer.save_dir_invalid">原保存目录不存在或不可访问，请重新选择</div>
+      <div class="dt-split">
+        <div class="dt-col dt-col-left">
+          <div class="dt-col-head">
+            <span class="dt-col-title" data-i18n="datatransfer.cfg_col_export">配置项</span>
+            <span class="dt-col-cnt" id="dtExportCfgSummary"></span>
+            <span class="spacer"></span>
+            <button class="btn ghost sm" id="dtExportCfgAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
+            <button class="btn ghost sm" id="dtExportCfgNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
           </div>
-          <div class="dt-batch-summary" id="dtExportBatchSummary"></div>
-          <div class="dt-note dt-note-warn" id="dtExportSizeWarn" hidden></div>
-          <div class="dt-batch-rows" id="dtExportBatchRows"></div>
+          <div class="dt-col-scroll">
+            <div class="dt-note dt-muted dt-loading" id="dtExportLoading" hidden>正在读取本地配置…</div>
+            <div class="dt-tree" id="dtExportTree"></div>
+          </div>
+          <div class="dt-col-foot">
+            <label class="dt-secret-row">
+              <input type="checkbox" id="dtExpSecrets" checked>
+              <span data-i18n="datatransfer.inc_secrets">包含敏感凭据（AI API Key、代理认证密码、REST Cookie）</span>
+            </label>
+          </div>
         </div>
-        <label class="dt-chk-row">
-          <input type="checkbox" id="dtExpRestHist">
-          <span id="dtExpRestHistLabel" data-i18n="datatransfer.inc_rest_hist_plain">包含 REST 调试历史</span>
-        </label>
-        <label class="dt-chk-row">
-          <input type="checkbox" id="dtExpGrpcHist">
-          <span id="dtExpGrpcHistLabel" data-i18n="datatransfer.inc_grpc_hist_plain">包含 gRPC 调试历史</span>
-        </label>
-        <label class="dt-chk-row">
-          <input type="checkbox" id="dtExpAiHist">
-          <span id="dtExpAiHistLabel" data-i18n="datatransfer.inc_ai_hist_plain">包含 AI 对话历史</span>
-        </label>
+        <div class="dt-col">
+          <div class="dt-col-head">
+            <span class="dt-col-title" data-i18n="datatransfer.hist_title">历史记录</span>
+            <span class="dt-col-cnt" id="dtExportHistSummary" data-i18n="datatransfer.hist_optional">可选</span>
+            <span class="spacer"></span>
+            <button class="btn ghost sm" id="dtExportHistAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
+            <button class="btn ghost sm" id="dtExportHistNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+          </div>
+          <div class="dt-col-scroll">
+            <div class="dt-hist-item">
+              <label class="dt-hist-main" id="dtExpCapHistRow">
+                <input type="checkbox" id="dtExpCapHist">
+                <span class="dt-hist-name" data-i18n="datatransfer.cap_hist_title">抓包历史批次</span>
+                <span class="dt-hist-meta" id="dtExpCapHistMeta"></span>
+              </label>
+              <div class="dt-cap-sub" id="dtExportCapSub" hidden>
+                <span class="dt-batch-summary" id="dtExportBatchSummary"></span>
+                <button class="btn ghost sm dt-link-btn" id="dtExportToggleBatches" type="button" data-i18n="datatransfer.btn_pick_batches">选择批次 ▾</button>
+              </div>
+              <div class="dt-cap-drawer" id="dtExportBatchList" hidden>
+                <div class="dt-batch-bar">
+                  <input data-qsearch class="finput dt-batch-search" id="dtExportBatchSearch" type="text" placeholder="搜索批次" autocomplete="off" spellcheck="false" data-i18n-placeholder="datatransfer.search_batches">
+                  <button class="btn ghost sm" id="dtExportSelAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
+                  <button class="btn ghost sm" id="dtExportSelNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+                </div>
+                <div class="dt-batch-rows" id="dtExportBatchRows"></div>
+              </div>
+            </div>
+            <div class="dt-hist-item">
+              <label class="dt-hist-main" id="dtExpRestHistRow">
+                <input type="checkbox" id="dtExpRestHist">
+                <span class="dt-hist-name" data-i18n="datatransfer.rest_hist_title">REST 调试历史</span>
+                <span class="dt-hist-meta" id="dtExpRestHistMeta"></span>
+              </label>
+            </div>
+            <div class="dt-hist-item">
+              <label class="dt-hist-main" id="dtExpGrpcHistRow">
+                <input type="checkbox" id="dtExpGrpcHist">
+                <span class="dt-hist-name" data-i18n="datatransfer.grpc_hist_title">gRPC 调试历史</span>
+                <span class="dt-hist-meta" id="dtExpGrpcHistMeta"></span>
+              </label>
+            </div>
+            <div class="dt-hist-item">
+              <label class="dt-hist-main" id="dtExpAiHistRow">
+                <input type="checkbox" id="dtExpAiHist">
+                <span class="dt-hist-name" data-i18n="datatransfer.ai_hist_title">AI 对话历史</span>
+                <span class="dt-hist-meta" id="dtExpAiHistMeta"></span>
+              </label>
+            </div>
+            <div class="dt-note dt-warn-box" id="dtExportSizeWarn" hidden></div>
+          </div>
+        </div>
       </div>
     </div>
     <div id="dtExportProgressPane" hidden>
-      <div class="dt-section dt-prog-box">
+      <div class="dt-prog-box">
         <div class="dt-prog-head">
           <span class="dt-prog-stage" id="dtProgStage" data-i18n="datatransfer.stage_scanning">正在扫描待导出文件…</span>
           <span class="dt-prog-pct" id="dtProgPct"></span>
@@ -3441,37 +3463,116 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
         <div class="dt-dir-path dt-prog-dest" id="dtProgDest"></div>
       </div>
     </div>
+    <div id="dtExportDonePane" hidden>
+      <div class="dt-done-box">
+        <div class="dt-done-head">
+          <div class="dt-ok-circle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+          <div class="dt-done-head-text">
+            <div class="dt-done-title" data-i18n="datatransfer.done_heading">配置包已导出</div>
+            <div class="dt-done-sub" id="dtDoneSummary"></div>
+          </div>
+        </div>
+        <div class="dt-done-path-box" id="dtDonePath"></div>
+        <div class="dt-done-meta">
+          <span id="dtDoneSize"></span>
+          <span id="dtDoneElapsed"></span>
+          <span data-i18n="datatransfer.done_saved_tip">保存位置已记住，下次自动带入</span>
+        </div>
+      </div>
+    </div>
     <div id="dtImportPane" hidden>
-      <div class="dt-drop" id="dtImportDrop">
-        <input type="file" id="dtImportFileInput" accept=".zip,application/zip" hidden>
-        <span id="dtImportFileName" data-i18n="datatransfer.pick_hint">点击选择或拖入 .zip 配置包</span>
+      <div class="dt-top-strip">
+        <div class="dt-drop" id="dtImportDrop">
+          <span class="dt-drop-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M12 7v1m0 2v1m0 2v1"/></svg></span>
+          <span class="dt-drop-info">
+            <span class="dt-drop-name" id="dtImportFileName" data-i18n="datatransfer.pick_hint">点击选择或拖入 .zip 配置包</span>
+            <span class="dt-drop-meta" id="dtImportMeta" hidden></span>
+          </span>
+        </div>
+      </div>
+      <div class="dt-mode-bar">
+        <span class="dt-top-lbl" data-i18n="datatransfer.import_mode_lbl">导入模式</span>
+        <div class="dt-mode-seg" id="dtImportModeSeg" role="radiogroup">
+          <button type="button" class="dt-mode-btn is-active" data-mode="incremental" aria-pressed="true" data-i18n="datatransfer.mode_incremental">增量合并</button>
+          <button type="button" class="dt-mode-btn" data-mode="replace" aria-pressed="false" data-i18n="datatransfer.mode_replace">替换覆盖</button>
+        </div>
+        <span class="dt-mode-desc" id="dtImportModeDesc" data-i18n="datatransfer.mode_desc_incremental">保留本机独有条目；同 ID/同名且内容不同的冲突项会先询问</span>
       </div>
       <div id="dtImportPreview" hidden>
-        <div class="dt-section">
-          <div class="dt-section-title" data-i18n="datatransfer.import_meta_title">配置包信息</div>
-          <div class="dt-note" id="dtImportMeta"></div>
-        </div>
-        <div class="dt-section">
-          <div class="dt-head-bar">
-            <div class="dt-section-title" data-i18n="datatransfer.import_modules_title">选择要导入的模块</div>
-            <span class="spacer"></span>
-            <button class="btn sm" id="dtImportAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
-            <button class="btn sm" id="dtImportNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+        <div class="dt-split">
+          <div class="dt-col dt-col-left">
+            <div class="dt-col-head">
+              <span class="dt-col-title" data-i18n="datatransfer.cfg_col_import">配置模块</span>
+              <span class="dt-col-cnt" id="dtImportCfgSummary"></span>
+              <span class="spacer"></span>
+              <button class="btn ghost sm" id="dtImportCfgAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
+              <button class="btn ghost sm" id="dtImportCfgNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+            </div>
+            <div class="dt-col-scroll">
+              <div class="dt-tree" id="dtImportTree"></div>
+            </div>
+            <div class="dt-col-foot">
+              <div class="dt-note dt-muted" id="dtImportKeepNote" data-i18n="datatransfer.import_keep_note">未勾选模块与本机已存在的历史批次将自动跳过，CA 证书与数据路径保持不变</div>
+            </div>
           </div>
-          <div class="dt-tree" id="dtImportTree"></div>
-          <div class="dt-mod-grid" id="dtImportHistModules"></div>
-          <div class="dt-batch-wrap" id="dtImportBatchList" hidden>
-            <div class="dt-batch-rows" id="dtImportBatchRows"></div>
+          <div class="dt-col">
+            <div class="dt-col-head">
+              <span class="dt-col-title" data-i18n="datatransfer.hist_title">历史记录</span>
+              <span class="dt-col-cnt" id="dtImportHistSummary"></span>
+              <span class="spacer"></span>
+              <button class="btn ghost sm" id="dtImportHistAll" type="button" data-i18n="datatransfer.sel_all">全选</button>
+              <button class="btn ghost sm" id="dtImportHistNone" type="button" data-i18n="datatransfer.sel_none">清空</button>
+            </div>
+            <div class="dt-col-scroll">
+              <div class="dt-mod-grid" id="dtImportHistModules"></div>
+            </div>
           </div>
         </div>
-        <div class="dt-note dt-note-warn" data-i18n="datatransfer.import_warn">导入将覆盖所选配置模块（自动先留本地备份）；CA 证书、数据路径与当前抓包/系统代理状态保持不变；历史批次按 ID 增量合并</div>
       </div>
     </div>
   </div>
   <div class="rpd-foot">
+    <span class="dt-foot-summary" id="dtFootSummary"></span>
     <span class="spacer"></span>
     <button class="btn" id="dtCancelBtn" type="button" data-i18n="common.cancel">取消</button>
+    <button class="btn" id="dtCopyPathBtn" type="button" hidden data-i18n="datatransfer.btn_copy_path">复制路径</button>
+    <button class="btn primary" id="dtRevealBtn" type="button" hidden data-i18n="io.open_folder">打开文件夹</button>
     <button class="btn primary" id="dtOkBtn" type="button" data-i18n="datatransfer.btn_export">导出配置包</button>
+  </div>
+</div>
+<div class="overlay" id="dtConflictOverlay"></div>
+<div class="rpd dt-cfl-dlg" id="dtConflictDlg" role="dialog" aria-modal="true" aria-labelledby="dtConflictTitle">
+  <div class="rpd-head">
+    <span id="dtConflictTitle" data-i18n="datatransfer.conflict_title">检测到配置冲突</span>
+    <span class="dt-head-badge" id="dtConflictCounter"></span>
+    <span class="spacer"></span>
+    <button class="qicon sm" id="dtConflictCloseBtn" type="button" aria-label="关闭" data-i18n-aria-label="common.close"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button>
+  </div>
+  <div class="rpd-body dt-cfl-body">
+    <div class="dt-cfl-head">
+      <span class="dt-cfl-mod" id="dtConflictModule"></span>
+      <span class="dt-cfl-name" id="dtConflictName"></span>
+    </div>
+    <div class="dt-cfl-cards">
+      <div class="dt-cfl-card">
+        <div class="dt-cfl-card-lbl" data-i18n="datatransfer.conflict_local_lbl">本机当前</div>
+        <div class="dt-cfl-card-val" id="dtConflictLocal"></div>
+      </div>
+      <div class="dt-cfl-card is-incoming">
+        <div class="dt-cfl-card-lbl" data-i18n="datatransfer.conflict_incoming_lbl">导入包</div>
+        <div class="dt-cfl-card-val" id="dtConflictIncoming"></div>
+      </div>
+    </div>
+    <label class="dt-secret-row" id="dtConflictApplyAllRow" hidden>
+      <input type="checkbox" id="dtConflictApplyAll">
+      <span id="dtConflictApplyAllLbl"></span>
+    </label>
+  </div>
+  <div class="rpd-foot">
+    <button class="btn ghost" id="dtConflictCancelBtn" type="button" data-i18n="datatransfer.conflict_btn_cancel">取消导入</button>
+    <span class="spacer"></span>
+    <button class="btn" id="dtConflictKeepBtn" type="button" data-i18n="datatransfer.conflict_btn_keep">保留本机</button>
+    <button class="btn primary" id="dtConflictOverwriteBtn" type="button" data-i18n="datatransfer.conflict_btn_overwrite">用导入包覆盖</button>
   </div>
 </div>
 <script src="/web/js/data_transfer.js"></script>
@@ -3986,32 +4087,51 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <!-- ==================== 独立「二维码」窗口==================== -->
 <!-- 见 SPEC/ref §10 -->
 <div id="qwPage">
-  <div class="qrp-body">
-    <div class="qrp-row">
-      <span class="qrp-lbl" data-i18n="qr.input">输入</span>
-      <span class="qrp-sp"></span>
-      <button class="qicon sm qrp-icon" id="qwCopy" type="button" data-tip="复制" data-i18n-tip="common.copy">
-        <svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_copy"/></svg>
-      </button>
+  <div class="qr-mode-bar">
+    <div class="qseg" id="qwModeSeg">
+      <button class="qseg-btn on" type="button" data-qrmode="encode" data-i18n="tp.qr_mode_gen">Generate</button>
+      <button class="qseg-btn" type="button" data-qrmode="decode" data-i18n="tp.qr_mode_dec">Decode</button>
     </div>
-    <div class="qrp-box">
-      <textarea id="qwInput" maxlength="512" spellcheck="false" placeholder="https://…"></textarea>
-      <span class="qrp-count" id="qwCount">0/512</span>
-    </div>
-    <div class="qrp-row">
-      <span class="qrp-lbl" data-i18n="qr.ecc">容错级别</span>
-      <select data-qsel class="qrp-sel" id="qwEcc">
+    <div class="qr-gen-acts" id="qwGenActs">
+      <span class="tp-bar-label" data-i18n="qr.ecc">容错级别</span>
+      <select data-qsel data-qsel-sm class="qrp-sel" id="qwEcc">
         <option value="L" data-i18n="qr.ecc_l">低 (L)</option>
         <option value="M" selected data-i18n="qr.ecc_m">中 (M)</option>
         <option value="Q" data-i18n="qr.ecc_q">较高 (Q)</option>
         <option value="H" data-i18n="qr.ecc_h">高 (H)</option>
       </select>
+      <button class="btn sm ghost" id="qwCopy" type="button" data-i18n="common.copy">复制</button>
+      <button class="btn sm primary" id="qwDown" type="button" data-i18n="qr.save">保存二维码</button>
+    </div>
+  </div>
+  <div class="qrp-body qr-gen-wrap" id="qwGenWrap">
+    <div class="qrp-row">
+      <span class="qrp-lbl" data-i18n="qr.input">输入</span>
       <span class="qrp-sp"></span>
-      <button class="qicon sm qrp-icon" id="qwDown" type="button" data-tip="保存二维码" data-i18n-tip="qr.save">
-        <svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_download"/></svg>
-      </button>
+      <span class="qrp-count" id="qwCount">0/512</span>
+    </div>
+    <div class="qrp-box">
+      <textarea id="qwInput" maxlength="512" spellcheck="false" placeholder="https://…"></textarea>
     </div>
     <div class="qrp-stage" id="qwStage"></div>
+  </div>
+  <div class="qr-dec-wrap" id="qwDecodeWrap" hidden>
+    <div class="qr-dec-drop" id="qwDecDrop" tabindex="0">
+      <img class="qr-dec-thumb" id="qwDecThumb" hidden alt="">
+      <span id="qwDecHint" data-i18n="tp.qr_drop_hint">Drop an image, click to select, or press Ctrl+V to paste a screenshot</span>
+      <input type="file" id="qwDecFile" accept="image/*" hidden>
+      <button class="btn sm" id="qwDecPick" type="button" data-i18n="tp.pick_file">Choose File</button>
+    </div>
+    <div class="tp-notice err" id="qwDecErr" hidden></div>
+    <div class="tp-pane tp-pane-grow">
+      <div class="tp-pane-head">
+        <span class="tp-pane-title" data-i18n="tp.output">Output</span>
+        <span class="tp-spacer"></span>
+        <button class="btn sm ghost" id="qwDecOpenUrl" type="button" hidden data-i18n="tp.qr_open_url">Open URL</button>
+        <button class="btn sm primary" id="qwDecCopy" type="button" data-i18n="tp.copy">Copy</button>
+      </div>
+      <textarea class="tp-ta" id="qwDecOut" readonly spellcheck="false"></textarea>
+    </div>
   </div>
 </div>
 

@@ -338,6 +338,7 @@ var cascadeOrder = []string{
 	"openSSLWindow",
 	"openTerminalWindow",
 	"openCodecWindow",
+	"openToolPageWindow",
 	"openDevToolsWindow",
 	"openIPQueryWindow",
 	"openCurlOptWindow",

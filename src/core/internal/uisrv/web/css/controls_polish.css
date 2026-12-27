@@ -36,6 +36,7 @@ body.scriptwin #childTitleBar,
 body.scripteditwin #childTitleBar,
 body.terminalwin #childTitleBar,
 body.codecwin #childTitleBar,
+body.toolpagewin #childTitleBar,
 body.devtoolswin #childTitleBar,
 body.ipquerywin #childTitleBar,
 body.curloptwin #childTitleBar,
@@ -103,7 +104,7 @@ body.bpwin #bpPage,body.bpexecwin #bpexecPage,body.gatewaywin #gwPage,
 body.interceptwin #itcPage,body.mirrorwin #itcPage,body.scriptwin #itcPage,
 body.aiwin #aiPage,body.qrwin #qwPage,body.sslwin #sslPage,body.sslabwin #sslAbPage,body.upstreamwin #upPage,
 body.reverseproxywin #rpPage,body.shortcutswin #scPage,body.hostswin #hostsPage,
-body.terminalwin #termPage,body.codecwin #codecPage,body.devtoolswin #dtPage,
+body.terminalwin #termPage,body.codecwin #codecPage,body.toolpagewin #toolPage,body.devtoolswin #dtPage,
 body.ipquerywin #ipqPage,body.curloptwin #coPage,body.grpcwin #grpcPage,body.protobufwin #protoPage,body.diffwin #diffPage{
   height:calc(100vh - 36px) !important;
 }

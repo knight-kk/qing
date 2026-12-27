@@ -633,7 +633,7 @@
     if(st.recentKw) qs.set('q', st.recentKw);
     qs.set('limit', '25');
     try{
-      const r = await fetch(CORE + '/api/rewrite/modify/recent?' + qs.toString(), { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/rewrite/modify/recent?' + qs.toString(), { cache: 'no-store' });
       if(!r.ok) return;
       const data = await r.json();
       st.recentFlows = Array.isArray(data.items) ? data.items : [];
@@ -690,7 +690,7 @@
       rawType: st.rawMode ? (st.rawType || 'auto') : 'auto',
     };
     try{
-      const r = await fetch(CORE + '/api/rewrite/modify/inspect', {
+      const r = await coreFetch(CORE + '/api/rewrite/modify/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -721,7 +721,7 @@
       mods: ctx.mods || [],
     };
     try{
-      const r = await fetch(CORE + '/api/rewrite/modify/preview', {
+      const r = await coreFetch(CORE + '/api/rewrite/modify/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

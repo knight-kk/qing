@@ -48,7 +48,7 @@ function setAiProfilePayload(p){
   return o;
 }
 async function setAiPost(body){
-  const res = await fetch(CORE + '/api/ai/config', {
+  const res = await coreFetch(CORE + '/api/ai/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(body)
@@ -105,7 +105,7 @@ function setAiSyncNativeDirButtons(){
 async function setAiLoad(){
   setAiStatus(QI18N.t('ais.loading'), false);
   try{
-    const res = await fetch(CORE + '/api/ai/config', {cache: 'no-store'});
+    const res = await coreFetch(CORE + '/api/ai/config', {cache: 'no-store'});
     if(!res.ok) throw new Error('HTTP ' + res.status);
     setAiApplyPayload(await res.json());
     setAiStatus('', false);
@@ -460,7 +460,7 @@ async function setAiSubmitEditor(opts){
   // 避免设置页打开后、别处（AI 窗口的模型清单接口）新增的模型被整表覆盖抹掉。
   let base = (setAiS.profiles || []).slice();
   try{
-    const rr = await fetch(CORE + '/api/ai/config', {cache: 'no-store'});
+    const rr = await coreFetch(CORE + '/api/ai/config', {cache: 'no-store'});
     if(rr.ok){ const jj = await rr.json(); base = (((jj || {}).config || {}).profiles || []).map(function(x){ return Object.assign({}, x); }); }
   }catch(e){ /* 取不到就用本地快照 */ }
   const prevIds = new Set(base.map(function(x){ return x && x.id; }));
@@ -530,7 +530,7 @@ async function setAiDeleteProfile(id){
   // 取服务端最新再过滤：避免用打开页面时的旧快照把别处新增的接入点/模型一起抹掉。
   let base = (setAiS.profiles || []).slice();
   try{
-    const rr = await fetch(CORE + '/api/ai/config', {cache: 'no-store'});
+    const rr = await coreFetch(CORE + '/api/ai/config', {cache: 'no-store'});
     if(rr.ok){ const jj = await rr.json(); base = (((jj || {}).config || {}).profiles || []).map(function(x){ return Object.assign({}, x); }); }
   }catch(e){}
   const list = base.filter(function(p){ return p.id !== id; });
@@ -557,7 +557,7 @@ async function setAiPing(idOrPayload, span, btn){
   if(span){ span.textContent = QI18N.t('ais.testing'); span.style.color = 'var(--fg3)'; }
   if(btn) btn.disabled = true;
   try{
-    const res = await fetch(CORE + '/api/ai/ping', {
+    const res = await coreFetch(CORE + '/api/ai/ping', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload)
@@ -703,7 +703,7 @@ function setAiBindOnce(){
   on('setAiWorkDirPick', 'click', async function(){
     const el = setAiById('setAiWorkDir'); if(!el) return;
     try{
-      const r = await fetch(CORE + '/api/pickdir', {
+      const r = await coreFetch(CORE + '/api/pickdir', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ title: QI18N.t('ais.pick_workdir'), initial: String(el.value || '').trim(), exts: [] })
       });
@@ -721,7 +721,7 @@ function setAiBindOnce(){
     const p = (el && String(el.value || '').trim()) || setAiS.effectiveWorkDir || '';
     if(!p){ toast(QI18N.t('ais.no_dir_to_open')); return; }
     try{
-      const r = await fetch(CORE + '/api/reveal', {
+      const r = await coreFetch(CORE + '/api/reveal', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ path: p })
       });
@@ -858,7 +858,7 @@ async function setAiFetchModels(){
   setAiEditorHint(QI18N.t('ais.fetching_models'), false);
   if(btn) btn.disabled = true;
   try{
-    const res = await fetch(CORE + '/api/ai/models', {
+    const res = await coreFetch(CORE + '/api/ai/models', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body)

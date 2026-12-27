@@ -473,7 +473,7 @@ window.AISIDEBAR = (function(){
     }
 
     try{
-      const res = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(id), { cache: 'no-store' });
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(id), { cache: 'no-store' });
       if(!res.ok) throw new Error((await res.text()) || ('HTTP ' + res.status));
       const j = await res.json();
       const conv = j && j.conversation;
@@ -599,7 +599,7 @@ window.AISIDEBAR = (function(){
         url: (f && f.url) || ''
       };
     }).filter(function(x){ return !!x.id; });
-    fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(id), {
+    coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(id), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ flowSnaps: snaps })
@@ -608,7 +608,7 @@ window.AISIDEBAR = (function(){
 
   async function refresh(){
     try{
-      const res = await fetch(CORE + '/api/ai/conversations', { cache: 'no-store' });
+      const res = await coreFetch(CORE + '/api/ai/conversations', { cache: 'no-store' });
       if(!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
       state.projects = (j && Array.isArray(j.projects)) ? j.projects : [];
@@ -991,7 +991,7 @@ window.AISIDEBAR = (function(){
     proj.collapsed = !!want;
     renderSidebar();
     try{
-      await fetch(CORE + '/api/ai/projects/' + encodeURIComponent(proj.id), {
+      await coreFetch(CORE + '/api/ai/projects/' + encodeURIComponent(proj.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ collapsed: !!want })
@@ -1210,7 +1210,7 @@ window.AISIDEBAR = (function(){
     let pickedPath = '';
     if(window.__nativeDialogs){
       try{
-        const r = await fetch(CORE + '/api/pickdir', {
+        const r = await coreFetch(CORE + '/api/pickdir', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title: QI18N.t('aic.pick_proj_dir'), initial: state.effectiveWorkDir || '', exts: [] })
@@ -1233,7 +1233,7 @@ window.AISIDEBAR = (function(){
       pickedPath = manual;
     }
     try{
-      const res = await fetch(CORE + '/api/ai/projects', {
+      const res = await coreFetch(CORE + '/api/ai/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: pickedPath })
@@ -1254,7 +1254,7 @@ window.AISIDEBAR = (function(){
   async function revealDir(dirPath){
     if(!dirPath) return;
     try{
-      const r = await fetch(CORE + '/api/reveal', {
+      const r = await coreFetch(CORE + '/api/reveal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: dirPath })
@@ -1276,7 +1276,7 @@ window.AISIDEBAR = (function(){
     });
     if(!next || next === proj.name) return;
     try{
-      const res = await fetch(CORE + '/api/ai/projects/' + encodeURIComponent(proj.id), {
+      const res = await coreFetch(CORE + '/api/ai/projects/' + encodeURIComponent(proj.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: next })
@@ -1300,7 +1300,7 @@ window.AISIDEBAR = (function(){
     const delConvs = (ans === 'alt');
     try{
       const url = CORE + '/api/ai/projects/' + encodeURIComponent(proj.id) + (delConvs ? '?deleteConvs=true' : '');
-      const res = await fetch(url, {
+      const res = await coreFetch(url, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' }
       });
@@ -1335,7 +1335,7 @@ window.AISIDEBAR = (function(){
     });
     if(!next || next === conv.title) return;
     try{
-      const res = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: next })
@@ -1351,7 +1351,7 @@ window.AISIDEBAR = (function(){
 
   async function togglePinConversation(conv){
     try{
-      const res = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pinned: !conv.pinned })
@@ -1365,7 +1365,7 @@ window.AISIDEBAR = (function(){
 
   async function moveConversation(conv, projectId, targetName){
     try{
-      const res = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ projectId: projectId })
@@ -1390,7 +1390,7 @@ window.AISIDEBAR = (function(){
     });
     if(!ok) return;
     try{
-      const res = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' }
       });

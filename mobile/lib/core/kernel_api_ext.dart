@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'kernel_api.dart';
+import 'kernel_api_error.dart';
 import '../state/locale_controller.dart';
 
 // ===========================================================================
@@ -721,13 +722,27 @@ extension KernelApiDesktopExt on KernelApi {
 
   Future<AutoHighlightConfigData?> fetchAutoHighlightOrNull() async {
     try {
-      final (code, body) = await sendRaw('GET', '/api/autohighlight');
-      if (code != 200) return null;
+      return await fetchAutoHighlightChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<AutoHighlightConfigData> fetchAutoHighlightChecked() async {
+    final body = await sendRawChecked('GET', '/api/autohighlight');
+    try {
       return AutoHighlightConfigData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/autohighlight',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -749,13 +764,27 @@ extension KernelApiDesktopExt on KernelApi {
 
   Future<SSLProxyingConfigData?> fetchSSLProxyingOrNull() async {
     try {
-      final (code, body) = await sendRaw('GET', '/api/sslproxying');
-      if (code != 200) return null;
+      return await fetchSSLProxyingChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<SSLProxyingConfigData> fetchSSLProxyingChecked() async {
+    final body = await sendRawChecked('GET', '/api/sslproxying');
+    try {
       return SSLProxyingConfigData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/sslproxying',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -923,21 +952,54 @@ extension KernelApiDesktopExt on KernelApi {
   }
 
   Future<String?> downloadCertP12Base64() async {
+    try {
+      return await downloadCertP12Base64Checked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> downloadCertP12Base64Checked() async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5)
       ..findProxy = (_) => 'DIRECT';
     try {
-      final req = await client.getUrl(Uri.parse('$baseUrl/api/cert/p12'));
+      final trimmedBase = baseUrl.trim();
+      if (trimmedBase.isEmpty) {
+        throw KernelApiException(
+          category: KernelErrorCategory.unconfigured,
+          targetIsCollab: collabMode,
+          method: 'GET',
+          path: '/api/cert/p12',
+          detail: 'baseUrl is empty',
+        );
+      }
+      final req = await client.getUrl(Uri.parse('$trimmedBase/api/cert/p12'));
       req.headers.set(
         HttpHeaders.acceptLanguageHeader,
         LocaleController.effectiveLocaleCode,
       );
       final resp = await req.close();
-      if (resp.statusCode != 200) return null;
       final bytes = await resp.fold<List<int>>([], (a, b) => a..addAll(b));
+      if (resp.statusCode != 200) {
+        throw KernelApiException.fromHttpResponse(
+          statusCode: resp.statusCode,
+          body: utf8.decode(bytes, allowMalformed: true),
+          method: 'GET',
+          path: '/api/cert/p12',
+          targetIsCollab: collabMode,
+          baseUrl: trimmedBase,
+        );
+      }
       return base64Encode(bytes);
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/cert/p12',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+      );
     } finally {
       client.close();
     }

@@ -665,7 +665,7 @@ async function thOnFile(ev){
   try{
     const txt = await f.text();
     // 走后端导入：与新建弹窗同一套校验（域名必填），避免前端各写一份口径。
-    const r = await fetch(CORE + '/api/throttle/import', {
+    const r = await coreFetch(CORE + '/api/throttle/import', {
       method:'POST', headers:{ 'Content-Type':'application/json' }, body: txt,
     });
     const j = await r.json().catch(() => null);
@@ -697,7 +697,7 @@ function thExport(idxsArg){
     const txt = JSON.stringify(payload, null, 2);
     return qingDownload('qing-throttle.json', new Blob([txt], { type:'application/json' }));
   }
-  fetch(CORE + '/api/throttle/export?native=1', { cache:'no-store' })
+  coreFetch(CORE + '/api/throttle/export?native=1', { cache:'no-store' })
     .then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))
     .then(txt => qingDownload('qing-throttle.json', new Blob([txt], { type:'application/json' })))
     .catch(() => toast(QI18N.t('common.export_failed')));
@@ -979,7 +979,7 @@ function bindMcpCopy(){
 // ---- 访问令牌（AI 设置弹窗 MCP 分组 & 菜单快捷弹窗共享）----
 async function tokFetch(){
   try{
-    const r = await fetch(CORE + '/api/mcp/tokens', {headers: {Accept: 'application/json'}});
+    const r = await coreFetch(CORE + '/api/mcp/tokens', {headers: {Accept: 'application/json'}});
     if(!r.ok) return null;
     return await r.json();
   }catch(e){ return null; }
@@ -988,7 +988,7 @@ const TOK_SYNC_KEY = 'qing.tok.sync';
 function signalTokenSync(){ try{ localStorage.setItem(TOK_SYNC_KEY, Date.now() + ':' + Math.random()); }catch(e){} }
 async function tokSetEnabled(on){
   try{
-    const r = await fetch(CORE + '/api/mcp/tokens', {
+    const r = await coreFetch(CORE + '/api/mcp/tokens', {
       method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled: !!on}),
     });
     if(!r.ok) throw new Error('HTTP ' + r.status);
@@ -999,7 +999,11 @@ async function tokSetEnabled(on){
 
 function tokRenderListInto(list, st){
   if(!list) return;
-  if(!st){ list.innerHTML = '<div class="mcp-empty">' + esc(QI18N.t('tw.read_fail_offline')) + '</div>'; return; }
+  if(!st){
+    const reason = state.lastCoreProbeError || QI18N.t('err.cat_transport');
+    list.innerHTML = '<div class="mcp-empty">' + esc(QI18N.t('err.summary_with_detail', { category: QI18N.t('tw.read_fail_offline'), detail: reason })) + '</div>';
+    return;
+  }
   const items = st.tokens || [];
   if(!items.length){
     list.innerHTML = '<div class="mcp-empty ai-tok-empty">' + esc(QI18N.t('tw.no_tokens')) + '</div>';
@@ -1026,7 +1030,7 @@ function tokRenderListInto(list, st){
       if(!id) return;
       if(btn.dataset.tokact === 'copy'){
         try{
-          const r = await fetch(CORE + '/api/mcp/tokens/reveal?id=' + encodeURIComponent(id), {headers: {Accept: 'application/json'}});
+          const r = await coreFetch(CORE + '/api/mcp/tokens/reveal?id=' + encodeURIComponent(id), {headers: {Accept: 'application/json'}});
           const j = await r.json();
           if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
           copyText(j.token, QI18N.t('tw.copied_token'));
@@ -1036,7 +1040,7 @@ function tokRenderListInto(list, st){
       const yes = await openConfirm({ text: QI18N.t('tw.del_token_confirm'), okText: QI18N.t('common.delete') });
       if(!yes) return;
       try{
-        const r = await fetch(CORE + '/api/mcp/tokens?id=' + encodeURIComponent(id), {
+        const r = await coreFetch(CORE + '/api/mcp/tokens?id=' + encodeURIComponent(id), {
           method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: '{}',
         });
         if(!r.ok) throw new Error('HTTP ' + r.status);
@@ -1097,7 +1101,7 @@ async function aiTokCreate(){
   const name = inp ? inp.value.trim() : '';
   if(!name){ toast(QI18N.t('tw.fill_name')); if(inp) inp.focus(); return; }
   try{
-    const r = await fetch(CORE + '/api/mcp/tokens', {
+    const r = await coreFetch(CORE + '/api/mcp/tokens', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: name}),
     });
     const j = await r.json();

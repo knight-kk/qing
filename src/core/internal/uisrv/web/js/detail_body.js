@@ -320,12 +320,12 @@ function flushAsyncHLJobs(rootEl){
 }
 window.flushAsyncHLJobs = flushAsyncHLJobs;
 // ===== 大文本闸门 / 纯文本降级=====
-// 性能保护：对超大原始内容启用分段/虚拟渲染避免主线程卡顿
-// · 响应体：>10MiB 需双击才加载（实测落在
-// · 原始页：>16MiB 报文体变 <...>（实测 16MiB 可渲染 / +1B 变占位）
-// 第二档「数据过大，请下载后查看」（i18n editorPayloadOversize）阈值未知，本轮不实现。
-const LARGE_BODY_MAX = 10 * 1024 * 1024;   // 10,485,760 B
-const LARGE_RAW_MAX  = 16 * 1024 * 1024;   // 16,777,216 B
+// 性能保护：对超大原始内容启用分级预览与分段/虚拟渲染，避免主线程卡顿与高内存抖动。
+// · >2MiB 文本正文：默认拉取前 64KB 首段预览（?maxBytes=65536）并附底部「加载全文 / 另存为」操作条；
+// · ≤2MiB 文本正文：自动异步加载完整正文（≤64KB 内存 UTF-8 文本已随 ?lite=1 内联直出）。
+const LARGE_BODY_MAX      = 2 * 1024 * 1024;  // 2,097,152 B
+const LARGE_RAW_MAX       = 2 * 1024 * 1024;  // 2,097,152 B
+const LARGE_PREVIEW_BYTES = 64 * 1024;        // 65,536 B（>2MB 默认首段预览上限）
 // 纯文本降级：超过 VIEW_MAX（64KB）不再截断，改为整段 <pre>（无行号/无着色/无折叠）。
 // 实测：10MB <pre> 首次布局 ~858ms；逐行 DOM 64KB ≈ 33ms 且
 // 节点数随行数线性增长（10MB ≈ 40 万节点）⇒ 大文本必须收敛到单节点。
@@ -337,6 +337,7 @@ function respBodyOver(f, limit){ return bodyTextLen(f, (f && f.respBody) || '') 
 // 若既非 lite 又无落盘文件，说明内存副本已是全部可用内容，无需再请求 /body/decoded。
 function respPartial(f){
   if(!f || f.pending || f.isWebSocket) return false;
+  if(typeof isRespBodyPreview === 'function' && isRespBodyPreview(f)) return false;
   if(isRespBodyLite(f)) return true;
   return !!f.respBodyFile;
 }
@@ -348,6 +349,7 @@ function autoRespBodyReadable(f){
 
 function reqPartial(f){
   if(!f || f.pending) return false;
+  if(typeof isReqBodyPreview === 'function' && isReqBodyPreview(f)) return false;
   if(isReqBodyLite(f)) return true;
   return !!f.reqBodyFile;
 }
@@ -387,8 +389,64 @@ function renderPlainTextHTML(text, lang, split, bodyLang){
 function largeTextGateHTML(id, hint){
   return `<div class="largetext-gate" id="${id}"><span>${esc(hint)}</span></div>`;
 }
+function _fmtPreviewSize(n){
+  const v = Number(n || 0);
+  if(!isFinite(v) || v <= 0) return '0 B';
+  if(typeof fmtSize === 'function') return fmtSize(v);
+  if(v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + ' MB';
+  if(v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+  return v + ' B';
+}
+// 大体积正文（>2MB）首段预览操作条：展示当前预览范围 + 「加载全文」与「另存为」按钮。
+function renderPreviewFooterHTML(side, f, shownBytes, totalBytes){
+  const s = side === 'req' ? 'req' : 'resp';
+  const shown = _fmtPreviewSize(shownBytes || LARGE_PREVIEW_BYTES);
+  const total = _fmtPreviewSize(totalBytes || (s === 'req' ? (f && f.reqBodySize) : (f && (f.respBodySize || f.respSize))) || shownBytes);
+  const banner = QI18N.t('dr.preview_banner', { shown, total });
+  const loadLbl = totalBytes > 0 ? QI18N.t('dr.load_full_size_btn', { size: total }) : QI18N.t('dr.load_full_btn');
+  const saveLbl = QI18N.t('dr.save_as_btn');
+  return `<div class="qd-body-preview-bar" data-qd-preview-side="${s}">`
+    + `<span class="qd-body-preview-msg">${esc(banner)}</span>`
+    + `<div class="qd-body-preview-acts">`
+    + `<button type="button" class="btn sm" data-qd-load-full="${s}">${esc(loadLbl)}</button>`
+    + `<button type="button" class="btn sm" data-qd-save-body="${s}">${esc(saveLbl)}</button>`
+    + `</div></div>`;
+}
+// 直接从服务端流式另存为原始/解码正文，避免先将数十 MB 文本解码成 JS 字符串阻塞主线程。
+async function saveFlowBodyDirect(f, side){
+  if(!f || !f.id) return;
+  const isReq = side === 'req';
+  const base = flowApiBase(f.id, flowSource(f));
+  const decUrl = base + '/body/decoded' + (isReq ? '?side=req' : '');
+  const rawUrl = base + '/body' + (isReq ? '?side=req' : '');
+  const extFromCt = (ct) => {
+    const low = String(ct || '').toLowerCase();
+    if(low.includes('json')) return 'json';
+    if(low.includes('html')) return 'html';
+    if(low.includes('xml')) return 'xml';
+    if(low.includes('javascript')) return 'js';
+    if(low.includes('css')) return 'css';
+    if(low.includes('csv')) return 'csv';
+    return 'txt';
+  };
+  try{
+    let r = await coreFetch(decUrl);
+    if(r.status === 413 || !r.ok){
+      r = await coreFetch(rawUrl);
+    }
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const ct = r.headers.get('Content-Type') || (isReq ? f.reqContentType : f.respContentType) || '';
+    const fname = 'flow-' + f.id + '-' + (isReq ? 'req' : 'resp') + '.' + extFromCt(ct);
+    if(typeof qingDownload === 'function'){
+      qingDownload(fname, blob);
+    }
+  }catch(e){
+    if(typeof toast === 'function') toast(QI18N.t('db.load_fail_msg', { msg: (e && e.message) || String(e) }));
+  }
+}
 // 加载完整正文：优先取落盘的完整正文（/body/decoded，已按 Content-Encoding 解码）；
-// 读取失败时：自动补读（opts.silent）静默退回内存副本/空态，不弹 toast；手动双击才提示。
+// 读取失败时：自动补读（opts.silent）静默退回内存副本/空态，不弹 toast；手动触发才提示。
 async function loadLargeRespText(f, which, side, opts){
   if(!f || f._largeLoading) return;
   const isReq = side === 'req';
@@ -397,21 +455,35 @@ async function loadLargeRespText(f, which, side, opts){
   f._largeLoading = true;
   try{
     const kept = Number((isReq ? f.reqBodyKept : f.respBodyKept) || 0), total = Number((isReq ? f.reqBodySize : f.respBodySize) || 0);
-    const partial = (isReq ? !!f.reqBodyFile : !!f.respBodyFile) || (isReq ? isReqBodyLite(f) : isRespBodyLite(f)) || (kept > 0 && total > 0 && kept < total);
+    const partial = (isReq ? !!f.reqBodyFile : !!f.respBodyFile) || (isReq ? isReqBodyLite(f) : isRespBodyLite(f)) || (isReq ? !!f._reqBodyPreview : !!f._respBodyPreview) || (kept > 0 && total > 0 && kept < total);
     if(!(isReq ? f.reqBody : f.respBody) || partial){
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (isReq ? '?side=req' : ''));
+      const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (isReq ? '?side=req' : ''));
       if(!r.ok){
         const d = await r.json().catch(() => ({}));
         throw new Error((d && d.error) || ('HTTP ' + r.status));
       }
       const buf = new Uint8Array(await r.arrayBuffer());
       const _txt = new TextDecoder('utf-8').decode(buf);
-      if(isReq) f.reqBody = _txt; else f.respBody = _txt;
+      if(isReq){
+        f.reqBody = _txt;
+        f._reqBytes = buf;
+        f._reqBodyLoaded = true;
+        f._reqBodyPreview = false;
+        f._reqBodyLoadErr = '';
+      } else {
+        f.respBody = _txt;
+        f._respBytes = buf;
+        f._respBytesLoaded = true;
+        f._respBodyLoaded = true;
+        f._respBodyPreview = false;
+        f._respBodyLoadErr = '';
+      }
     }
     f[flag] = true;
+    if(!isReq){ f._largeBodyLoaded = true; f._largeRawLoaded = true; }
   }catch(e){
     const msg = (e && e.message) || String(e);
-    if(isReq ? f.reqBody : f.respBody){
+    if((isReq ? f.reqBody : f.respBody) && !(isReq ? f._reqBodyPreview : f._respBodyPreview)){
       f[flag] = true;
       if(!silent) toast(QI18N.t('db.full_body_unavail', { msg: msg }));
     } else if(!silent){

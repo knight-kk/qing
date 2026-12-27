@@ -52,5 +52,7 @@
   "mobile.capture_settings.strip_alt_svc_sub": "Removes Alt-Svc header to prevent QUIC upgrades bypassing capture",
   "mobile.capture_settings.title": "Capture & Protocols",
   "mobile.capture_settings.tls_legacy": "Legacy TLS 1.0 / 1.1",
-  "mobile.capture_settings.tls_legacy_sub": "Enable only when debugging handshake failures on old servers"
+  "mobile.capture_settings.tls_legacy_sub": "Enable only when debugging handshake failures on old servers",
+  "mobile.capture_settings.warn_missing_cert": "Check certificate before capture",
+  "mobile.capture_settings.warn_missing_cert_sub": "Show setup guidance when neither user nor system CA is installed"
 }

@@ -19,6 +19,5 @@
   "desktop.codec.rsa_note": "RSA는 키 쌍이 필요합니다. AES / DES / 3DES를 사용하세요.",
   "desktop.codec.timestamp": "타임스탬프 변환",
   "desktop.codec.unicode_esc": "Unicode 이스케이프",
-  "desktop.codec.url_params": "URL 매개변수 보기",
   "desktop.codec.xml_fmt": "XML 포맷"
 }

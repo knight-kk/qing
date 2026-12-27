@@ -65,6 +65,7 @@
   "desktop.dw.proto_mgr_title": "Protobuf / .proto Schema Manager",
   "desktop.dw.proto_paths_lbl": ".proto file or directory paths (one per line)",
   "desktop.dw.proto_status": "Compiled {files} files · {msgs} messages · {methods} gRPC methods (pure Go, no protoc required)",
+  "desktop.dw.proto_wire_hint": "Tip: If this response returned plain error text, JSON, or a custom wrapped/encrypted payload, switch to Raw or Hex to inspect the actual bytes.",
   "desktop.dw.refl_dlg_title": "Fetch gRPC Server Reflection",
   "desktop.dw.refl_fetching": "Fetching…",
   "desktop.dw.replay_grpc": "Replay in gRPC",

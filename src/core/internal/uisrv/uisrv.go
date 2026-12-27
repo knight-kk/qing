@@ -260,6 +260,7 @@ type Server struct {
 
 	// ---- 异步配置导出任务管理（进度 SSE / 随时取消） ----
 	dtExport dtExportManager
+	dtImport dtImportManager
 }
 
 // New 构造一个管理服务。
@@ -624,7 +625,11 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/data-transfer/export/progress", a.handleDataTransferExportProgress)
 	a.mux.HandleFunc("/api/data-transfer/export/cancel", a.handleDataTransferExportCancel)
 	a.mux.HandleFunc("/api/data-transfer/import/inspect", a.handleDataTransferImportInspect)
+	a.mux.HandleFunc("/api/data-transfer/import/conflicts", a.handleDataTransferImportConflicts)
 	a.mux.HandleFunc("/api/data-transfer/import/apply", a.handleDataTransferImportApply)
+	a.mux.HandleFunc("/api/data-transfer/import/start", a.handleDataTransferImportStart)
+	a.mux.HandleFunc("/api/data-transfer/import/progress", a.handleDataTransferImportProgress)
+	a.mux.HandleFunc("/api/data-transfer/import/cancel", a.handleDataTransferImportCancel)
 	// AI 操作：配置 / 流式对话 / 审批 / 中断 / 清空 / 连通性自测。
 	a.mux.HandleFunc("/api/ai/config", a.handleAIConfig)
 	a.mux.HandleFunc("/api/ai/ping", a.handleAIPing)

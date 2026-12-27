@@ -1,0 +1,83 @@
+{
+  "desktop.al.act_scripts": {
+    "desc": "异常卡片快捷跳转按钮：打开脚本管理窗口",
+    "dynamic": true
+  },
+  "desktop.al.act_tun_bypass": {
+    "desc": "异常卡片快捷跳转按钮：跳转到设置里的出站绕过 TUN 选项",
+    "dynamic": true
+  },
+  "desktop.al.act_upstream": {
+    "desc": "异常卡片快捷跳转按钮：打开上游代理设置",
+    "dynamic": true
+  },
+  "desktop.al.card_title": {
+    "desc": "会话提醒卡片标题，拼接分类与严重度，如网络错误/代理警告/TLS提示"
+  },
+  "desktop.al.cat_body": {
+    "desc": "异常分类标签：请求体/响应体处理",
+    "dynamic": true
+  },
+  "desktop.al.cat_breakpoint": {
+    "desc": "异常分类标签：断点拦截",
+    "dynamic": true
+  },
+  "desktop.al.cat_network": {
+    "desc": "异常分类标签：网络",
+    "dynamic": true
+  },
+  "desktop.al.cat_other": {
+    "desc": "异常分类标签：其他未分类",
+    "dynamic": true
+  },
+  "desktop.al.cat_proxy": {
+    "desc": "异常分类标签：代理",
+    "dynamic": true
+  },
+  "desktop.al.cat_script": {
+    "desc": "异常分类标签：脚本执行",
+    "dynamic": true
+  },
+  "desktop.al.cat_throttle": {
+    "desc": "异常分类标签：弱网限速",
+    "dynamic": true
+  },
+  "desktop.al.cat_tls": {
+    "desc": "异常分类标签：TLS 握手与证书",
+    "dynamic": true
+  },
+  "desktop.al.cat_ws": {
+    "desc": "异常分类标签：WebSocket",
+    "dynamic": true
+  },
+  "desktop.al.copied_all": {
+    "desc": "异常与警告页签复制全部后的 Toast 提示"
+  },
+  "desktop.al.copied_btn": {
+    "desc": "会话提醒单条复制按钮点击后的临时提示文案"
+  },
+  "desktop.al.copy_all": {
+    "desc": "异常与警告页签顶栏复制全部按钮"
+  },
+  "desktop.al.filter_all": {
+    "desc": "会话提醒顶栏级别筛选：全部"
+  },
+  "desktop.al.head_total": {
+    "desc": "异常与警告页签顶栏总计条数"
+  },
+  "desktop.al.lvl_err": {
+    "desc": "异常与警告页签级别标签：错误",
+    "dynamic": true
+  },
+  "desktop.al.lvl_info": {
+    "desc": "异常与警告页签级别标签：信息提示",
+    "dynamic": true
+  },
+  "desktop.al.lvl_warn": {
+    "desc": "异常与警告页签级别标签：警告",
+    "dynamic": true
+  },
+  "desktop.al.no_win_tip": {
+    "desc": "异常卡片快捷操作无法在当前窗口打开目标管理器时的提示"
+  }
+}

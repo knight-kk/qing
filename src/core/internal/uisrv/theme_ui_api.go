@@ -262,7 +262,7 @@ func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		p == "qr" || p == "ai" || p == "mcpwin" || p == "throttlewin" || p == "hostswin" || p == "ssl" || p == "ssl-autobypass" ||
 		p == "rewriteedit" || p == "bpedit" || p == "dynassist" || p == "modassist" ||
 		// ：工具类窗口（见 cmd/desktop/toolwindows_windows.go）
-		p == "terminal" || p == "codec" || p == "devtools" ||
+		p == "terminal" || p == "codec" || p == "tool" || p == "devtools" ||
 		p == "ipquery" || p == "curlopt" || p == "reverseproxy" || p == "upstream" || p == "shortcuts" ||
 		p == "grpc" || p == "protobuf" || p == "diff" {
 		p = "index.html"

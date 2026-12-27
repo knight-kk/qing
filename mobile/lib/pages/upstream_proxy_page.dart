@@ -76,20 +76,28 @@ class _UpstreamProxyPageState extends State<UpstreamProxyPage> {
 
   Future<void> _save() async {
     final url = _urlCtrl.text.trim();
-    final ok = await widget.ctrl.api.saveProxyConfig({
-      'upstreamProxy': url,
-      'upstreamProxyEnabled': _enabled,
-      'upstreamProxyMode': _mode,
-      'upstreamProxyRules': _rulesCtrl.text.trim(),
-      'upstreamFallbackDirect': _fallbackDirect,
-      'upstreamBypassLocal': _bypassLocal,
-      'upstreamProxyActiveId': _activeId,
-      'upstreamProxyPresets': _presets.map((e) => e.toJson()).toList(),
-    });
+    var ok = false;
+    try {
+      await widget.ctrl.api.saveProxyConfigChecked({
+        'upstreamProxy': url,
+        'upstreamProxyEnabled': _enabled,
+        'upstreamProxyMode': _mode,
+        'upstreamProxyRules': _rulesCtrl.text.trim(),
+        'upstreamFallbackDirect': _fallbackDirect,
+        'upstreamBypassLocal': _bypassLocal,
+        'upstreamProxyActiveId': _activeId,
+        'upstreamProxyPresets': _presets.map((e) => e.toJson()).toList(),
+      });
+      ok = true;
+    } catch (e) {
+      if (mounted) showQingErrorToast(context, e);
+    }
     await widget.ctrl.updatePrefs({'upstreamProxy': _enabled ? url : ''});
     if (!mounted) return;
-    _snack(ok ? AppLocalizations.of(context)!.upstreamSaved : AppLocalizations.of(context)!.historyStorageSaveNeedCore);
-    if (ok) await _load();
+    if (ok) {
+      _snack(AppLocalizations.of(context)!.upstreamSaved);
+      await _load();
+    }
   }
 
   Future<void> _testNow() async {

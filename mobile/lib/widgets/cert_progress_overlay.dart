@@ -4,20 +4,24 @@ import 'package:flutter/services.dart';
 import '../core/cert_error_presenter.dart';
 import '../core/native_bridge.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../state/locale_controller.dart';
 import '../theme/qing_motion.dart';
 
-/// 全局证书操作（刷入模块 / 热更新证书）进度状态控制器。
+/// 全局耗时任务进度状态控制器（证书刷入/热更新/移除/系统直装，以及历史清理、存储迁移、导入导出等）。
 /// 挂载在 MaterialApp.builder 顶层，切换底部 Tab 或跳转页面时浮窗仍持续悬浮展示；
-/// 失败或需手动刷入时保持停留（不自动关闭），方便用户查看建议、展开原始详情与复制日志。
+/// - 全局单任务互斥：运行中再次触发其他受控长任务时提示并自动展开当前浮窗；
+/// - 防闪烁与静默触发：支持 revealDelay（短时操作在阈值内完成不闪现）与 waitForReveal（如协同自动热装仅在真实写入时显现）；
+/// - 失败或部分失败时保持停留（不自动关闭），方便用户查看原因/建议、展开原始详情与复制日志。
 class CertProgressController extends ChangeNotifier {
   CertProgressController();
 
   static final CertProgressController instance = CertProgressController();
 
   bool active = false;
+  bool visible = false;
   bool running = false;
   bool collapsed = false;
-  String opType = 'hot_update'; // flash | hot_update
+  String opType = 'hot_update';
   String stage = 'prepare';
   String detail = '';
   double progress = 0.0;
@@ -27,29 +31,86 @@ class CertProgressController extends ChangeNotifier {
   bool detailsExpanded = false;
 
   Timer? _autoDismissTimer;
+  Timer? _revealTimer;
+  Timer? _rampTimer;
+  double _rampMax = 0.88;
   StreamSubscription<CertProgressEvent>? _progressSub;
+
+  bool get isRunning => active && running;
+
+  /// 全局单任务互斥守卫：若当前已有长任务执行，则展开浮窗、弹出提示并返回 false。
+  bool guardBusy(BuildContext? context) {
+    if (!isRunning) return true;
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    var changed = false;
+    if (!visible) {
+      visible = true;
+      changed = true;
+    }
+    if (collapsed) {
+      collapsed = false;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(LocaleController.currentL10n.certProgBusyToast),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+    return false;
+  }
 
   void start({
     required String opType,
     String stage = 'prepare',
     double progress = 0.04,
+    String detail = '',
     bool listenProgressStream = true,
+    Duration revealDelay = Duration.zero,
+    bool waitForReveal = false,
+    bool enableSimulatedRamp = false,
+    double rampMax = 0.88,
   }) {
     _autoDismissTimer?.cancel();
+    _revealTimer?.cancel();
+    _rampTimer?.cancel();
     _progressSub?.cancel();
+    _autoDismissTimer = null;
+    _revealTimer = null;
+    _rampTimer = null;
+    _progressSub = null;
 
     active = true;
     running = true;
     collapsed = false;
+    visible = !waitForReveal && revealDelay <= Duration.zero;
     this.opType = opType;
     this.stage = stage;
-    detail = '';
+    this.detail = detail;
     this.progress = progress.clamp(0.0, 1.0);
+    _rampMax = rampMax.clamp(0.1, 0.96);
     succeeded = null;
     resultMessage = '';
     errorInfo = null;
     detailsExpanded = false;
     notifyListeners();
+
+    if (!visible && !waitForReveal && revealDelay > Duration.zero) {
+      _revealTimer = Timer(revealDelay, () {
+        if (active && running && !visible) {
+          visible = true;
+          notifyListeners();
+        }
+      });
+    }
+
+    if (enableSimulatedRamp) {
+      _startRamp(_rampMax);
+    }
 
     if (listenProgressStream) {
       try {
@@ -61,6 +122,7 @@ class CertProgressController extends ChangeNotifier {
               stage: ev.stage,
               progress: ev.progress,
               detail: ev.detail,
+              revealNow: true,
             );
           },
           onError: (_) {},
@@ -69,13 +131,59 @@ class CertProgressController extends ChangeNotifier {
     }
   }
 
+  void _startRamp(double maxTarget) {
+    _rampTimer?.cancel();
+    _rampMax = maxTarget.clamp(0.1, 0.96);
+    _rampTimer = Timer.periodic(const Duration(milliseconds: 180), (_) {
+      if (!active || !running) {
+        _rampTimer?.cancel();
+        _rampTimer = null;
+        return;
+      }
+      if (progress < _rampMax - 0.005) {
+        final step = (_rampMax - progress) * 0.12;
+        progress = (progress + (step < 0.004 ? 0.004 : step))
+            .clamp(0.0, _rampMax);
+        notifyListeners();
+      }
+    });
+  }
+
+  /// 推进非证书长任务的阶段与目标进度（并可选更新模拟推进上限）。
+  void advanceStage({
+    required String stage,
+    required double progress,
+    String? detail,
+    double? rampMax,
+  }) {
+    if (!active || !running) return;
+    if (rampMax != null) {
+      _rampMax = rampMax.clamp(0.1, 0.96);
+    }
+    update(stage: stage, progress: progress, detail: detail);
+  }
+
+  void reveal() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    if (!active || visible) return;
+    visible = true;
+    notifyListeners();
+  }
+
   void update({
     String? opType,
     String? stage,
     double? progress,
     String? detail,
+    bool revealNow = false,
   }) {
     if (!active || !running) return;
+    if (revealNow && !visible) {
+      _revealTimer?.cancel();
+      _revealTimer = null;
+      visible = true;
+    }
     if (opType != null && opType.isNotEmpty) {
       this.opType = opType;
     }
@@ -104,11 +212,21 @@ class CertProgressController extends ChangeNotifier {
     _progressSub?.cancel();
     _progressSub = null;
     _autoDismissTimer?.cancel();
+    _autoDismissTimer = null;
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    _rampTimer?.cancel();
+    _rampTimer = null;
 
     running = false;
     succeeded = ok && error == null;
-    stage = succeeded == true ? 'done' : 'failed';
+    if (succeeded == true && (!visible || !hasListeners)) {
+      // 防闪烁 / 静默前置检查 / 无浮窗监听（如独立页面单测）：直接收尾，不闪现也不遗留定时器。
+      dismiss();
+      return;
+    }
     if (succeeded == true) {
+      stage = 'done';
       progress = 1.0;
       errorInfo = null;
       resultMessage = message;
@@ -119,10 +237,15 @@ class CertProgressController extends ChangeNotifier {
           : const Duration(milliseconds: 900);
       _autoDismissTimer = Timer(delay, dismiss);
     } else {
+      visible = true;
       errorInfo = error;
+      stage = error?.isPartial == true ? 'partial' : 'failed';
+      if (error?.isPartial == true) {
+        progress = 1.0;
+      }
       resultMessage = error?.title ?? message;
       detailsExpanded = false;
-      // 失败或需手动刷入时保持弹窗/浮窗停留，等待用户确认处理或关闭。
+      // 失败、部分失败或需手动刷入时保持弹窗/浮窗停留，等待用户确认处理或关闭。
       notifyListeners();
     }
   }
@@ -152,10 +275,15 @@ class CertProgressController extends ChangeNotifier {
   void dismiss() {
     _autoDismissTimer?.cancel();
     _autoDismissTimer = null;
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    _rampTimer?.cancel();
+    _rampTimer = null;
     _progressSub?.cancel();
     _progressSub = null;
     if (!active) return;
     active = false;
+    visible = false;
     running = false;
     collapsed = false;
     detail = '';
@@ -170,10 +298,14 @@ class CertProgressController extends ChangeNotifier {
   @override
   void dispose() {
     _autoDismissTimer?.cancel();
+    _revealTimer?.cancel();
+    _rampTimer?.cancel();
     _progressSub?.cancel();
     super.dispose();
   }
 }
+
+typedef GlobalTaskProgressController = CertProgressController;
 
 /// 包裹整个 App 的证书操作进度浮层宿主：
 /// - 展开态：居中卡片 + 半透明遮罩（点击空白处收起为可自由拖动的小浮窗，不中断后台执行）
@@ -232,11 +364,28 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
       'fetch_desktop_ca' => l10n.certProgStageFetchDesktopCa,
       'check_root' => l10n.certProgStageCheckRoot,
       'inspect_module' => l10n.certProgStageInspectModule,
+      'check_protected' => l10n.certProgStageCheckProtected,
       'clean_stale' => l10n.certProgStageCleanStale,
       'pack_module' => l10n.certProgStagePackModule,
       'flash_module' => l10n.certProgStageFlashModule,
       'patch_scripts' => l10n.certProgStagePatchScripts,
       'hot_mount' => l10n.certProgStageHotMount,
+      'delete_cert' => l10n.certProgStageDeleteCert,
+      'system_mount' => l10n.certProgStageSystemMount,
+      'regen_ca' => l10n.certProgStageRegenCa,
+      'export_cert' => l10n.certProgStageExportCert,
+      'fetch_data' => l10n.certProgStageFetchData,
+      'write_file' => l10n.certProgStageWriteFile,
+      'parse_file' => l10n.certProgStageParseFile,
+      'save_rules' => l10n.certProgStageSaveRules,
+      'delete_history' => l10n.certProgStageDeleteHistory,
+      'clear_history' => l10n.certProgStageClearHistory,
+      'save_snapshot' => l10n.certProgStageSaveSnapshot,
+      'migrate_storage' => l10n.certProgStageMigrateStorage,
+      'clear_flows' => l10n.certProgStageClearFlows,
+      'replay_flow' => l10n.certProgStageReplayFlow,
+      'clear_bypass' => l10n.certProgStageClearBypass,
+      'partial' => l10n.certProgStagePartial,
       'done' => l10n.certProgStageDone,
       'failed' => l10n.certProgStageFailed,
       _ => l10n.certProgStagePrepare,
@@ -250,9 +399,24 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
           ? l10n.certProgTitleDone
           : l10n.certProgTitleFailed;
     }
-    return c.opType == 'flash'
-        ? l10n.certProgTitleFlash
-        : l10n.certProgTitleHotUpdate;
+    return switch (c.opType) {
+      'flash' => l10n.certProgTitleFlash,
+      'delete_cert' => l10n.certProgTitleDelete,
+      'clean_stale' => l10n.certProgTitleCleanStale,
+      'system_install' => l10n.certProgTitleSystemInstall,
+      'regen_ca' => l10n.certProgTitleRegenCa,
+      'export_cert' => l10n.certProgTitleExportCert,
+      'history_delete' => l10n.certProgTitleHistoryDelete,
+      'history_clear' => l10n.certProgTitleHistoryClear,
+      'history_snapshot' => l10n.certProgTitleHistorySnapshot,
+      'storage_migrate' => l10n.certProgTitleStorageMigrate,
+      'export_data' => l10n.certProgTitleExportData,
+      'import_data' => l10n.certProgTitleImportData,
+      'clear_flows' => l10n.certProgTitleClearFlows,
+      'replay_flow' => l10n.certProgTitleReplayFlow,
+      'clear_bypass' => l10n.certProgTitleClearBypass,
+      _ => l10n.certProgTitleHotUpdate,
+    };
   }
 
   String _pillTitle(AppLocalizations l10n, CertProgressController c) {
@@ -263,26 +427,54 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
           : l10n.certProgTitleFailed;
     }
     final pct = (c.progress * 100).round().clamp(0, 100);
-    return c.opType == 'flash'
-        ? l10n.certProgPillFlash(pct)
-        : l10n.certProgPillHotUpdate(pct);
+    return switch (c.opType) {
+      'flash' => l10n.certProgPillFlash(pct),
+      'delete_cert' => l10n.certProgPillDelete(pct),
+      'clean_stale' => l10n.certProgPillCleanStale(pct),
+      'system_install' => l10n.certProgPillSystemInstall(pct),
+      'regen_ca' => l10n.certProgPillRegenCa(pct),
+      'export_cert' => l10n.certProgPillExportCert(pct),
+      'history_delete' => l10n.certProgPillHistoryDelete(pct),
+      'history_clear' => l10n.certProgPillHistoryClear(pct),
+      'history_snapshot' => l10n.certProgPillHistorySnapshot(pct),
+      'storage_migrate' => l10n.certProgPillStorageMigrate(pct),
+      'export_data' => l10n.certProgPillExportData(pct),
+      'import_data' => l10n.certProgPillImportData(pct),
+      'clear_flows' => l10n.certProgPillClearFlows(pct),
+      'replay_flow' => l10n.certProgPillReplayFlow(pct),
+      'clear_bypass' => l10n.certProgPillClearBypass(pct),
+      _ => l10n.certProgPillHotUpdate(pct),
+    };
   }
 
   Color _statusColor(ThemeData theme, CertProgressController c) {
     if (c.running) return theme.colorScheme.primary;
     if (c.succeeded == true) return const Color(0xFF16A34A);
-    if (c.errorInfo?.isManualFallback == true) return const Color(0xFFD97706);
+    if (c.errorInfo?.isWarning == true) return const Color(0xFFD97706);
     return const Color(0xFFDC2626);
   }
 
   IconData _statusIcon(CertProgressController c) {
     if (c.running) {
-      return c.opType == 'flash'
-          ? Icons.extension_rounded
-          : Icons.autorenew_rounded;
+      return switch (c.opType) {
+        'flash' => Icons.extension_rounded,
+        'delete_cert' || 'history_delete' => Icons.delete_sweep_rounded,
+        'clean_stale' || 'clear_flows' => Icons.cleaning_services_rounded,
+        'system_install' => Icons.admin_panel_settings_rounded,
+        'export_cert' => Icons.key_rounded,
+        'history_clear' => Icons.auto_delete_rounded,
+        'history_snapshot' => Icons.bookmark_add_rounded,
+        'storage_migrate' => Icons.drive_file_move_rounded,
+        'export_data' => Icons.ios_share_rounded,
+        'import_data' => Icons.file_download_rounded,
+        'replay_flow' => Icons.replay_rounded,
+        'clear_bypass' => Icons.shield_outlined,
+        _ => Icons.autorenew_rounded,
+      };
     }
     if (c.succeeded == true) return Icons.check_rounded;
     if (c.errorInfo?.isManualFallback == true) return Icons.folder_zip_rounded;
+    if (c.errorInfo?.isPartial == true) return Icons.warning_amber_rounded;
     return Icons.error_outline_rounded;
   }
 
@@ -311,7 +503,7 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
             listenable: _ctrl,
             builder: (context, _) {
               final l10n = AppLocalizations.of(context);
-              final isVisible = _ctrl.active && l10n != null;
+              final isVisible = _ctrl.active && _ctrl.visible && l10n != null;
               final Widget overlay;
               if (!isVisible) {
                 overlay = const SizedBox.shrink(key: ValueKey('cert_prog_off'));

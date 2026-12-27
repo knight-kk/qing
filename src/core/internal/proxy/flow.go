@@ -134,6 +134,10 @@ type Flow struct {
 	RespOrig *RespSnapshot `json:"respOrig,omitempty"`
 	// RespDraft 保存响应断点挂起期间编辑但未生效（如超时自动放行）的草稿（不进列表摘要）。
 	RespDraft *RespSnapshot `json:"respDraft,omitempty"`
+	// HasRespOrig / HasRespDraft 仅在 Summary / ArchiveSummary 剥离快照本体后保留存在性标记，
+	// 供前端在摘要占位帧即对齐断点响应切换条与按钮，避免完整详情返回时二次跳变。
+	HasRespOrig  bool `json:"hasRespOrig,omitempty"`
+	HasRespDraft bool `json:"hasRespDraft,omitempty"`
 	// RespRev 在响应被断点改写或状态切换时递增，供前端详情缓存精确失效（含等长修改）。
 	RespRev int `json:"respRev,omitempty"`
 
@@ -292,6 +296,13 @@ type Flow struct {
 	IsGRPC      bool   `json:"isGrpc,omitempty"`
 	GRPCStatus  string `json:"grpcStatus,omitempty"`
 	GRPCMessage string `json:"grpcMessage,omitempty"`
+
+	// 头与 Cookie 条数在 Summary / ArchiveSummary 中派生，供详情页签 0ms 直出真实计数，
+	// 避免列表摘要清掉 ReqHeaders/RespHeaders 后先闪 (0) 再跳成真实数字。
+	ReqHeaderCount     int `json:"reqHeaderCount,omitempty"`
+	RespHeaderCount    int `json:"respHeaderCount,omitempty"`
+	ReqCookieCount     int `json:"reqCookieCount,omitempty"`
+	RespSetCookieCount int `json:"respSetCookieCount,omitempty"`
 }
 
 // RespSnapshot 保存断点场景下的次要响应快照（原始上游响应或超时未生效草稿）。
@@ -329,7 +340,50 @@ func truncateSummaryHeader(v string, maxBytes int) string {
 	return v[:maxBytes]
 }
 
-// fillSummaryHeaderFields 单遍提取摘要派生字段（请求 Content-Type/Cookie、响应 Server/Content-Type 与 gRPC 状态），
+// countCookiesHeader 与前端 headerVal + parseCookies 口径保持一致：仅统计首条 Cookie 头内非空分项。
+func countCookiesHeader(val string) int {
+	if val == "" {
+		return 0
+	}
+	n := 0
+	for _, part := range strings.Split(val, ";") {
+		if strings.TrimSpace(part) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// FillHeaderCounts 在对应头切片非空时补算请求头/响应头及 Cookie/Set-Cookie 条数，
+// 供历史瘦身索引等剥离头切片前的路径复用，避免对已剥离头但带计数的对象误清零。
+func (f *Flow) FillHeaderCounts() {
+	if f == nil {
+		return
+	}
+	if len(f.ReqHeaders) > 0 {
+		f.ReqHeaderCount = len(f.ReqHeaders)
+		var reqCookie string
+		for _, kv := range f.ReqHeaders {
+			if strings.EqualFold(kv[0], "Cookie") {
+				reqCookie = kv[1]
+				break
+			}
+		}
+		f.ReqCookieCount = countCookiesHeader(reqCookie)
+	}
+	if len(f.RespHeaders) > 0 {
+		f.RespHeaderCount = len(f.RespHeaders)
+		n := 0
+		for _, kv := range f.RespHeaders {
+			if strings.EqualFold(kv[0], "Set-Cookie") {
+				n++
+			}
+		}
+		f.RespSetCookieCount = n
+	}
+}
+
+// fillSummaryHeaderFields 单遍提取摘要派生字段（请求 Content-Type/Cookie、响应 Server/Content-Type、gRPC 状态及头/Cookie 计数），
 // 避免每条会话在 Summary / ArchiveSummary 期间重复遍历头切片。
 func fillSummaryHeaderFields(c *Flow, src *Flow) {
 	if c == nil || src == nil {
@@ -351,6 +405,8 @@ func fillSummaryHeaderFields(c *Flow, src *Flow) {
 	}
 	c.ReqContentType = reqCT
 	c.ReqCookie = truncateSummaryHeader(reqCookie, 512)
+	c.ReqHeaderCount = len(src.ReqHeaders)
+	c.ReqCookieCount = countCookiesHeader(reqCookie)
 
 	var grpcStatus, grpcMsg string
 	var tStatusSeen, tMsgSeen bool
@@ -372,7 +428,11 @@ func fillSummaryHeaderFields(c *Flow, src *Flow) {
 	respCTSeen := respCT != ""
 	var respServer string
 	var respServerSeen, hStatusSeen, hMsgSeen bool
+	var respSetCookieCount int
 	for _, kv := range src.RespHeaders {
+		if strings.EqualFold(kv[0], "Set-Cookie") {
+			respSetCookieCount++
+		}
 		if !respServerSeen && strings.EqualFold(kv[0], "Server") {
 			respServer = kv[1]
 			respServerSeen = true
@@ -393,10 +453,9 @@ func fillSummaryHeaderFields(c *Flow, src *Flow) {
 				hMsgSeen = true
 			}
 		}
-		if respServerSeen && respCTSeen && (grpcStatus != "" || hStatusSeen) && (grpcMsg != "" || hMsgSeen) {
-			break
-		}
 	}
+	c.RespHeaderCount = len(src.RespHeaders)
+	c.RespSetCookieCount = respSetCookieCount
 	c.RespServer = truncateSummaryHeader(respServer, 256)
 	c.IsGRPC = IsGRPCContentType(reqCT) || IsGRPCContentType(respCT)
 	if grpcStatus != "" {
@@ -419,6 +478,8 @@ func (f *Flow) Summary() *Flow {
 	c.RespBody = ""
 	c.ReqBodyBase64 = ""  // 同上：详情按 id 取（见函数注释）
 	c.RespBodyBase64 = "" // 同上；SSE 帧体积的主要来源
+	c.HasRespOrig = f.RespOrig != nil
+	c.HasRespDraft = f.RespDraft != nil
 	c.RespOrig = nil      // 次要快照仅随详情与历史返回，不进列表摘要
 	c.RespDraft = nil
 	return &c
@@ -441,6 +502,8 @@ func (f *Flow) ArchiveSummary() *Flow {
 	c.RespBodyBase64 = ""
 	c.RespBodyFile = ""
 	c.ReqBodyFile = ""
+	c.HasRespOrig = f.RespOrig != nil
+	c.HasRespDraft = f.RespDraft != nil
 	c.RespOrig = nil
 	c.RespDraft = nil
 	return &c

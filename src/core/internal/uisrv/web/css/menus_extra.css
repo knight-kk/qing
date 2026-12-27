@@ -23,21 +23,16 @@
    六个独立窗口共用：body.<kind>win 时只显示自己的面板。
    与既有 /ssl、/gateway 等窗口同一套约定（隐藏主界面，只留子页面）。
    ============================================================ */
-body.terminalwin,body.codecwin,body.devtoolswin,body.ipquerywin,body.curloptwin,body.reverseproxywin,body.shortcutswin,body.grpcwin,body.protobufwin,body.diffwin{
+body.terminalwin,body.codecwin,body.toolpagewin,body.devtoolswin,body.ipquerywin,body.curloptwin,body.reverseproxywin,body.shortcutswin,body.grpcwin,body.protobufwin,body.diffwin{
   overflow:hidden;
 }
-/* （用户验收 #4）：工具窗用自绘标题栏（#childTitleBar 由 Go 侧
-   setupChildWindowControls 去系统标题栏后挂上）。这里只需保证它不被上面那串
-   display:none 误伤 —— 它不在隐藏列表里，但显式写一行防止以后有人往列表里加 .menubar 时连带。 */
-body.terminalwin #childTitleBar,body.codecwin #childTitleBar,body.devtoolswin #childTitleBar,
-body.ipquerywin #childTitleBar,body.curloptwin #childTitleBar,body.reverseproxywin #childTitleBar,
-body.shortcutswin #childTitleBar{
-  display:flex;
-}
+/* （用户验收 #4）：工具窗自绘标题栏统一由 controls_polish.css 控制 display:flex。 */
 body.terminalwin .menubar,body.terminalwin .topbar,body.terminalwin .filterbar,body.terminalwin .main,
 body.terminalwin .statusbar,body.terminalwin #overlay,body.terminalwin #setOverlay,body.terminalwin .bodyrow,
 body.codecwin .menubar,body.codecwin .topbar,body.codecwin .filterbar,body.codecwin .main,
 body.codecwin .statusbar,body.codecwin #overlay,body.codecwin #setOverlay,body.codecwin .bodyrow,
+body.toolpagewin .menubar,body.toolpagewin .topbar,body.toolpagewin .filterbar,body.toolpagewin .main,
+body.toolpagewin .statusbar,body.toolpagewin #overlay,body.toolpagewin #setOverlay,body.toolpagewin .bodyrow,
 body.devtoolswin .menubar,body.devtoolswin .topbar,body.devtoolswin .filterbar,body.devtoolswin .main,
 body.devtoolswin .statusbar,body.devtoolswin #overlay,body.devtoolswin #setOverlay,body.devtoolswin .bodyrow,
 body.ipquerywin .menubar,body.ipquerywin .topbar,body.ipquerywin .filterbar,body.ipquerywin .main,
@@ -56,34 +51,76 @@ body.diffwin .menubar,body.diffwin .topbar,body.diffwin .filterbar,body.diffwin 
 body.diffwin .statusbar,body.diffwin #overlay,body.diffwin #setOverlay,body.diffwin .bodyrow{
   display:none !important;
 }
-body.terminalwin #termPage,body.codecwin #codecPage,body.devtoolswin #dtPage,
+body.terminalwin #termPage,body.devtoolswin #dtPage,
 body.ipquerywin #ipqPage,body.curloptwin #coPage{
-  display:flex;flex-direction:column;height:100vh;padding:14px 16px;gap:10px;box-sizing:border-box;
+  display:flex;flex-direction:column;height:100vh;padding:0;gap:0;box-sizing:border-box;background:var(--surface-0);
+}
+body.codecwin #codecPage{
+  display:flex;flex-direction:column;height:100vh;padding:0;gap:0;box-sizing:border-box;background:var(--surface-0);
 }
 body.reverseproxywin #rpPage,body.shortcutswin #scPage{
   display:flex;flex-direction:column;height:100vh;padding:0;gap:0;box-sizing:border-box;background:var(--bg);
 }
 
-/* ---- 通用：页头 ---- */
+/* ---- 全路由共享：可拖拽分隔条（1px hairline + 9px 热区 + 2px accent 线） ---- */
+.tp-split-v,.tp-split-h{flex:0 0 1px;background:var(--hairline);position:relative;z-index:2}
+.tp-split-v{cursor:col-resize}
+.tp-split-h{cursor:row-resize}
+.tp-split-v::after,.tp-split-h::after{content:"";position:absolute}
+.tp-split-v::after{top:0;bottom:0;left:-4px;right:-4px}
+.tp-split-h::after{left:0;right:0;top:-4px;bottom:-4px}
+.tp-split-v::before,.tp-split-h::before{
+  content:"";position:absolute;background:var(--accent);opacity:0;pointer-events:none;
+  transition:opacity var(--m-micro) var(--ease-enter);
+}
+.tp-split-v::before{top:0;bottom:0;left:50%;width:2px;transform:translateX(-50%)}
+.tp-split-h::before{left:0;right:0;top:50%;height:2px;transform:translateY(-50%)}
+.tp-split-v:hover::before,.tp-split-h:hover::before{opacity:.45}
+.tp-split-v.drag::before,.tp-split-h.drag::before{opacity:1}
+
+/* ---- 通用：通栏 44px 顶栏 / 32px 面板头 / 26px 底栏 ---- */
 .tw-head{display:flex;align-items:center;gap:10px;flex:none}
+.tw-bar{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;flex:0 0 auto;
+  min-height:44px;padding:6px 12px;box-sizing:border-box;
+  background:var(--surface-1);border-bottom:1px solid var(--hairline);box-shadow:var(--hl-inset);
+}
 .tw-title{font-size:var(--fs-3);font-weight:600;color:var(--fg)}
 .tw-sub{font-size:var(--fs-1);color:var(--fg3)}
 .tw-spacer{flex:1}
+.tw-split-col{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+.tw-pane{display:flex;flex-direction:column;flex:1 1 50%;min-height:86px;background:var(--surface-0);overflow:hidden}
+.tw-pane-cmd{flex:0 0 34%;min-height:86px}
+.tw-pane-grow{flex:1 1 auto}
+.tw-pane-head{
+  display:flex;align-items:center;gap:8px;flex:0 0 auto;height:32px;padding:0 12px;
+  background:var(--surface-1);border-bottom:1px solid var(--divider);
+}
+.tw-pane-title{font-size:var(--fs-1);font-weight:600;color:var(--fg2);white-space:nowrap}
+.tw-pane-hint{font-size:var(--fs-0);color:var(--fg3);font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tw-foot{
+  display:flex;align-items:center;gap:8px;flex:0 0 auto;height:26px;padding:0 12px;
+  background:var(--surface-1);border-top:1px solid var(--hairline);
+  font-size:var(--fs-0);color:var(--fg3);font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tw-inp-ipq{width:240px}
+.tw-inp-cnt{width:80px}
+.tw-inp-repat{flex:2 1 160px;min-width:120px}
+.tw-inp-reflags{width:70px}
 
 /* ---- 代理终端 ---- */
-#termCmd{width:100%;height:70px;resize:vertical;font-family:var(--font-mono);font-size:12.5px;
-  padding:8px 10px;background:var(--bg3);border:1px solid var(--line);border-radius:var(--r-md);color:var(--fg);box-sizing:border-box}
-#termCmd:focus{outline:none;border-color:var(--accent)}
-#termOut{flex:1;overflow:auto;margin:0;padding:10px 12px;background:var(--bg3);border:1px solid var(--line);
-  border-radius:var(--r-md);font-family:var(--font-mono);font-size:12.5px;color:var(--fg);white-space:pre-wrap;word-break:break-all}
+#termCmd{flex:1 1 auto;width:100%;resize:none;border:0;border-radius:0;font-family:var(--font-mono);font-size:12.5px;
+  line-height:1.55;padding:12px 14px;background:var(--surface-0);color:var(--fg);box-sizing:border-box;outline:none}
+#termOut{flex:1 1 auto;overflow:auto;margin:0;padding:12px 14px;background:var(--surface-0);border:0;border-radius:0;
+  font-family:var(--font-mono);font-size:12.5px;line-height:1.6;color:var(--fg);white-space:pre-wrap;word-break:break-all}
 
-/* ---- 编解码 ---- */
+/* ---- 编解码（回退兼容规则） ---- */
 .codec-grid{flex:1;display:flex;gap:12px;min-height:0}
 .codec-col{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .codec-col>label{font-size:var(--fs-1);color:var(--fg3)}
-#codecIn,#codecOut{flex:1;resize:none;padding:8px 10px;background:var(--bg3);border:1px solid var(--line);
-  border-radius:var(--r-md);color:var(--fg);font-family:var(--font-mono);font-size:12.5px;box-sizing:border-box;min-height:120px}
-#codecIn:focus,#codecOut:focus{outline:none;border-color:var(--accent)}
+#codecIn,#codecOut{flex:1;resize:none;padding:8px 10px;background:var(--surface-0);border:1px solid var(--hairline);
+  border-radius:var(--r-md);color:var(--fg);font-family:var(--font-mono);font-size:12.5px;box-sizing:border-box;min-height:120px;outline:none}
 .codec-params{flex:none;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .codec-params .row{display:flex;align-items:center;gap:6px}
 .codec-params label{font-size:var(--fs-1);color:var(--fg3);white-space:nowrap}
@@ -93,26 +130,28 @@ body.reverseproxywin #rpPage,body.shortcutswin #scPage{
 
 /* ---- 开发小工具 ---- */
 /* 标注见 docs/ui/UI-基础控件与动效规范.md：#dtTabs 接入 syncTabIndicator 并固定字重防抖 */
-.dt-tabs{flex:none;display:flex;gap:2px;border-bottom:1px solid var(--line);position:relative}
-.dt-tab{padding:6px 14px;border:0;background:transparent;color:var(--fg3);font:inherit;font-size:var(--fs-2);font-weight:500;
+.dt-tabs{flex:none;display:flex;gap:2px;padding:0 8px;background:var(--surface-1);border-bottom:1px solid var(--hairline);position:relative}
+.dt-tab{padding:8px 14px;border:0;background:transparent;color:var(--fg3);font:inherit;font-size:var(--fs-2);font-weight:500;
   cursor:pointer;border-bottom:2px solid transparent;transition:color var(--m-micro) var(--ease-enter)}
 .dt-tab.on{color:var(--fg);border-bottom-color:var(--accent)}
 .dt-tabs.has-ind .dt-tab.on{border-bottom-color:transparent}
-.dt-pane{flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;padding-top:8px}
+#dtBody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--surface-0)}
+.dt-pane{flex:1;display:flex;flex-direction:column;gap:0;min-height:0;padding:0}
 .dt-pane[hidden]{display:none}
-.dt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.dt-ta{flex:1;resize:none;padding:8px 10px;background:var(--bg3);border:1px solid var(--line);border-radius:var(--r-md);
-  color:var(--fg);font-family:var(--font-mono);font-size:12.5px;box-sizing:border-box;min-height:90px}
-.dt-ta:focus{outline:none;border-color:var(--accent)}
+.dt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--surface-1);border-bottom:1px solid var(--divider);flex:0 0 auto}
+.dt-ta{flex:1;resize:none;padding:12px 14px;background:var(--surface-0);border:0;border-radius:0;
+  color:var(--fg);font-family:var(--font-mono);font-size:12.5px;line-height:1.55;box-sizing:border-box;min-height:90px;outline:none}
+.dt-ta + .dt-ta{border-top:1px solid var(--divider)}
 
 /* ---- IP 查询 ---- */
-#ipqOut{flex:1;overflow:auto;margin:0;padding:10px 12px;background:var(--bg3);border:1px solid var(--line);
-  border-radius:var(--r-md);font-family:var(--font-mono);font-size:12.5px;color:var(--fg);white-space:pre-wrap}
+#ipqOut{flex:1 1 auto;overflow:auto;margin:0;padding:12px 14px;background:var(--surface-0);border:0;border-radius:0;
+  font-family:var(--font-mono);font-size:12.5px;line-height:1.6;color:var(--fg);white-space:pre-wrap}
 
-/* ---- cURL 选项 ---- */
-#coBody{flex:1;display:flex;flex-direction:column;gap:10px;overflow:auto}
-#coBody label{display:flex;align-items:center;gap:7px;font-size:var(--fs-2);color:var(--fg);cursor:default}
-#coBody .co-desc{font-size:11.5px;color:var(--fg3);margin-left:2px}
+/* ---- cURL 选项（对齐设置页行卡片 + .switch） ---- */
+.co-wrap{flex:1 1 auto;min-height:0;overflow:auto;padding:20px 24px;background:var(--surface-0)}
+.co-inner{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.co-group-title{font-size:var(--fs-1);font-weight:600;color:var(--fg3);margin:0 0 2px 2px}
+#coBody{display:flex;flex-direction:column}
 
 /* ---- 反向代理 ---- */
 .rp-act{white-space:nowrap}
@@ -121,17 +160,18 @@ body.reverseproxywin #rpPage,body.shortcutswin #scPage{
 
 /* 窄窗与矮窗下收敛工具子窗留白与输入区最小高度 */
 @media (max-width: 720px){
-  body.terminalwin #termPage,body.codecwin #codecPage,body.devtoolswin #dtPage,
-  body.ipquerywin #ipqPage,body.curloptwin #coPage{
-    padding:10px 12px;gap:8px;
-  }
-  .tw-head{flex-wrap:wrap;row-gap:6px}
+  .tw-bar{row-gap:6px;padding:6px 10px}
+  .tw-inp-ipq{flex:1 1 140px;width:auto}
+  .co-wrap{padding:14px 12px}
   .codec-grid{gap:8px}
   .codec-params{gap:6px 10px}
   .codec-params input[type=text]{width:120px}
 }
 @media (max-height: 520px){
-  #termCmd{height:54px}
+  .tw-pane-cmd{min-height:64px}
   #codecIn,#codecOut{min-height:88px}
   .dt-ta{min-height:72px}
+}
+@media (prefers-reduced-motion: reduce){
+  .tp-split-v::before,.tp-split-h::before,.dt-tab{transition:none}
 }

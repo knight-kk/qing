@@ -52,5 +52,7 @@
   "mobile.capture_settings.strip_alt_svc_sub": "応答の Alt-Svc を除去し QUIC 回避を防ぎます",
   "mobile.capture_settings.title": "キャプチャとプロトコル",
   "mobile.capture_settings.tls_legacy": "旧版 TLS 1.0 / 1.1 互換",
-  "mobile.capture_settings.tls_legacy_sub": "古いサーバーとのハンドシェイク失敗時のみ有効化"
+  "mobile.capture_settings.tls_legacy_sub": "古いサーバーとのハンドシェイク失敗時のみ有効化",
+  "mobile.capture_settings.warn_missing_cert": "キャプチャ開始前に証明書を確認",
+  "mobile.capture_settings.warn_missing_cert_sub": "ユーザー・システム証明書が未インストールの場合に案内を表示します"
 }

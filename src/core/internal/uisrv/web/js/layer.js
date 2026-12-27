@@ -16,6 +16,36 @@ var LAYER = (function(){
   var userScrollUntil = 0;
   var blurT = 0;
   var closeLog = [];
+  var _inLayerClose = 0;
+  var _lastDiagCloseAt = 0;
+
+  function compactStack(){
+    try{
+      var s = String((new Error()).stack || '');
+      if(!s) return '';
+      var lines = s.split(/\r?\n/).slice(1).filter(function(x){
+        return x && !/compactStack|sendDiag|recordClose/.test(x);
+      }).slice(0, 4).map(function(x){ return x.trim().replace(/^at\s+/, ''); });
+      return lines.join(' | ').slice(0, 240);
+    }catch(_e){ return ''; }
+  }
+  function sendDiag(tag, kv){
+    try{
+      if(typeof coreFetch === 'function'){
+        coreFetch('/api/perf-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tag: tag, kv: kv })
+        }).catch(function(){});
+      } else if(typeof fetch === 'function'){
+        fetch((typeof CORE === 'string' ? CORE : '') + '/api/perf-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tag: tag, kv: kv })
+        }).catch(function(){});
+      }
+    }catch(_diagErr){}
+  }
 
   function descTarget(t){
     if(!t) return '';
@@ -40,27 +70,18 @@ var LAYER = (function(){
       target: descTarget(target)
     });
     if(closeLog.length > CLOSE_LOG_MAX) closeLog.splice(0, closeLog.length - CLOSE_LOG_MAX);
-    // 临时诊断：仅记录顶栏工具右键菜单的关闭原因，定位「连点启用/禁用偶发关闭」真因
-    try{
-      var diag = { rwMenu:1, bpCtx:1, gwQMenu:1, msMenu:1, qsTopMenu:1, thIconMenu:1, upIconMenu:1, sslQuickMenu:1, sysProxyMenu:1, subhover:1 };
-      var hitDiag = ids.some(function(x){ return !!diag[x]; });
-      if(hitDiag && typeof fetch === 'function'){
-        var kv = {
-          reason: String(reason || 'api'),
-          ids: ids.join(','),
-          target: descTarget(target) || '-',
-          hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?'),
-          vis: String(document.visibilityState || '?'),
-          iw: window.innerWidth,
-          ih: window.innerHeight
-        };
-        fetch((typeof CORE === 'string' ? CORE : '') + '/api/perf-log', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tag: 'menu-close', kv: kv })
-        }).catch(function(){});
-      }
-    }catch(_diagErr){}
+    // 临时诊断：记录全部 LAYER 关闭事件（含精简调用栈），消除菜单白名单盲区
+    _lastDiagCloseAt = Date.now();
+    sendDiag('menu-close', {
+      reason: String(reason || 'api'),
+      ids: ids.join(','),
+      target: descTarget(target) || '-',
+      hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?'),
+      vis: String(document.visibilityState || '?'),
+      iw: window.innerWidth,
+      ih: window.innerHeight,
+      st: compactStack()
+    });
   }
   function clearBlurTimer(){
     if(blurT){ clearTimeout(blurT); blurT = 0; }
@@ -161,7 +182,7 @@ var LAYER = (function(){
     closed.push(id);
     if(!stack.length) clearBlurTimer();
     try{ if(window.SUBHOVER && SUBHOVER.isOpen && SUBHOVER.isOpen()) SUBHOVER.close(); }catch(e){}
-    if(o){ try{ o.close(); }catch(e){} }
+    if(o){ _inLayerClose++; try{ o.close(); }catch(e){} finally{ _inLayerClose--; } }
     if(record) recordClose(reason || 'api', closed, target);
     afterState();
     return true;
@@ -175,7 +196,10 @@ var LAYER = (function(){
     var ids = stack.slice().reverse();
     stack = [];
     try{ if(window.SUBHOVER && SUBHOVER.isOpen && SUBHOVER.isOpen()) SUBHOVER.close(); }catch(e){}
-    ids.forEach(function(id){ var o = byId(id); if(o){ try{ o.close(); }catch(e){} } });
+    ids.forEach(function(id){
+      var o = byId(id);
+      if(o){ _inLayerClose++; try{ o.close(); }catch(e){} finally{ _inLayerClose--; } }
+    });
     recordClose(reason || 'api', ids, target);
     afterState();
     return true;
@@ -582,6 +606,81 @@ var syncT = 0;
     document.addEventListener('keydown', function(e){ dispatchEsc(e, false); }, false);
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
+    // 临时诊断：捕获绕过 LAYER 直接调用关闭函数或直接改 DOM/class 收起的顶栏菜单
+    setTimeout(function(){
+      try{
+        var closeMap = [
+          ['rwMenuClose', 'rwMenu'],
+          ['bpCtxClose', 'bpCtx'],
+          ['sslQuickMenuClose', 'sslQuickMenu'],
+          ['upstreamQuickMenuClose', 'upIconMenu'],
+          ['thIconMenuClose', 'thIconMenu'],
+          ['spmClose', 'sysProxyMenu'],
+          ['mcpIconMenuClose', 'mcpIconMenu']
+        ];
+        closeMap.forEach(function(pair){
+          var fnName = pair[0], menuId = pair[1];
+          var orig = window[fnName];
+          if(typeof orig !== 'function' || orig.__diagWrapped) return;
+          var wrapped = function(){
+            var el = document.getElementById(menuId);
+            var wasOpen = !!(el && (el.classList.contains('show') || el.classList.contains('on')));
+            if(_inLayerClose === 0 && wasOpen){
+              _lastDiagCloseAt = Date.now();
+              sendDiag('menu-direct-close', {
+                fn: fnName,
+                hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?'),
+                st: compactStack()
+              });
+            }
+            return orig.apply(this, arguments);
+          };
+          wrapped.__diagWrapped = true;
+          window[fnName] = wrapped;
+        });
+      }catch(_wrapErr){}
+      try{
+        if(typeof MutationObserver !== 'function') return;
+        var dynIds = { bpCtx:1, gwQMenu:1, msMenu:1, thIconMenu:1, upIconMenu:1, mcpIconMenu:1 };
+        var bodyObs = new MutationObserver(function(muts){
+          for(var i = 0; i < muts.length; i++){
+            var rm = muts[i].removedNodes;
+            for(var j = 0; j < rm.length; j++){
+              var n = rm[j];
+              if(n && n.nodeType === 1 && dynIds[n.id] && (Date.now() - _lastDiagCloseAt > 80)){
+                sendDiag('menu-dom-close', {
+                  kind: 'remove',
+                  id: n.id,
+                  hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?')
+                });
+              }
+            }
+          }
+        });
+        if(document.body) bodyObs.observe(document.body, { childList: true });
+        var staticIds = ['rwMenu', 'qsTopMenu', 'sslQuickMenu', 'sysProxyMenu'];
+        var clsObs = new MutationObserver(function(muts){
+          for(var i = 0; i < muts.length; i++){
+            var m = muts[i], el = m.target;
+            if(!el || el.nodeType !== 1) continue;
+            var oldCls = String(m.oldValue || '');
+            var hadOpen = /(^|\s)(show|on)(\s|$)/.test(oldCls);
+            var nowOpen = el.classList.contains('show') || el.classList.contains('on');
+            if(hadOpen && !nowOpen && (Date.now() - _lastDiagCloseAt > 80)){
+              sendDiag('menu-dom-close', {
+                kind: 'class',
+                id: el.id,
+                hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?')
+              });
+            }
+          }
+        });
+        staticIds.forEach(function(id){
+          var el = document.getElementById(id);
+          if(el) clsObs.observe(el, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+        });
+      }catch(_obsErr){}
+    }, 0);
   }
   return { reg: reg, regEsc: regEsc, boot: boot, sync: sync, closeById: closeById, closeAll: closeAll,
            closeAbove: closeAbove, closeTop: closeTop, escape: escape, hasOpen: hasOpen,
@@ -1046,6 +1145,80 @@ var QMOTION = (function(){
     return cancel;
   }
 
+  var _bodyHeightAnims = new WeakMap();
+
+  // 锁定弹窗正文当前可视高度，防止异步刷新期间内容高度骤降引发外框塌缩
+  function lockBodyHeight(el){
+    if(!el) return;
+    var h = el.getBoundingClientRect().height;
+    if(h > 0){
+      el.style.minHeight = Math.round(h) + 'px';
+    }
+  }
+
+  function unlockBodyHeight(el){
+    if(!el) return;
+    var prev = _bodyHeightAnims.get(el);
+    if(prev){
+      prev.done = true;
+      clearTimeout(prev.t);
+      if(prev.onEnd) el.removeEventListener('transitionend', prev.onEnd);
+      _bodyHeightAnims.delete(el);
+    }
+    el.style.minHeight = '';
+    el.style.height = '';
+    el.style.overflow = '';
+    el.style.transition = '';
+  }
+
+  // 在保持弹窗顶边锚定前提下，把正文高度从当前视觉值平滑过渡到目标内容受约束后的真实盒高
+  function smoothBodyHeight(el, mutateFn, opts){
+    opts = opts || {};
+    if(!el){
+      if(typeof mutateFn === 'function') mutateFn();
+      return;
+    }
+    var prev = _bodyHeightAnims.get(el);
+    if(prev){
+      prev.done = true;
+      clearTimeout(prev.t);
+      if(prev.onEnd) el.removeEventListener('transitionend', prev.onEnd);
+      _bodyHeightAnims.delete(el);
+    }
+    var startH = el.getBoundingClientRect().height;
+    if(typeof mutateFn === 'function') mutateFn();
+    el.style.minHeight = '';
+    el.style.height = '';
+    el.style.overflow = '';
+    el.style.transition = '';
+    var endH = el.getBoundingClientRect().height;
+    if(isReduced() || isBooting() || opts.instant || startH <= 0 || endH <= 0 || Math.abs(endH - startH) < 2){
+      return;
+    }
+    var ms = dur('--m-base', 220);
+    el.style.height = startH + 'px';
+    el.style.overflow = 'hidden';
+    void el.offsetHeight;
+    el.style.transition = 'height ' + ms + 'ms var(--ease-move)';
+    el.style.height = endH + 'px';
+    var done = function(){
+      var cur = _bodyHeightAnims.get(el);
+      if(!cur || cur.done) return;
+      cur.done = true;
+      clearTimeout(cur.t);
+      el.removeEventListener('transitionend', cur.onEnd);
+      _bodyHeightAnims.delete(el);
+      el.style.height = '';
+      el.style.overflow = '';
+      el.style.transition = '';
+    };
+    var onEnd = function(ev){
+      if(ev && ev.target === el && ev.propertyName === 'height') done();
+    };
+    el.addEventListener('transitionend', onEnd);
+    _bodyHeightAnims.set(el, { t: setTimeout(done, ms + 60), onEnd: onEnd, done: false });
+  }
+
   return {
     boot: boot,
     isReduced: isReduced,
@@ -1055,6 +1228,9 @@ var QMOTION = (function(){
     leaveAndRemove: leaveAndRemove,
     leaveStyle: leaveStyle,
     animateHeight: animateHeight,
+    lockBodyHeight: lockBodyHeight,
+    unlockBodyHeight: unlockBodyHeight,
+    smoothBodyHeight: smoothBodyHeight,
     waitTransition: waitTransition,
     revealRows: revealRows,
     collapseRows: collapseRows

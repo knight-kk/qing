@@ -1,5 +1,8 @@
 {
   "desktop.rw.any_url": "（任意のURL）",
+  "desktop.rw.direct_local_tip": "ダイレクト応答（ローカル即時応答のみ、アップストリームへは転送しません）",
+  "desktop.rw.direct_tag": "直接応答",
+  "desktop.rw.direct_up_tip": "ダイレクト応答（即時応答しつつ、バックグラウンドでアップストリームへ転送）",
   "desktop.rw.exclude_prefix": "除外 {v}",
   "desktop.rw.master_off": "書き換えは無効",
   "desktop.rw.master_off_toast": "リライトを無効化しました",

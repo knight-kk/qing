@@ -175,6 +175,8 @@
   "desktop.qsc.no_token_settings": "当前环境不支持打开访问令牌设置",
   "desktop.qsc.no_url": "该会话没有 URL",
   "desktop.qsc.pick_one_flow": "请先选中一条会话",
+  "desktop.qsc.scope_flow_list_only": "此快捷键仅在会话列表页签可用",
+  "desktop.qsc.scope_live_only": "此快捷键仅在实时抓包页签可用",
   "desktop.qsc.single_flow_only": "仅支持单条会话操作",
   "desktop.qsc.single_remark_ph": "给这条会话写个备注（留空 = 清除备注）",
   "desktop.qsc.tools_grpc": "打开 gRPC 客户端",

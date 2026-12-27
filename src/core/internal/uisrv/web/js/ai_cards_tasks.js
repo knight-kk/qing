@@ -120,7 +120,7 @@ async function aiModelFetchUpstream(pid, force){
   if(_aiModelInflight[pid]) return _aiModelInflight[pid];
   const req = (async function(){
     try{
-      const r = await fetch(CORE + '/api/ai/models', {
+      const r = await coreFetch(CORE + '/api/ai/models', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({profileId: pid})
       });
@@ -322,7 +322,7 @@ async function aiModelAddToProfile(pid, models){
   const arr = (Array.isArray(models) ? models : [models]).map(function(s){ return String(s || '').trim(); }).filter(Boolean);
   if(!pid || !arr.length) return false;
   try{
-    const r = await fetch(CORE + '/api/ai/profile/models', {
+    const r = await coreFetch(CORE + '/api/ai/profile/models', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({profileId: pid, add: arr})
     });
@@ -530,7 +530,7 @@ async function aiHistDeleteOne(r){
   const day = aiHistS.date || aiHistTodayISO();
   aiHistNote(QI18N.t('ais.deleting'), false);
   try{
-    const res = await fetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day) + '&id=' + encodeURIComponent(id), {
+    const res = await coreFetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day) + '&id=' + encodeURIComponent(id), {
       method: 'DELETE', headers: {'Content-Type': 'application/json'}
     });
     if(!res.ok) throw new Error((await res.text()) || ('HTTP ' + res.status));
@@ -626,7 +626,7 @@ async function aiHistLoad(date){
   const day = date || aiHistS.date || aiHistTodayISO();
   aiHistNote(QI18N.t('ais.loading'), false);
   try{
-    const res = await fetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day), {cache: 'no-store'});
+    const res = await coreFetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day), {cache: 'no-store'});
     if(!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
     aiHistS.enabled = (j && j.enabled !== false);
@@ -663,7 +663,7 @@ async function aiHistClear(all){
   if(!_okDel) return;
   aiHistNote(QI18N.t('aic.clearing'), false);
   try{
-    const res = await fetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day), {
+    const res = await coreFetch(CORE + '/api/ai/history?date=' + encodeURIComponent(day), {
       method: 'DELETE',
       headers: {'Content-Type': 'application/json'}
     });
@@ -1263,7 +1263,7 @@ function aiImageCheckModel(cb){
     decideFromMeta(aiS.modelsMeta[pid]);
     return;
   }
-  fetch(CORE + '/api/ai/models', {
+  coreFetch(CORE + '/api/ai/models', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ profileId: pid })
   }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
@@ -1629,7 +1629,7 @@ async function aiPlanUserSetStatus(convId, idx, nextStatus, expectedSig){
   plan.dirty = true;
   aiPlanSyncCards(cid, plan.steps, plan.planStatus);
   try{
-    const resp = await fetch(CORE + '/api/ai/conversations/' + encodeURIComponent(cid) + '/plan', {
+    const resp = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(cid) + '/plan', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ index: idx, status: st, planStatus: plan.planStatus })
@@ -2447,7 +2447,7 @@ async function aiFpLoadLive(){
   _aiFp.loading = true;
   aiFpRenderList({ resetScroll: true });
   try{
-    const r = await fetch(CORE + '/api/flows?lite=1', { cache: 'no-store' });
+    const r = await coreFetch(CORE + '/api/flows?lite=1', { cache: 'no-store' });
     if(seq !== _aiFp.loadSeq) return;
     const j = r.ok ? await r.json() : [];
     const arr = Array.isArray(j) ? j : (Array.isArray(j && j.flows) ? j.flows : []);
@@ -2485,7 +2485,7 @@ async function aiFpLoadHistoryBatch(bid, opts){
       const url = CORE + '/api/history/batch/' + encodeURIComponent(bid)
         + '?lite=1&offset=' + encodeURIComponent(String(existing.offset || 0))
         + '&limit=' + AI_FP_HIST_PAGE + '&order=desc';
-      const r = await fetch(url, { cache: 'no-store' });
+      const r = await coreFetch(url, { cache: 'no-store' });
       if(mseq !== _aiFp.moreSeq || _aiFp.batchId !== bid) return;
       const j = r.ok ? await r.json() : null;
       const arr = (j && Array.isArray(j.flows)) ? j.flows : [];
@@ -2520,7 +2520,7 @@ async function aiFpLoadHistoryBatch(bid, opts){
   try{
     const url = CORE + '/api/history/batch/' + encodeURIComponent(bid)
       + '?lite=1&offset=0&limit=' + AI_FP_HIST_PAGE + '&order=desc';
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await coreFetch(url, { cache: 'no-store' });
     if(seq !== _aiFp.loadSeq) return;
     const j = r.ok ? await r.json() : null;
     const arr = (j && Array.isArray(j.flows)) ? j.flows : [];
@@ -2553,7 +2553,7 @@ async function aiFpLoadHistoryBatches(){
   _aiFp.loading = true;
   aiFpRenderList({ resetScroll: true });
   try{
-    const r = await fetch(CORE + '/api/history/batches', { cache: 'no-store' });
+    const r = await coreFetch(CORE + '/api/history/batches', { cache: 'no-store' });
     if(seq !== _aiFp.loadSeq) return;
     const j = r.ok ? await r.json() : null;
     _aiFp.batches = (j && Array.isArray(j.batches)) ? j.batches : [];

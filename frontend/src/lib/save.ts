@@ -11,7 +11,7 @@
 import { ApiError, postJSON } from './api/http';
 import { t } from './i18n.svelte';
 import { probeNativeDialogs } from './native';
-import { toast } from './ui/toast';
+import { toast, toastError } from './ui/toast';
 
 interface SavefileResp {
   ok?: boolean;
@@ -61,7 +61,7 @@ export async function revealPath(path: string): Promise<void> {
   try {
     await postJSON('/api/reveal', { path });
   } catch (e) {
-    toast(t('common.open_folder_failed', { msg: (e instanceof Error && e.message) || String(e) }));
+    toastError(t('common.open_folder_failed', { msg: (e instanceof Error && e.message) || String(e) }), e);
   }
 }
 
@@ -81,7 +81,9 @@ export async function saveFile(name: string, blob: Blob): Promise<QSaveStatus> {
   } catch (e) {
     if (e instanceof ApiError) {
       if (e.status === 501) return 'unsupported'; // 无桌面壳
-      toast(t('common.save_failed', { msg: e.message || `HTTP ${e.status}` }));
+      toastError(t('common.save_failed', { msg: e.message || `HTTP ${e.status}` }), e);
+    } else {
+      toastError(e);
     }
     return 'error';
   }

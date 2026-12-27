@@ -183,7 +183,6 @@ function tabFlowCount(key){
 }
 // 导出某个 tab 的全部会话为 HAR（批次 tab 送本地存档，调试 tab 送「全部」由内核取）
 async function exportTabHar(key){
-  if(!state.coreOnline){ toast(t('io.offline_export')); return; }
   const isBatch = String(key).indexOf('batch:') === 0;
   if(isBatch){
     const id = String(key).slice(6);
@@ -221,9 +220,8 @@ async function exportTabHar(key){
 // 桌面壳先走原生「打开」拿真实路径（同一文件常驻标签）；无头内核 501 时退回浏览器文件输入，
 // 读到的文本按内存标签打开，绝不落进抓包历史。
 async function importFlowsFile(kind){
-  if(!state.coreOnline){ toast(t('io.offline_import')); return; }
   try{
-    const res = await fetch(CORE + '/api/openfile', {
+    const res = await coreFetch(CORE + '/api/openfile', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ dir:'', title:t('io.open_capture_title') }),
     });
@@ -290,7 +288,6 @@ function importFlowsFromInput(kind){
 // importFlowsText：把一份 HAR / .flow 文本交给内核导入并落成历史批次。
 // 抽出来是为了让「文件 → 打开」与「拖拽到窗口」共用同一条链（否则两处行为会分叉）。
 async function importFlowsText(kind, text){
-  if(!state.coreOnline){ toast(t('io.offline_import')); return false; }
   if(!String(text || '').trim()){ toast(t('io.file_empty')); return false; }
   try{
     const res = await coreFetch(CORE + '/api/import/' + kind, {
@@ -305,7 +302,7 @@ async function importFlowsText(kind, text){
     toast(t('io.imported_batch', { n: n, warn: warn }));
     return true;   // 供「打开最近」判断是否真的导入成功
   }catch(e){
-    toast(t('io.import_failed_msg', { msg: coreErrText(e) }));
+    toastError(t('io.import_failed_msg', { msg: coreErrText(e) }), e);
     return false;
   }
 }
@@ -318,6 +315,10 @@ function bindDragImport(){
     return !!(dt && Array.from(dt.types || []).indexOf('Files') >= 0);
   };
   document.addEventListener('dragover', (e) => {
+    if(window.QDATATRANSFER && typeof window.QDATATRANSFER.isOpen === 'function' && window.QDATATRANSFER.isOpen()){
+      if(isExternalFileDrag(e)) e.preventDefault();
+      return;
+    }
     if(isExternalFileDrag(e)){
       e.preventDefault();
       try{ if(e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; }catch(err){}
@@ -328,6 +329,11 @@ function bindDragImport(){
     if(!e.relatedTarget) document.body.classList.remove('dragging-file');
   });
   document.addEventListener('drop', async (e) => {
+    if(window.QDATATRANSFER && typeof window.QDATATRANSFER.isOpen === 'function' && window.QDATATRANSFER.isOpen()){
+      if(isExternalFileDrag(e)) e.preventDefault();
+      document.body.classList.remove('dragging-file');
+      return;
+    }
     if(!isExternalFileDrag(e)) return;
     e.preventDefault();
     document.body.classList.remove('dragging-file');
@@ -363,7 +369,6 @@ function resolveDroppedFilePaths(files){
   });
 }
 async function importDroppedFiles(files){
-  if(!state.coreOnline){ toast(t('io.offline_import')); return; }
   const valid = [];
   for(const file of files){
     const name = String((file && file.name) || '').toLowerCase();
@@ -437,7 +442,7 @@ function enqueueExternalOpenPathsQueue(paths){
 async function consumePendingExternalOpenFiles(){
   if(!state.coreOnline) return;
   try{
-    const res = await fetch(CORE + '/api/import/open-pending', { cache:'no-store' });
+    const res = await coreFetch(CORE + '/api/import/open-pending', { cache:'no-store' });
     if(!res.ok) return;
     const d = await res.json().catch(()=>null);
     if(!d || !d.ok) return;
@@ -454,7 +459,6 @@ async function openFileTabByPath(path, opts){
   opts = opts || {};
   const p = String(path || '').trim();
   if(!p){ toast(t('io.no_open_path')); return false; }
-  if(!state.coreOnline){ toast(t('io.offline_open')); return false; }
   let d = null;
   try{
     const res = await coreFetch(CORE + '/api/import/tab/open', {
@@ -463,7 +467,7 @@ async function openFileTabByPath(path, opts){
     });
     if(!res.ok){ toast(t('io.open_failed', { msg: t('io.core_status', { status: res.status }) })); return false; }
     d = await res.json();
-  }catch(e){ toast(t('io.open_failed', { msg: coreErrText(e) })); return false; }
+  }catch(e){ toastError(t('io.open_failed', { msg: coreErrText(e) }), e); return false; }
   if(d && d.missing){
     const mid = opts.id || ('file:missing-' + Date.now());
     const name = opts.name || String(p).split(/[\\/]/).pop() || p;
@@ -501,7 +505,7 @@ async function ensureFileTabLoaded(id, force){
   if(state.listTab === 'batch:' + tab.id) renderList();
   tab._loadP = (async function(){
     try{
-      const res = await fetch(CORE + '/api/import/tab/open', {
+      const res = await coreFetch(CORE + '/api/import/tab/open', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ id:tab.id, path:tab.path, name:tab.name }),
       });
@@ -541,7 +545,6 @@ async function ensureFileTabLoaded(id, force){
 // openMemoryBinaryFileTab 把二进制抓包文件（如 .saz）经 base64 挂成内存标签，供浏览器/无路径拖拽兜底。
 async function openMemoryBinaryFileTab(buf, name, kind){
   if(!buf || !buf.byteLength){ toast(t('io.nothing_to_import')); return false; }
-  if(!state.coreOnline){ toast(t('io.offline_import')); return false; }
   try{
     const b64 = arrayBufferToBase64(buf);
     const res = await coreFetch(CORE + '/api/import/tab/open', {
@@ -559,13 +562,12 @@ async function openMemoryBinaryFileTab(buf, name, kind){
     setActiveListTab('batch:' + d.id);
     if(d.warnings && d.warnings.length) toast(t('io.degrade_warn', { n: d.warnings.length, msg: d.warnings[0] }));
     return true;
-  }catch(e){ toast(t('io.import_failed_msg', { msg: coreErrText(e) })); return false; }
+  }catch(e){ toastError(t('io.import_failed_msg', { msg: coreErrText(e) }), e); return false; }
 }
 // openMemoryFileTab 把一段文本（剪贴板 / 浏览器文件输入）挂成内存标签，不落盘、不写抓包历史。
 async function openMemoryFileTab(text, name, kind){
   const s = String(text || '');
   if(!s.trim()){ toast(t('io.nothing_to_import')); return false; }
-  if(!state.coreOnline){ toast(t('io.offline_import')); return false; }
   try{
     const res = await coreFetch(CORE + '/api/import/tab/open', {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -582,7 +584,7 @@ async function openMemoryFileTab(text, name, kind){
     setActiveListTab('batch:' + d.id);
     if(d.warnings && d.warnings.length) toast(t('io.degrade_warn', { n: d.warnings.length, msg: d.warnings[0] }));
     return true;
-  }catch(e){ toast(t('io.import_failed_msg', { msg: coreErrText(e) })); return false; }
+  }catch(e){ toastError(t('io.import_failed_msg', { msg: coreErrText(e) }), e); return false; }
 }
 
 // importFlowsToHistory 把导入的会话落成一个历史批次（可像抓到的批次一样查看 / 重发 / 再导出）。
@@ -654,7 +656,7 @@ async function setProxyType(ptype){
       if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
       toast(t('io.sys_proxy_type', { type: typeLabel }));
     } else toast((d && d.error) || t('io.switch_failed'));
-  }catch(e){ toast(t('io.switch_failed_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(t('io.switch_failed_msg', { msg: coreErrText(e) }), e); }
 }
 
 function regCertModalsEsc(){

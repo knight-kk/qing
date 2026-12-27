@@ -247,7 +247,7 @@ func QingStartCore(cDataDir *C.char, proxyPort C.int, apiPort C.int) *C.char {
 	if err := srv.StartBackground(proxyAddr); err != nil {
 		// 端口被占时自动回退动态端口
 		if err2 := srv.StartBackground("127.0.0.1:0"); err2 != nil {
-			return jsonErr(fmt.Errorf("start proxy: %w", err))
+			return jsonErr(fmt.Errorf("start proxy (%s): %w; fallback 127.0.0.1:0: %v", proxyAddr, err, err2))
 		}
 		_, proxyAddr = srv.Status()
 	}
@@ -255,10 +255,11 @@ func QingStartCore(cDataDir *C.char, proxyPort C.int, apiPort C.int) *C.char {
 	apiAddr := fmt.Sprintf("127.0.0.1:%d", aPort)
 	ln, err := net.Listen("tcp", apiAddr)
 	if err != nil {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
+		if ln2, err2 := net.Listen("tcp", "127.0.0.1:0"); err2 != nil {
 			srv.Shutdown()
-			return jsonErr(fmt.Errorf("listen api: %w", err))
+			return jsonErr(fmt.Errorf("listen api (%s): %w; fallback 127.0.0.1:0: %v", apiAddr, err, err2))
+		} else {
+			ln = ln2
 		}
 		apiAddr = ln.Addr().String()
 	}

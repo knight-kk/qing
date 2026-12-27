@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/code_generator.dart';
 import '../core/kernel_api.dart';
 import '../core/kernel_api_ext.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../widgets/ws_sse_detail_view.dart';
 import 'breakpoint_page.dart';
@@ -95,11 +97,16 @@ class FlowDetailPage extends StatefulWidget {
 }
 
 class _FlowDetailPageState extends State<FlowDetailPage> {
+  static const int _autoLoadBodyMaxBytes = 2 * 1024 * 1024;
+  static const int _previewMaxBytes = 64 * 1024;
+
   FlowItem? _detail;
   bool _loading = true;
   bool _replaying = false;
   bool _loadingReqFull = false;
   bool _loadingRespFull = false;
+  bool _reqPreviewOnly = false;
+  bool _respPreviewOnly = false;
   String _reqBodyView = 'auto'; // auto | text | hex
   String _respBodyView = 'auto'; // auto | text | hex | image
 
@@ -117,15 +124,47 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
     }
   }
 
+  static bool _isBinaryType(String ct) {
+    final low = ct.toLowerCase().trim();
+    if (low.isEmpty) return false;
+    if (low.contains('image/svg+xml')) return false;
+    return low.startsWith('image/') ||
+        low.startsWith('audio/') ||
+        low.startsWith('video/') ||
+        low.startsWith('font/') ||
+        low.contains('octet-stream') ||
+        low.contains('pdf') ||
+        low.contains('zip') ||
+        low.contains('protobuf') ||
+        low.contains('grpc');
+  }
+
+  void _scheduleLiteBodyHydration(FlowItem d) {
+    if (widget.preloadedFull) return;
+    if (d.respBodyLite && !_isBinaryType(d.respContentType)) {
+      final sz = d.respBodySize > 0 ? d.respBodySize : d.respSize;
+      final previewOnly = sz > _autoLoadBodyMaxBytes;
+      unawaited(_loadDecodedBody('resp', previewOnly: previewOnly, silent: true));
+    }
+    if (d.reqBodyLite && !_isBinaryType(d.reqContentType)) {
+      final sz = d.reqBodySize > 0 ? d.reqBodySize : d.reqSize;
+      final previewOnly = sz > _autoLoadBodyMaxBytes;
+      unawaited(_loadDecodedBody('req', previewOnly: previewOnly, silent: true));
+    }
+  }
+
   Future<void> _loadDetail() async {
     try {
-      final d = await widget.ctrl.api.fetchFlowDetail(widget.flowSummary.id);
+      final d = await widget.ctrl.api
+          .fetchFlowDetail(widget.flowSummary.id, lite: true);
       if (!mounted) return;
       setState(() {
         _detail = d ?? widget.flowSummary;
         _loading = false;
       });
-      if (d == null) {
+      if (d != null) {
+        _scheduleLiteBodyHydration(d);
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context)!.flowDetailSummaryFallback)),
         );
@@ -144,7 +183,12 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
 
   FlowItem get _flow => _detail ?? widget.flowSummary;
 
-  Future<void> _loadDecodedBody(String side) async {
+  Future<void> _loadDecodedBody(
+    String side, {
+    bool previewOnly = false,
+    bool silent = false,
+  }) async {
+    if (side == 'req' ? _loadingReqFull : _loadingRespFull) return;
     if (side == 'req') {
       setState(() => _loadingReqFull = true);
     } else {
@@ -154,30 +198,33 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
       _flow.id,
       side: side,
       batchId: widget.historyBatchId,
+      maxBytes: previewOnly ? _previewMaxBytes : null,
     );
     if (!mounted) return;
     setState(() {
       if (side == 'req') {
         _loadingReqFull = false;
         if (txt != null) {
+          _reqPreviewOnly = previewOnly;
           _detail = _flow.copyWith(
             reqBody: txt,
-            reqBodyLite: false,
-            reqTruncated: false,
+            reqBodyLite: previewOnly,
+            reqTruncated: previewOnly,
           );
         }
       } else {
         _loadingRespFull = false;
         if (txt != null) {
+          _respPreviewOnly = previewOnly;
           _detail = _flow.copyWith(
             respBody: txt,
-            respBodyLite: false,
-            respTruncated: false,
+            respBodyLite: previewOnly,
+            respTruncated: previewOnly,
           );
         }
       }
     });
-    if (txt == null && mounted) {
+    if (txt == null && !silent && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context)!.flowDetailLoadFullBodyFail)),
       );
@@ -247,59 +294,149 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
   }
 
   Future<void> _exportSingleHar() async {
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final f = _flow;
-    final har = await widget.ctrl.api.exportHarJson(
-      ids: [f.id],
-      batchId: widget.historyBatchId,
+    final fileName = 'qing_flow_${f.id}.har';
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.20,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.65,
     );
-    if (!mounted) return;
-    if (har == null || har.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.flowDetailExportHarOnlyLive)),
+    try {
+      final har = await widget.ctrl.api.exportHarJson(
+        ids: [f.id],
+        batchId: widget.historyBatchId,
       );
-      return;
-    }
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: 'qing_flow_${f.id}.har',
-      content: har,
-      share: true,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          res['ok'] == true ? AppLocalizations.of(context)!.flowDetailExportedHarShare : AppLocalizations.of(context)!.captureListExportFailErr('${res['error']}'),
+      if (har == null || har.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.flowDetailExportHarOnlyLive,
+            code: 'export_har_empty',
+          ),
+        );
+        return;
+      }
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: har,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.flowDetailExportedHarShare;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(msg)));
+        }
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_har_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_har_exception',
         ),
-      ),
-    );
+      );
+    }
   }
 
   Future<void> _exportSingleFlowArchive() async {
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final f = _flow;
-    final data = await widget.ctrl.api.exportFlowArchive(
-      ids: [f.id],
-      batchId: widget.historyBatchId,
+    final fileName = 'qing_flow_${f.id}.flow';
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.20,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.65,
     );
-    if (!mounted) return;
-    if (data == null || data.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.flowDetailExportFlowOnlyLive)),
+    try {
+      final data = await widget.ctrl.api.exportFlowArchive(
+        ids: [f.id],
+        batchId: widget.historyBatchId,
       );
-      return;
-    }
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: 'qing_flow_${f.id}.flow',
-      content: data,
-      share: true,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          res['ok'] == true ? AppLocalizations.of(context)!.flowDetailExportedFlowShare : AppLocalizations.of(context)!.captureListExportFailErr('${res['error']}'),
+      if (data == null || data.isEmpty) {
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.flowDetailExportFlowOnlyLive,
+            code: 'export_flow_empty',
+          ),
+        );
+        return;
+      }
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: fileName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: fileName,
+        content: data,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.flowDetailExportedFlowShare;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(msg)));
+        }
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_flow_write_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_flow_exception',
         ),
-      ),
-    );
+      );
+    }
   }
 
   void _showJwtDecodeSheet(BuildContext context, FlowItem f) {
@@ -816,9 +953,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
             tabs: tabs,
           ),
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : TabBarView(children: views),
+        body: TabBarView(children: views),
       ),
     );
   }
@@ -1326,7 +1461,10 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
         ],
         QingSectionHeader(title: AppLocalizations.of(context)!.flowDetailSecReqHeaders(f.reqHeaders.length)),
         const SizedBox(height: 6),
-        _kvTable(context, f.reqHeaders, copyLabel: AppLocalizations.of(context)!.captureListFieldReqHeader),
+        if (_loading && f.reqHeaders.isEmpty)
+          _buildInlineLoadingCard(context, AppLocalizations.of(context)!.flowDetailLoadingHeaders)
+        else
+          _kvTable(context, f.reqHeaders, copyLabel: AppLocalizations.of(context)!.captureListFieldReqHeader),
         if (formEntries.isNotEmpty) ...[
           const SizedBox(height: 16),
           QingSectionHeader(title: AppLocalizations.of(context)!.flowDetailSecForm(formEntries.length)),
@@ -1349,6 +1487,8 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
           viewMode: _reqBodyView,
           canLoadFull: (f.reqBodyLite || f.reqTruncated) && !widget.preloadedFull,
           loadingFull: _loadingReqFull,
+          previewOnly: _reqPreviewOnly,
+          declaredBodySize: f.reqBodySize > 0 ? f.reqBodySize : f.reqSize,
           onLoadFull: () => _loadDecodedBody('req'),
           onViewChange: (v) => setState(() => _reqBodyView = v),
         ),
@@ -1433,7 +1573,10 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
         ],
         QingSectionHeader(title: AppLocalizations.of(context)!.flowDetailSecRespHeaders(f.respHeaders.length)),
         const SizedBox(height: 6),
-        _kvTable(context, f.respHeaders, copyLabel: AppLocalizations.of(context)!.captureListFieldRespHeader),
+        if (_loading && f.respHeaders.isEmpty)
+          _buildInlineLoadingCard(context, AppLocalizations.of(context)!.flowDetailLoadingHeaders)
+        else
+          _kvTable(context, f.respHeaders, copyLabel: AppLocalizations.of(context)!.captureListFieldRespHeader),
         if (f.respTrailers.isNotEmpty) ...[
           const SizedBox(height: 16),
           QingSectionHeader(title: AppLocalizations.of(context)!.flowDetailSecRespTrailers(f.respTrailers.length)),
@@ -1451,6 +1594,8 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
           canLoadFull:
               (f.respBodyLite || f.respTruncated) && !widget.preloadedFull,
           loadingFull: _loadingRespFull,
+          previewOnly: _respPreviewOnly,
+          declaredBodySize: f.respBodySize > 0 ? f.respBodySize : f.respSize,
           onLoadFull: () => _loadDecodedBody('resp'),
           onViewChange: (v) => setState(() => _respBodyView = v),
         ),
@@ -1642,6 +1787,19 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
           ),
         ),
         QingCodeViewer(text: reqRaw.toString()),
+        if (_loading && f.reqHeaders.isEmpty) ...[
+          const SizedBox(height: 6),
+          _buildInlineLoadingCard(
+            context,
+            AppLocalizations.of(context)!.flowDetailLoadingHeaders,
+          ),
+        ] else if (_loadingReqFull && f.reqBody.isEmpty) ...[
+          const SizedBox(height: 6),
+          _buildInlineLoadingCard(
+            context,
+            AppLocalizations.of(context)!.flowDetailLoadingBodyInline,
+          ),
+        ],
         const SizedBox(height: 16),
         QingSectionHeader(
           title: AppLocalizations.of(context)!.flowDetailRawRespTitle,
@@ -1653,7 +1811,48 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
           ),
         ),
         QingCodeViewer(text: respRaw.toString()),
+        if (_loading && f.respHeaders.isEmpty) ...[
+          const SizedBox(height: 6),
+          _buildInlineLoadingCard(
+            context,
+            AppLocalizations.of(context)!.flowDetailLoadingHeaders,
+          ),
+        ] else if (_loadingRespFull && f.respBody.isEmpty) ...[
+          const SizedBox(height: 6),
+          _buildInlineLoadingCard(
+            context,
+            AppLocalizations.of(context)!.flowDetailLoadingBodyInline,
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildInlineLoadingCard(BuildContext context, String label) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1666,6 +1865,8 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
     required String viewMode,
     required bool canLoadFull,
     required bool loadingFull,
+    bool previewOnly = false,
+    int declaredBodySize = 0,
     required VoidCallback onLoadFull,
     required ValueChanged<String> onViewChange,
   }) {
@@ -1701,7 +1902,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
                 )
               : null,
         ),
-        if (canLoadFull) ...[
+        if (canLoadFull && (hasAny || !loadingFull)) ...[
           const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -1713,8 +1914,13 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
               children: [
                 Expanded(
                   child: Text(
-                    AppLocalizations.of(context)!.flowDetailBodyTruncatedHint,
-                    style: TextStyle(fontSize: 12),
+                    previewOnly && declaredBodySize > 0
+                        ? AppLocalizations.of(context)!
+                            .flowDetailPreviewTruncatedHint(
+                                formatBytesCompact(declaredBodySize))
+                        : AppLocalizations.of(context)!
+                            .flowDetailBodyTruncatedHint,
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
                 FilledButton.tonal(
@@ -1722,13 +1928,23 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: loadingFull ? null : onLoadFull,
-                  child: Text(loadingFull ? AppLocalizations.of(context)!.historyLoading : AppLocalizations.of(context)!.flowDetailLoadFullBody),
+                  child: Text(loadingFull
+                      ? AppLocalizations.of(context)!.historyLoading
+                      : AppLocalizations.of(context)!.flowDetailLoadFullBody),
                 ),
               ],
             ),
           ),
         ],
-        if (!hasAny)
+        if (!hasAny && loadingFull)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: _buildInlineLoadingCard(
+              context,
+              AppLocalizations.of(context)!.flowDetailLoadingBodyInline,
+            ),
+          )
+        else if (!hasAny)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(

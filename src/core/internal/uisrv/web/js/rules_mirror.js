@@ -210,7 +210,7 @@ function itcRenderTabs(){
 // ---------- 读写 ----------
 async function itcLoad(){
   try{
-    const r = await fetch(CORE + '/api/interceptors', { cache: 'no-store' });
+    const r = await coreFetch(CORE + '/api/interceptors', { cache: 'no-store' });
     if(!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     itcS.cfg = j.config || { mirrorEnabled:false, scriptEnabled:false, mirrorFolders:[], scriptFolders:[] };
@@ -232,7 +232,7 @@ async function itcSave(patch, okMsg){
         rules: patch.rules.filter(r => r && r.kind === itcS.kind),
       });
     }
-    const r = await fetch(CORE + '/api/interceptors', {
+    const r = await coreFetch(CORE + '/api/interceptors', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bodyPatch),
@@ -572,7 +572,7 @@ async function requestCloseItcDlg(){
 async function itcValidateFilter(expr){
   const errEl = $('#itcDlgFilterErr');
   try{
-    const r = await fetch(CORE + '/api/filter/validate', {
+    const r = await coreFetch(CORE + '/api/filter/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filter: expr }),
     });
@@ -1298,11 +1298,11 @@ function openInterceptWin(kind){
   };
   const toggle = async (it) => {
     try{
-      const r = await fetch(CORE + '/api/interceptors');
+      const r = await coreFetch(CORE + '/api/interceptors');
       const j = await r.json();
       const cfg = j.config || {};
       cfg[it.field] = !cfg[it.field];   // 以服务端当前值为准，不信本地缓存的 it.on
-      const pr = await fetch(CORE + '/api/interceptors', {
+      const pr = await coreFetch(CORE + '/api/interceptors', {
         method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ config: cfg }),
       });
@@ -1344,7 +1344,7 @@ function openInterceptWin(kind){
     let cfgData = {};
     let allRules = [];
     try{
-      const r = await fetch(CORE + '/api/interceptors', { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/interceptors', { cache: 'no-store' });
       const j = await r.json();
       cfgData = j.config || {};
       allRules = Array.isArray(j.rules) ? j.rules : [];
@@ -1405,7 +1405,7 @@ function openInterceptWin(kind){
       const ck = rowEl ? rowEl.querySelector('.ctxchk') : null;
       const prevText = ck ? ck.textContent : '';
       try{
-        const gr = await fetch(CORE + '/api/interceptors', { cache: 'no-store' });
+        const gr = await coreFetch(CORE + '/api/interceptors', { cache: 'no-store' });
         if(!gr.ok) throw new Error('HTTP ' + gr.status);
         const gj = await gr.json();
         const freshKindRules = (Array.isArray(gj.rules) ? gj.rules : []).filter(x => x && x.kind === kind);
@@ -1413,7 +1413,7 @@ function openInterceptWin(kind){
         if(!r) return null;
         r.enabled = !(r.enabled !== false);
         if(ck) ck.textContent = r.enabled ? '✓' : '';
-        const pr = await fetch(CORE + '/api/interceptors', {
+        const pr = await coreFetch(CORE + '/api/interceptors', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ rulesKind: kind, rules: freshKindRules }),
@@ -1501,7 +1501,7 @@ function openInterceptWin(kind){
   // 启动时同步一次真实开关状态
   (async () => {
     try{
-      const r = await fetch(CORE + '/api/interceptors');
+      const r = await coreFetch(CORE + '/api/interceptors');
       const j = await r.json();
       const cfg = j.config || {};
       map.forEach(it => paint(it, cfg[it.field]));

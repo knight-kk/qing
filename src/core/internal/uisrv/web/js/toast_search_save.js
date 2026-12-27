@@ -46,6 +46,38 @@ function toast(msg, opts){
   arm();
 }
 
+// 统一错误轻提示：保留分类 + 原始摘要，并附带「复制详情」按钮输出脱敏后的 RFC 9457 诊断 JSON。
+// 主动取消（AbortError）默认静默，避免打扰用户。
+function toastError(msgOrErr, err, opts){
+  const hasSeparateErr = (err !== undefined && err !== null && typeof err !== 'string' && !(typeof msgOrErr === 'object' && msgOrErr !== null));
+  const actualErr = hasSeparateErr ? err : ((err !== undefined && typeof err === 'object') ? err : msgOrErr);
+  const o = (err && typeof err === 'object' && opts && typeof opts === 'object') ? opts : ((opts && typeof opts === 'object') ? opts : {});
+  if(!o.showAborted && typeof isAbortErr === 'function' && isAbortErr(actualErr)) return;
+  const errText = (typeof coreErrText === 'function')
+    ? coreErrText(actualErr)
+    : ((actualErr && actualErr.message) ? actualErr.message : String(actualErr == null ? '' : actualErr));
+  const text = (typeof msgOrErr === 'string' && msgOrErr && hasSeparateErr)
+    ? ((errText && msgOrErr.indexOf(errText) >= 0)
+      ? msgOrErr
+      : (typeof t === 'function' ? t('err.action_failed_with_reason', { action: msgOrErr, reason: errText }) : (msgOrErr + ': ' + errText)))
+    : ((typeof msgOrErr === 'string' && msgOrErr && msgOrErr !== errText && actualErr !== msgOrErr)
+      ? msgOrErr
+      : errText);
+  const diag = (typeof coreErrDiagnostic === 'function')
+    ? coreErrDiagnostic(actualErr)
+    : JSON.stringify({ detail: text, timestamp: new Date().toISOString() }, null, 2);
+  const copyLabel = (typeof t === 'function') ? t('common.copy_detail') : 'Copy details';
+  toast(text, {
+    ms: o.ms || 5000,
+    act: {
+      label: copyLabel,
+      onClick: function(){
+        if(typeof qCopyText === 'function') qCopyText(diag);
+      }
+    }
+  });
+}
+
 // 统一逻辑禁用：需要向用户告知「为何不可点」的按钮，使用 aria-disabled="true" 保留点击事件，
 // 配合捕获阶段拦截统一弹出简短专业 toast，彻底消除“灰按钮点了没任何反应”的问题。
 function setBtnDisabled(btn, disabled, reason){

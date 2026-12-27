@@ -295,7 +295,7 @@
       }
       var prefix = (typeof CORE === 'string' && CORE) ? CORE : '';
       var route = (location.pathname || '/').replace(/^\/+/, '') || 'main';
-      fetch(prefix + '/api/jank', {
+      coreFetch(prefix + '/api/jank', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ev: 'error', w: route, kind: 'boot', sig: 'boot-' + step, msg: msg }),

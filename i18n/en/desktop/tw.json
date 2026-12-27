@@ -40,7 +40,7 @@
   "desktop.tw.path_req": "Path is required",
   "desktop.tw.pick_one_dev": "Select at least one device",
   "desktop.tw.picked_n": "{n} selected",
-  "desktop.tw.read_fail_offline": "Load failed (core offline)",
+  "desktop.tw.read_fail_offline": "Load failed",
   "desktop.tw.select_one_rule": "Select a rule first",
   "desktop.tw.select_rule_first": "Select rules first",
   "desktop.tw.set_active": "Set Active",

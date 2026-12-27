@@ -10,7 +10,7 @@
   "desktop.tun.non_admin": "일반 사용자",
   "desktop.tun.op_failed": "TUN 작업 실패: {msg}",
   "desktop.tun.outbound_iface": "물리 출구 {name}",
-  "desktop.tun.recover_none": "활성 잔류 경로가 없어 스ナップ샷을 정리했습니다",
+  "desktop.tun.recover_none": "활성 잔류 경로가 없어 스냅샷을 정리했습니다",
   "desktop.tun.recovered": "잔류 경로를 정리하고 네트워크를 복원했습니다",
   "desktop.tun.stale_routes_warn": "이전 비정상 종료로 남은 TUN 분할 경로가 감지되었습니다. 인터넷이 안 되면 '네트워크 복원(UAC)'을 클릭하세요",
   "desktop.tun.started": "Windows TUN 투명 캡처 활성화됨",

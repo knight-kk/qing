@@ -304,11 +304,11 @@ func TestHandleUpdateCheck_ManifestFallbackAndProxyAwareness(t *testing.T) {
 		t.Fatalf("unexpected asset: %+v", got.Assets)
 	}
 
-	// 验证代理感知顺序：无代理优先国内源，有代理优先 GitHub 源。
+	// 验证代理感知顺序：无代理优先国内源（cnb），有代理优先 GitHub 源。
 	updateMetaSourcesOverride = nil
 	directOrder := buildUpdateMetaSources(updateSourceAuto, "", updateProxyDirect)
-	if len(directOrder) == 0 || directOrder[0].ID != "jsdelivr_fastly" {
-		t.Fatalf("direct auto should prefer jsdelivr_fastly, got %+v", directOrder)
+	if len(directOrder) == 0 || directOrder[0].ID != "cnb" {
+		t.Fatalf("direct auto should prefer cnb, got %+v", directOrder)
 	}
 	proxyOrder := buildUpdateMetaSources(updateSourceAuto, "", updateProxySystem)
 	if len(proxyOrder) == 0 || proxyOrder[0].ID != "github_raw" {
@@ -597,5 +597,247 @@ func TestUpdateDownload_HeaderTimeoutFailoverToNextSource(t *testing.T) {
 	}
 	if hangHits.Load() != 1 || goodHits.Load() != 1 {
 		t.Fatalf("expected failover from hanging(%d) to good(%d)", hangHits.Load(), goodHits.Load())
+	}
+}
+
+func TestHandleUpdateCheck_ConcurrentWaveRacing(t *testing.T) {
+	origWaves := updateMetaWavesOverride
+	origSysProxy := systemProxySnapshotFunc
+	origVer := appver.Version
+	t.Cleanup(func() {
+		updateMetaWavesOverride = origWaves
+		systemProxySnapshotFunc = origSysProxy
+		appver.Version = origVer
+	})
+
+	appver.Version = "v1.3.0"
+	systemProxySnapshotFunc = func() (bool, string) { return false, "" }
+	for _, envKey := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(envKey, "")
+	}
+
+	slowDone := make(chan struct{})
+	defer close(slowDone)
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(1500 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		case <-slowDone:
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer slowSrv.Close()
+
+	fastSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload := map[string]any{
+			"schemaVersion": 1,
+			"tag":           "v1.4.0",
+			"name":          "qing v1.4.0",
+			"htmlUrl":       "https://github.com/qover12/qing/releases/tag/v1.4.0",
+			"releasesUrl":   "https://github.com/qover12/qing/releases",
+			"assets":        []map[string]any{},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer fastSrv.Close()
+
+	updateMetaWavesOverride = func(mode, customMirror, proxyMode string) [][]updateMetaSource {
+		return [][]updateMetaSource{
+			{
+				{ID: "cnb", URL: slowSrv.URL},
+				{ID: "jsdelivr_cdn", URL: fastSrv.URL},
+			},
+		}
+	}
+
+	srv := &Server{}
+	start := time.Now()
+	rec := httptest.NewRecorder()
+	srv.handleUpdateCheck(rec, httptest.NewRequest(http.MethodGet, "/api/update/check", nil))
+	elapsed := time.Since(start)
+
+	var got updateCheckResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !got.OK || !got.HasUpdate || got.HitSource != "jsdelivr_cdn" || got.LatestVersion != "v1.4.0" {
+		t.Fatalf("unexpected racing resp: %+v", got)
+	}
+	if limit := testutil.RelaxUpper(900 * time.Millisecond); elapsed > limit {
+		t.Fatalf("expected fast source to win concurrently within %v, took %v", limit, elapsed)
+	}
+}
+
+func TestUpdateDownload_MirrorProbeRanksFastestFirst(t *testing.T) {
+	origDirFn := updateDownloadsDirFunc
+	origAllowLocal := updateAllowInsecureLocalURLForTest
+	origSysProxy := systemProxySnapshotFunc
+	origProbeTimeout := updateDownloadProbeTimeout
+	t.Cleanup(func() {
+		updateDownloadsDirFunc = origDirFn
+		updateAllowInsecureLocalURLForTest = origAllowLocal
+		systemProxySnapshotFunc = origSysProxy
+		updateDownloadProbeTimeout = origProbeTimeout
+	})
+
+	systemProxySnapshotFunc = func() (bool, string) { return false, "" }
+	updateAllowInsecureLocalURLForTest = true
+	updateDownloadProbeTimeout = 1200 * time.Millisecond
+	dlDir := t.TempDir()
+	updateDownloadsDirFunc = func() (string, error) { return dlDir, nil }
+
+	goodBody := []byte("fastest-mirror-verified-payload")
+	sum := sha256.Sum256(goodBody)
+	goodSHA := hex.EncodeToString(sum[:])
+
+	var badDlHits, slowDlHits, fastDlHits atomic.Int32
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "" {
+			badDlHits.Add(1)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer badSrv.Close()
+
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "bytes=0-0" {
+			time.Sleep(250 * time.Millisecond)
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(goodBody[:1])
+			return
+		}
+		slowDlHits.Add(1)
+		_, _ = w.Write(goodBody)
+	}))
+	defer slowSrv.Close()
+
+	fastSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "bytes=0-0" {
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(goodBody[:1])
+			return
+		}
+		fastDlHits.Add(1)
+		_, _ = w.Write(goodBody)
+	}))
+	defer fastSrv.Close()
+
+	srv := &Server{}
+	cli, _ := srv.newUpdateHTTPClient(0)
+	cands := []updateDownloadCandidate{
+		{SourceID: "mirror", URL: badSrv.URL + "/pkg.zip"},
+		{SourceID: "mirror", URL: slowSrv.URL + "/pkg.zip"},
+		{SourceID: "mirror", URL: fastSrv.URL + "/pkg.zip"},
+	}
+	ranked := rankMirrorCandidates(t.Context(), cli, cands)
+	if len(ranked) != 3 || ranked[0].URL != fastSrv.URL+"/pkg.zip" || ranked[1].URL != slowSrv.URL+"/pkg.zip" || ranked[2].URL != badSrv.URL+"/pkg.zip" {
+		t.Fatalf("unexpected mirror ranking: %+v", ranked)
+	}
+
+	gotSHA, n, err := srv.downloadOneCandidate(t.Context(), 1, cli, ranked[0].URL, filepath.Join(dlDir, "pkg.zip.part"), int64(len(goodBody)))
+	if err != nil || gotSHA != goodSHA || n != int64(len(goodBody)) {
+		t.Fatalf("download from fastest mirror failed: err=%v sha=%q n=%d", err, gotSHA, n)
+	}
+	if fastDlHits.Load() != 1 || slowDlHits.Load() != 0 || badDlHits.Load() != 0 {
+		t.Fatalf("expected only fastest mirror download hit: fast=%d slow=%d bad=%d", fastDlHits.Load(), slowDlHits.Load(), badDlHits.Load())
+	}
+}
+
+func TestUpdateDownload_StallTimeoutFailover(t *testing.T) {
+	origDirFn := updateDownloadsDirFunc
+	origAllowLocal := updateAllowInsecureLocalURLForTest
+	origSysProxy := systemProxySnapshotFunc
+	origStallTimeout := updateDownloadStallTimeout
+	t.Cleanup(func() {
+		updateDownloadsDirFunc = origDirFn
+		updateAllowInsecureLocalURLForTest = origAllowLocal
+		systemProxySnapshotFunc = origSysProxy
+		updateDownloadStallTimeout = origStallTimeout
+	})
+
+	systemProxySnapshotFunc = func() (bool, string) { return false, "" }
+	updateAllowInsecureLocalURLForTest = true
+	updateDownloadStallTimeout = 150 * time.Millisecond
+	dlDir := t.TempDir()
+	updateDownloadsDirFunc = func() (string, error) { return dlDir, nil }
+
+	goodBody := []byte("verified-qing-release-after-stall")
+	sum := sha256.Sum256(goodBody)
+	goodSHA := hex.EncodeToString(sum[:])
+
+	var stallHits, goodHits atomic.Int32
+	unblockStall := make(chan struct{})
+	defer close(unblockStall)
+
+	stallSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stallHits.Add(1)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial-16-bytes"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-unblockStall:
+		}
+	}))
+	defer stallSrv.Close()
+
+	goodSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		goodHits.Add(1)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(goodBody)
+	}))
+	defer goodSrv.Close()
+
+	srv := &Server{}
+	srv.updState.storeSnapshot(updateCheckResponse{
+		OK:            true,
+		LatestVersion: "v1.4.0",
+		Assets: []updateAssetInfo{
+			{
+				Name:        "qing-v1.4.0-windows-amd64.zip",
+				Size:        int64(len(goodBody)),
+				SHA256:      goodSHA,
+				DownloadURL: goodSrv.URL + "/good.zip",
+				GitHubURL:   goodSrv.URL + "/good.zip",
+				CNURLs:      []string{stallSrv.URL + "/stall.zip"},
+				Kind:        "package",
+				Platform:    "windows",
+			},
+		},
+	})
+
+	reqStart := httptest.NewRequest(http.MethodPost, "/api/update/download/start", strings.NewReader(`{"name":"qing-v1.4.0-windows-amd64.zip","source":"cn"}`))
+	reqStart.Header.Set("Content-Type", "application/json")
+	recStart := httptest.NewRecorder()
+	srv.handleUpdateDownloadStart(recStart, reqStart)
+	if recStart.Code != http.StatusOK {
+		t.Fatalf("start status=%d body=%s", recStart.Code, recStart.Body.String())
+	}
+
+	deadline := time.Now().Add(testutil.RelaxUpper(4 * time.Second))
+	var finalSt updateDownloadStatus
+	for time.Now().Before(deadline) {
+		recSt := httptest.NewRecorder()
+		srv.handleUpdateDownloadStatus(recSt, httptest.NewRequest(http.MethodGet, "/api/update/download/status", nil))
+		_ = json.Unmarshal(recSt.Body.Bytes(), &finalSt)
+		if finalSt.State == "done" || finalSt.State == "error" || finalSt.State == "cancelled" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if finalSt.State != "done" || !finalSt.Verified {
+		t.Fatalf("expected failover after stall timeout and done, got %+v", finalSt)
+	}
+	if stallHits.Load() != 1 || goodHits.Load() != 1 {
+		t.Fatalf("expected failover from stalling(%d) to good(%d)", stallHits.Load(), goodHits.Load())
+	}
+	if _, err := os.Stat(filepath.Join(dlDir, "qing-v1.4.0-windows-amd64.zip.part")); !os.IsNotExist(err) {
+		t.Fatalf(".part file should be cleaned up after stall failover")
 	}
 }

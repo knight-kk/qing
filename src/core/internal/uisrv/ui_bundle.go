@@ -48,6 +48,7 @@ var childDOMKeepRoutes = map[string]map[string]bool{
 	"aiPage":       {"/ai": true},
 	"termPage":     {"/terminal": true},
 	"codecPage":    {"/codec": true},
+	"toolPage":     {"/tool": true},
 	"dtPage":       {"/devtools": true},
 	"ipqPage":      {"/ipquery": true},
 	"coPage":       {"/curlopt": true},
@@ -71,7 +72,7 @@ var childDOMKeepRoutes = map[string]map[string]bool{
 // childDOMOrder 固定遍历顺序，保证每次编译输出字节完全确定。
 var childDOMOrder = []string{
 	"bodyRow", "setDrawer", "aiPage",
-	"termPage", "codecPage", "dtPage", "ipqPage", "coPage", "rpPage", "scPage",
+	"termPage", "codecPage", "toolPage", "dtPage", "ipqPage", "coPage", "rpPage", "scPage",
 	"mcpPage", "throttlePage", "hostsPage",
 	"gwPage", "sslPage", "sslAbPage", "qwPage", "bpPage", "bpexecPage", "itcPage",
 	"grpcPage", "protoPage", "diffPage",
@@ -95,6 +96,7 @@ func trimDOMForChildRoute(data []byte, route string) []byte {
 
 // trimMainWindowUnused 剥离主窗路由下仅独立子窗使用的 DOM 容器与静态脚本/样式，
 // 减少主窗首屏 HTML/CSS/JS 解析体积；各子窗路由仍完整保留各自容器与依赖。
+// 主窗「工具」菜单与快捷键通过 window.QTOOLS.openToolPage 分发独立工具窗，不可剥离 tool_pages_core.js。
 func trimMainWindowUnused(data []byte) []byte {
 	for _, tag := range [][]byte{
 		childLibTagHostsCSS,
@@ -104,6 +106,9 @@ func trimMainWindowUnused(data []byte) []byte {
 		childLibTagProtoWinJS,
 		childLibTagDiffWinCSS,
 		childLibTagDiffWinJS,
+		childLibTagToolPagesCSS,
+		childLibTagToolPagesCodecJS,
+		childLibTagToolPagesFormatJS,
 		childLibTagAIChat,
 		childLibTagAISettingsDrawer,
 		childLibTagAICards,

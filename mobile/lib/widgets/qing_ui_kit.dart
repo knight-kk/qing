@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/code_generator.dart';
+import '../core/kernel_api_error.dart';
+import '../state/locale_controller.dart';
 import '../theme/qing_theme.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../theme/qing_motion.dart';
@@ -1634,6 +1636,50 @@ void showQingToast(
       behavior: SnackBarBehavior.floating,
       backgroundColor: isError ? const Color(0xFFDC2626) : null,
       action: action,
+    ),
+  );
+}
+
+/// Unified error toast with concise category + raw detail and a "Copy details"
+/// action that writes sanitized RFC 9457-style diagnostic JSON to the clipboard.
+void showQingErrorToast(
+  BuildContext context,
+  Object error, {
+  String? actionPrefix,
+  Duration? duration,
+}) {
+  final l10n = AppLocalizations.of(context) ?? LocaleController.currentL10n;
+  final String display;
+  final String diagnostic;
+  if (error is KernelApiException) {
+    display = error.toDisplayMessage(actionPrefix: actionPrefix, l10n: l10n);
+    diagnostic = error.toDiagnosticJson(l10n: l10n);
+  } else {
+    final raw = KernelApiException.sanitizeText(error.toString().trim());
+    final compact = KernelApiException.compactDetail(raw);
+    display = (actionPrefix != null && actionPrefix.trim().isNotEmpty)
+        ? l10n.errActionFailedWithReason(actionPrefix.trim(), compact)
+        : compact;
+    diagnostic = const JsonEncoder.withIndent('  ').convert({
+      'category': 'unknown',
+      'detail': raw,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+  showQingToast(
+    context,
+    display,
+    isError: true,
+    duration: duration ?? const Duration(seconds: 5),
+    action: SnackBarAction(
+      label: l10n.commonCopyDetail,
+      textColor: Colors.white,
+      onPressed: () {
+        Clipboard.setData(ClipboardData(text: diagnostic));
+        if (context.mounted) {
+          showQingToast(context, l10n.commonCopied);
+        }
+      },
     ),
   );
 }

@@ -3,7 +3,7 @@
   "desktop.dbt.copy_big_fail": "Large body copy failed; use Save As instead",
   "desktop.dbt.early_hint_empty": "This 1xx response has no headers",
   "desktop.dbt.item_seq_prefix": "#{i} ·",
-  "desktop.dbt.no_console": "No console output for this session",
+  "desktop.dbt.no_console": "No notices for this session",
   "desktop.dbt.no_early_hints": "No early hints (1xx interim responses) for this request",
   "desktop.dbt.no_query_params": "No query parameters",
   "desktop.dbt.no_resp_headers": "No response headers",

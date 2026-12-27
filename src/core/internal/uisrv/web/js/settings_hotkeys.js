@@ -37,7 +37,7 @@ var _qingLastSaved = '';
 async function qingReveal(path){
   if(!path) return;
   try{
-    const r = await fetch(CORE + '/api/reveal', {
+    const r = await coreFetch(CORE + '/api/reveal', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: path }),
     });
@@ -50,7 +50,7 @@ async function qingReveal(path){
 async function qingSaveFile(name, blob, opts){
   let r;
   try{
-    r = await fetch(CORE + '/api/savefile', {
+    r = await coreFetch(CORE + '/api/savefile', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, dir: qingSavedir(), b64: await qingBlobB64(blob) }),
     });
@@ -196,17 +196,23 @@ function currentReqText(f){
 async function copyCurrentWithFullBody(f, side){
   try{
     if(side === 'resp'){
-      if(typeof isRespBodyLite === 'function' && isRespBodyLite(f) && typeof ensureRespBodyLoaded === 'function'){
-        await ensureRespBodyLoaded(f, { needBytes: false });
+      const needFullResp = (typeof isRespBodyPreview === 'function' && isRespBodyPreview(f))
+        || (typeof isRespBodyLite === 'function' && isRespBodyLite(f));
+      if(needFullResp && typeof ensureRespBodyLoaded === 'function'){
+        await ensureRespBodyLoaded(f, { needBytes: false, full: true, force: !!(f && f._respBodyPreview) });
       } else if(respPartial(f)){
-        const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
+        const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
         if(r.ok) f.respBody = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
       }
-    } else if(typeof isReqBodyLite === 'function' && isReqBodyLite(f) && typeof ensureReqBodyRaw === 'function'){
-      await ensureReqBodyRaw(f);
-    } else if(reqPartial(f)){
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
-      if(r.ok) f.reqBody = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
+    } else {
+      const needFullReq = (typeof isReqBodyPreview === 'function' && isReqBodyPreview(f))
+        || (typeof isReqBodyLite === 'function' && isReqBodyLite(f));
+      if(needFullReq && typeof ensureReqBodyRaw === 'function'){
+        await ensureReqBodyRaw(f, { full: true, force: !!(f && f._reqBodyPreview) });
+      } else if(reqPartial(f)){
+        const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
+        if(r.ok) f.reqBody = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
+      }
     }
   }catch(e){}
   return side === 'resp' ? currentRespText(f) : currentReqText(f);
@@ -545,6 +551,14 @@ function renderCertModalDataUI(){
 }
 
 async function refreshCertModalData(refreshTrust){
+  const dlg = $('#certDlg');
+  const paneLocal = $('#certPaneLocal');
+  const recheckBtn = $('#btnCertRecheck');
+  const isRefreshing = !!(dlg && dlg.classList.contains('show') && _lastCertModalData);
+  if(isRefreshing){
+    if(paneLocal) paneLocal.classList.add('qdlg-stage', 'is-refreshing');
+    if(recheckBtn && typeof setBtnDisabled === 'function') setBtnDisabled(recheckBtn, true);
+  }
   try{
     const res = await coreFetch(CORE + '/api/cert' + (refreshTrust ? '?refresh=1' : ''), { cache:'no-store' });
     if(res.ok){
@@ -561,12 +575,14 @@ async function refreshCertModalData(refreshTrust){
     if($('#certPem')) $('#certPem').textContent = t('cert.info_unavailable', { msg: coreErrText(e) });
   }
   try{
-    const nr = await fetch(CORE + '/api/proxy/config', { cache:'no-store' });
+    const nr = await coreFetch(CORE + '/api/proxy/config', { cache:'no-store' });
     if(nr.ok){
       _lastCertProxyCfg = await nr.json();
       renderCertModalDataUI();
     }
   }catch(e){}
+  if(paneLocal) paneLocal.classList.remove('is-refreshing');
+  if(recheckBtn && typeof setBtnDisabled === 'function') setBtnDisabled(recheckBtn, false);
   syncCertModalUI();
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
 }
@@ -636,8 +652,7 @@ function renderDesktopStaleCertBanner(staleCerts){
   if(!box){
     box = document.createElement('div');
     box.id = 'certStaleBanner';
-    box.className = 'cert-banner';
-    box.style.cssText = 'margin-top:10px;flex-direction:column;gap:4px;font-size:12px;line-height:1.5;';
+    box.className = 'cert-banner cert-stale-banner';
     anchor.insertAdjacentElement('afterend', box);
   }
   const rows = staleCerts.map(c => {
@@ -677,7 +692,7 @@ function renderDesktopStaleCertBanner(staleCerts){
           toast(j.error || t('cert.stale_clean_failed'));
         }
       }catch(e){
-        toast(t('cert.stale_clean_failed_msg', { msg: coreErrText(e) }));
+        toastError(t('cert.stale_clean_failed_msg', { msg: coreErrText(e) }), e);
       }finally{
         if(btn){ btn.disabled = false; btn.textContent = t('cert.btn_cleanup_stale'); }
       }
@@ -743,7 +758,7 @@ function bindCertModal(){
     const hint = $('#installHint');
     if(hint){ hint.textContent = t('cert.installing'); hint.style.color = 'var(--fg3)'; }
     try{
-      const res = await fetch(CORE + '/api/cert/install', {
+      const res = await coreFetch(CORE + '/api/cert/install', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
         body: JSON.stringify(force ? { force: true } : {}),
@@ -775,7 +790,7 @@ function bindCertModal(){
       }
     }catch(e){
       if(hint){
-        hint.innerHTML = qSvg('ic_state_error') + ' ' + t('cert.core_unresponsive');
+        hint.innerHTML = qSvg('ic_state_error') + ' ' + esc(coreErrText(e));
         hint.style.color = 'var(--red)';
       }
       if(typeof probeOnline === 'function') probeOnline();
@@ -884,18 +899,23 @@ function bindCertQRModal(){
   };
   if(typeof regCertModalsEsc === 'function') regCertModalsEsc();
 }
-async function openCertQR(){
+async function openCertQR(opts){
+  const keepCurrent = !!(opts && opts.keepCurrent);
   const dlg = $('#qrDialog'), ov = $('#qrOverlay');
   const stage = $('#qrStage'), warn = $('#qrWarn');
   if(!dlg || !ov || !stage || !warn) return;
   bindCertQRModal();
   dlg.classList.add('show'); ov.classList.add('show');
   stage.setAttribute('aria-busy','true');
-  stage.innerHTML = '<span class="qr-loading">' + esc(QI18N.t('fcp.qr_generating')) + '</span>';
-  $('#qrUrl').value = '';
-  $('#qrIfaceWrap').hidden = true;
-  warn.classList.remove('show');
-  warn.innerHTML = '';
+  if(!keepCurrent){
+    stage.innerHTML = '<span class="qr-loading">' + esc(QI18N.t('fcp.qr_generating')) + '</span>';
+    $('#qrUrl').value = '';
+    $('#qrIfaceWrap').hidden = true;
+    warn.classList.remove('show');
+    warn.innerHTML = '';
+  }else{
+    stage.classList.add('qdlg-stage', 'is-refreshing');
+  }
   try{
     const [_nr] = await Promise.all([
       coreFetch(CORE + '/api/network'),
@@ -918,6 +938,7 @@ async function openCertQR(){
     // 一致的项；在下拉中切换网卡会同步修改监听网卡，保证
     // 二维码地址 / 手机页面 / 实际代理监听三者严格一致。
     if(!qrIPs.length){
+      stage.classList.remove('is-refreshing');
       stage.innerHTML = '<span class="qr-err">' + esc(QI18N.t('fcp.qr_no_lan')) + '<br>' + esc(QI18N.t('fcp.qr_check_wifi')) + '</span>';
       stage.setAttribute('aria-busy','false');
       return;
@@ -941,12 +962,12 @@ async function openCertQR(){
         const d = await res.json().catch(()=>({}));
         if(res.ok && d.ok !== false){
           toast(QI18N.t('fcp.iface_switched', { ip }));
-          // 用新配置重建弹窗（警告条/选中态都以最新配置为准）
-          await openCertQR();
+          // 用新配置原地刷新弹窗（警告条/选中态以最新配置为准，避免整窗清空闪动）
+          await openCertQR({ keepCurrent: true });
         }else{
           toast(d.error || QI18N.t('fcp.iface_switch_fail'));
         }
-      }catch(e){ toast(QI18N.t('fcp.iface_switch_fail_msg', { msg: coreErrText(e) })); }
+      }catch(e){ toastError(QI18N.t('fcp.iface_switch_fail_msg', { msg: coreErrText(e) }), e); }
     };
     $('#qrIfaceWrap').hidden = false;
 
@@ -957,9 +978,14 @@ async function openCertQR(){
         qSvg('ic_warning') + ' ' + esc(QI18N.t('fcp.qr_loopback_warn_a')) + '<b>' + esc(QI18N.t('fcp.qr_loopback_only', { ip: lip || '127.0.0.1' })) + '</b>' + esc(QI18N.t('fcp.qr_loopback_warn_b')) +
         '<br>' + esc(QI18N.t('fcp.qr_loopback_warn_c'));
       warn.classList.add('show');
+    }else{
+      warn.classList.remove('show');
+      warn.innerHTML = '';
     }
     renderCertQR(qrIPs[cur].ip, cfg.port, pairToken);
+    stage.classList.remove('is-refreshing');
   }catch(e){
+    stage.classList.remove('is-refreshing');
     stage.innerHTML = '<span class="qr-err">' + esc(QI18N.t('fcp.load_fail', { msg: coreErrText(e) })) + '</span>';
     stage.setAttribute('aria-busy','false');
   }

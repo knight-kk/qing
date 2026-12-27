@@ -107,15 +107,15 @@ class _CaptureSettingsPageState extends State<CaptureSettingsPage> {
   }
 
   Future<void> _setAutoDecrypt(bool v) async {
-    final messenger = ScaffoldMessenger.of(context);
     final prev = _autoDecrypt;
     setState(() => _autoDecrypt = v);
-    final ok = await widget.ctrl.api.setAutoDecrypt(v);
-    if (!ok && mounted) {
-      setState(() => _autoDecrypt = prev);
-      messenger.showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.captureSettingsSaveHttpsFail)),
-      );
+    try {
+      await widget.ctrl.api.setAutoDecryptChecked(v);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _autoDecrypt = prev);
+        showQingErrorToast(context, e);
+      }
     }
   }
 
@@ -124,14 +124,14 @@ class _CaptureSettingsPageState extends State<CaptureSettingsPage> {
     required VoidCallback applyLocal,
     required VoidCallback revertLocal,
   }) async {
-    final messenger = ScaffoldMessenger.of(context);
     setState(applyLocal);
-    final ok = await widget.ctrl.api.saveProxyConfig(patch);
-    if (!ok && mounted) {
-      setState(revertLocal);
-      messenger.showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.captureSettingsSaveCfgFail)),
-      );
+    try {
+      await widget.ctrl.api.saveProxyConfigChecked(patch);
+    } catch (e) {
+      if (mounted) {
+        setState(revertLocal);
+        showQingErrorToast(context, e);
+      }
     }
   }
 
@@ -292,6 +292,13 @@ class _CaptureSettingsPageState extends State<CaptureSettingsPage> {
                     subtitle: Text(AppLocalizations.of(context)!.captureSettingsAutoReadSub),
                     value: widget.ctrl.autoMarkReadOnView,
                     onChanged: (v) => widget.ctrl.setAutoMarkReadOnView(v),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.verified_user_outlined),
+                    title: Text(AppLocalizations.of(context)!.captureSettingsWarnMissingCert),
+                    subtitle: Text(AppLocalizations.of(context)!.captureSettingsWarnMissingCertSub),
+                    value: widget.ctrl.warnMissingCertOnStart,
+                    onChanged: (v) => widget.ctrl.setWarnMissingCertOnStart(v),
                   ),
                   SwitchListTile(
                     secondary: const Icon(Icons.lock_open_rounded),

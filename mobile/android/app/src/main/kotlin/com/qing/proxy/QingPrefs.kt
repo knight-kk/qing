@@ -396,11 +396,9 @@ object QingPrefs {
     }
 
     /**
-     * 合并重复桌面端条目（幂等）：
-     * 1. Qing 与 Qing：同 desktopId，或同归一化 proxyAddr 且至少一方缺 desktopId；
-     * 2. Qing 与无认证 HTTP 外部代理：同归一化 proxyAddr 时以 Qing 为准并继承旧别名；
-     * 3. 外部代理与外部代理：同归一化 proxyAddr 且同协议。
-     * 带账号密码或 SOCKS5 的外部代理与 Qing 桌面端保持严格隔离，不强行吞并。
+     * 合并重复目标条目（幂等）：
+     * 1. 同归一化 IP/域名 + 端口：无论 Qing 还是外部代理、HTTP 还是 SOCKS5、是否带账密，全局只保留 1 条；
+     * 2. 同非空 desktopId（Qing 桌面端）：同机换 IP 时归并保留最新地址。
      */
     private fun mergeDuplicateDesktopsLocked(
         input: List<DesktopProfile>,
@@ -409,53 +407,59 @@ object QingPrefs {
         if (input.size <= 1) return Triple(input, preferredActiveId, false)
 
         fun shouldMerge(a: DesktopProfile, b: DesktopProfile): Boolean {
-            val aDid = a.desktopId.trim().lowercase()
-            val bDid = b.desktopId.trim().lowercase()
             val aAddr = DesktopProfile.normalizeProxyAddrKey(a.proxyAddr)
             val bAddr = DesktopProfile.normalizeProxyAddrKey(b.proxyAddr)
-
+            if (aAddr.isNotEmpty() && aAddr == bAddr) {
+                return true
+            }
             if (a.isQingDesktop && b.isQingDesktop) {
-                if (aDid.isNotEmpty() && bDid.isNotEmpty()) {
-                    return aDid == bDid
+                val aDid = a.desktopId.trim().lowercase()
+                val bDid = b.desktopId.trim().lowercase()
+                if (aDid.isNotEmpty() && bDid.isNotEmpty() && aDid == bDid) {
+                    return true
                 }
-                return aAddr.isNotEmpty() && aAddr == bAddr
-            }
-            if (a.isQingDesktop && b.isPlainHttpExternal) {
-                return aAddr.isNotEmpty() && aAddr == bAddr
-            }
-            if (b.isQingDesktop && a.isPlainHttpExternal) {
-                return aAddr.isNotEmpty() && aAddr == bAddr
-            }
-            if (!a.isQingDesktop && !b.isQingDesktop) {
-                return aAddr.isNotEmpty() &&
-                    aAddr == bAddr &&
-                    a.normalizedProxyType.equals(b.normalizedProxyType, ignoreCase = true)
             }
             return false
         }
 
         fun mergePair(a: DesktopProfile, b: DesktopProfile, activeId: String): DesktopProfile {
-            // 选择主条目：Qing 优先 > 有 desktopId 优先 > 当前激活优先 > 最近使用优先。
+            // 优先保留当前激活或最近一次保存/使用的配置（允许同地址在 Qing 与外部代理之间互相覆盖）。
             val aWins = when {
-                a.isQingDesktop != b.isQingDesktop -> a.isQingDesktop
-                a.desktopId.isNotEmpty() != b.desktopId.isNotEmpty() -> a.desktopId.isNotEmpty()
                 (a.id == activeId) != (b.id == activeId) -> a.id == activeId
-                else -> a.lastUsedAt >= b.lastUsedAt
+                a.lastUsedAt != b.lastUsedAt -> a.lastUsedAt > b.lastUsedAt
+                a.isQingDesktop != b.isQingDesktop -> a.isQingDesktop
+                else -> a.desktopId.isNotEmpty() || !b.desktopId.isNotEmpty()
             }
             val winner = if (aWins) a else b
             val loser = if (aWins) b else a
 
             return winner.copy(
                 proxyAddr = winner.proxyAddr.ifBlank { loser.proxyAddr },
-                controlAddr = if (winner.isQingDesktop) winner.controlAddr.ifBlank { loser.controlAddr } else "",
+                controlAddr = if (winner.isQingDesktop) {
+                    winner.controlAddr.ifBlank { if (loser.isQingDesktop) loser.controlAddr else "" }
+                } else {
+                    ""
+                },
                 defaultName = winner.defaultName.ifBlank { loser.defaultName },
                 customName = winner.customName.ifBlank { loser.customName },
-                desktopId = if (winner.isQingDesktop) winner.desktopId.ifBlank { loser.desktopId } else "",
-                caSha256 = if (winner.isQingDesktop) winner.caSha256.ifBlank { loser.caSha256 } else "",
-                caHashFile = if (winner.isQingDesktop) winner.caHashFile.ifBlank { loser.caHashFile } else "",
+                desktopId = if (winner.isQingDesktop) {
+                    winner.desktopId.ifBlank { if (loser.isQingDesktop) loser.desktopId else "" }
+                } else {
+                    ""
+                },
+                caSha256 = if (winner.isQingDesktop) {
+                    winner.caSha256.ifBlank { if (loser.isQingDesktop) loser.caSha256 else "" }
+                } else {
+                    ""
+                },
+                caHashFile = if (winner.isQingDesktop) {
+                    winner.caHashFile.ifBlank { if (loser.isQingDesktop) loser.caHashFile else "" }
+                } else {
+                    ""
+                },
                 lastUsedAt = maxOf(winner.lastUsedAt, loser.lastUsedAt),
-                username = if (!winner.isQingDesktop) winner.username.ifBlank { loser.username } else "",
-                passwordEnc = if (!winner.isQingDesktop) winner.passwordEnc.ifBlank { loser.passwordEnc } else "",
+                username = if (!winner.isQingDesktop) winner.username else "",
+                passwordEnc = if (!winner.isQingDesktop) winner.passwordEnc else "",
             )
         }
 
@@ -554,10 +558,10 @@ object QingPrefs {
     }
 
     /**
-     * 新增或更新一台桌面端 / 外部代理：
-     * - 严格按类型隔离（Qing 桌面端与外部代理绝不跨类型覆写/吞并）；
-     * - Qing 桌面端按 id -> desktopId -> 同类型空 desktopId 的 proxyAddr 匹配；
-     * - 外部代理按 id -> 同类型同协议 proxyAddr 匹配，密码经 Android Keystore 加密落盘。
+     * 新增或覆盖一个连接目标（统一 Qing 桌面端与外部代理）：
+     * - 按归一化 IP/域名 + 端口 全局唯一，再次创建直接静默覆盖（新备注为空时保留原备注）；
+     * - 同一台 Qing 桌面端（同 desktopId）换 IP 时，全渠道原地更新地址并保留备注，不留旧 IP 僵尸项；
+     * - 同地址端口允许在 Qing 协同与外部代理之间随时覆盖或运行时动态切换。
      */
     fun upsertDesktop(
         ctx: Context,
@@ -591,7 +595,6 @@ object QingPrefs {
         val normUser = if (isGen) username?.trim() else ""
 
         val normProxyKey = DesktopProfile.normalizeProxyAddrKey(normProxy)
-        val normHostKey = DesktopProfile.extractHostKey(normProxy)
         val matchIdx = when {
             normId.isNotEmpty() -> list.indexOfFirst { it.id == normId }
             !isGen && normDesktopId.isNotEmpty() -> {
@@ -601,62 +604,13 @@ object QingPrefs {
                 if (byDid >= 0) {
                     byDid
                 } else if (normProxyKey.isNotEmpty()) {
-                    // 优先按同 IP:端口 原地命中既有 Qing 桌面端（即便对端重置了 desktopId），
-                    // 其次按同主机 IP 命中 Qing 桌面端，最后兜底升级同地址无认证 HTTP 外部代理。
-                    val byQingAddr = list.indexOfFirst {
-                        it.isQingDesktop && DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
-                    }
-                    if (byQingAddr >= 0) {
-                        byQingAddr
-                    } else {
-                        val byQingHost = if (normHostKey.isNotEmpty()) {
-                            list.indexOfFirst {
-                                it.isQingDesktop && DesktopProfile.extractHostKey(it.proxyAddr) == normHostKey
-                            }
-                        } else {
-                            -1
-                        }
-                        if (byQingHost >= 0) {
-                            byQingHost
-                        } else {
-                            list.indexOfFirst {
-                                it.isPlainHttpExternal &&
-                                    DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
-                            }
-                        }
-                    }
+                    list.indexOfFirst { DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey }
                 } else {
                     -1
                 }
             }
-            !isGen && normProxyKey.isNotEmpty() -> {
-                val byQing = list.indexOfFirst {
-                    it.isQingDesktop && DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
-                }
-                if (byQing >= 0) {
-                    byQing
-                } else {
-                    val byQingHost = if (normHostKey.isNotEmpty()) {
-                        list.indexOfFirst {
-                            it.isQingDesktop && DesktopProfile.extractHostKey(it.proxyAddr) == normHostKey
-                        }
-                    } else {
-                        -1
-                    }
-                    if (byQingHost >= 0) {
-                        byQingHost
-                    } else {
-                        list.indexOfFirst {
-                            it.isPlainHttpExternal &&
-                                DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
-                        }
-                    }
-                }
-            }
-            isGen && normProxyKey.isNotEmpty() -> list.indexOfFirst {
-                !it.isQingDesktop &&
-                    DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey &&
-                    it.normalizedProxyType.equals(normProxyType, ignoreCase = true)
+            normProxyKey.isNotEmpty() -> list.indexOfFirst {
+                DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
             }
             else -> -1
         }
@@ -675,22 +629,25 @@ object QingPrefs {
         }
 
         val now = System.currentTimeMillis()
-        val saved = if (matchIdx >= 0) {
+        val incomingCustom = customName?.trim()
+        val explicitEditCustom = normId.isNotEmpty() && incomingCustom != null
+
+        var saved = if (matchIdx >= 0) {
             val old = list[matchIdx]
-            val incomingCustom = customName?.trim()
+            val resolvedCustom = when {
+                explicitEditCustom -> incomingCustom!!
+                !incomingCustom.isNullOrEmpty() -> incomingCustom
+                else -> old.customName
+            }
             val updated = old.copy(
                 proxyAddr = normProxy.ifEmpty { old.proxyAddr },
-                controlAddr = if (isGen) "" else normCtrl.ifEmpty { old.controlAddr },
+                controlAddr = if (isGen) "" else normCtrl.ifEmpty { if (old.isQingDesktop) old.controlAddr else "" },
                 token = "",
                 defaultName = normDefault.ifEmpty { old.defaultName },
-                customName = if (incomingCustom != null) {
-                    if (normId.isNotEmpty()) incomingCustom else if (incomingCustom.isNotEmpty()) incomingCustom else old.customName
-                } else {
-                    old.customName
-                },
-                desktopId = if (isGen) "" else normDesktopId.ifEmpty { old.desktopId },
-                caSha256 = if (isGen) "" else normSha.ifEmpty { old.caSha256 },
-                caHashFile = if (isGen) "" else caHashFile.trim().ifEmpty { old.caHashFile },
+                customName = resolvedCustom,
+                desktopId = if (isGen) "" else normDesktopId.ifEmpty { if (old.isQingDesktop) old.desktopId else "" },
+                caSha256 = if (isGen) "" else normSha.ifEmpty { if (old.isQingDesktop) old.caSha256 else "" },
+                caHashFile = if (isGen) "" else caHashFile.trim().ifEmpty { if (old.isQingDesktop) old.caHashFile else "" },
                 lastUsedAt = now,
                 kind = normKind,
                 proxyType = normProxyType,
@@ -698,21 +655,6 @@ object QingPrefs {
                 passwordEnc = resolvePasswordEnc(old.passwordEnc),
             )
             list[matchIdx] = updated
-            // 桌面端 desktopId 刷新时，将同旧 desktopId 的其余多网卡记录一并迁移，交由去重合并消除僵尸分组。
-            if (!isGen &&
-                old.desktopId.isNotEmpty() &&
-                normDesktopId.isNotEmpty() &&
-                !old.desktopId.equals(normDesktopId, ignoreCase = true)
-            ) {
-                for (i in list.indices) {
-                    if (i != matchIdx &&
-                        list[i].isQingDesktop &&
-                        list[i].desktopId.equals(old.desktopId, ignoreCase = true)
-                    ) {
-                        list[i] = list[i].copy(desktopId = normDesktopId)
-                    }
-                }
-            }
             updated
         } else {
             val created = DesktopProfile(
@@ -721,7 +663,7 @@ object QingPrefs {
                 controlAddr = normCtrl,
                 token = "",
                 defaultName = normDefault,
-                customName = customName?.trim().orEmpty(),
+                customName = incomingCustom.orEmpty(),
                 desktopId = normDesktopId,
                 caSha256 = normSha,
                 caHashFile = if (isGen) "" else caHashFile.trim(),
@@ -733,6 +675,32 @@ object QingPrefs {
             )
             list.add(0, created)
             created
+        }
+
+        // 清理其余同 IP/域名 + 端口 或 同 desktopId 的冲突条目，保证全局唯一不叠加。
+        val savedAddrKey = DesktopProfile.normalizeProxyAddrKey(saved.proxyAddr)
+        val savedDid = if (saved.isQingDesktop) saved.desktopId.trim().lowercase() else ""
+        var inheritedCustom = saved.customName
+        val iter = list.iterator()
+        while (iter.hasNext()) {
+            val item = iter.next()
+            if (item.id == saved.id) continue
+            val sameAddr = savedAddrKey.isNotEmpty() &&
+                DesktopProfile.normalizeProxyAddrKey(item.proxyAddr) == savedAddrKey
+            val sameDid = savedDid.isNotEmpty() &&
+                item.isQingDesktop &&
+                item.desktopId.trim().lowercase() == savedDid
+            if (sameAddr || sameDid) {
+                if (!explicitEditCustom && inheritedCustom.isEmpty() && item.customName.isNotBlank()) {
+                    inheritedCustom = item.customName
+                }
+                iter.remove()
+            }
+        }
+        if (inheritedCustom != saved.customName) {
+            saved = saved.copy(customName = inheritedCustom)
+            val idx = list.indexOfFirst { it.id == saved.id }
+            if (idx >= 0) list[idx] = saved
         }
 
         val desiredActiveId = if (setActive) saved.id else getActiveDesktopId(ctx).ifEmpty { saved.id }

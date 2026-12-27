@@ -508,7 +508,7 @@
         <span class="pb-cbar-meta">${PB_ESC(PB_FMT_BYTES(approxBytes))}</span>
         <button class="qicon sm" type="button" data-pb-desc-del="${idx}" data-tip="${PB_ESC(PB_T('common.delete'))}">${PB_ICO('ic_close')}</button>
       </div>`;
-    }).join('') : `<div class="pb-path-empty">—</div>`;
+    }).join('') : `<div class="pb-path-empty">${PB_ESC(PB_T('pb.descs_empty'))}</div>`;
     el.querySelectorAll('[data-pb-desc-del]').forEach(btn => {
       btn.onclick = () => {
         pbState.cfg.descriptors.splice(+btn.dataset.pbDescDel, 1);
@@ -571,7 +571,7 @@
       <div class="pb-inline-row${idx === pbState.inlineIdx ? ' active' : ''}" data-pb-inl="${idx}">
         <span class="name">${PB_ESC(it.name || ('inline_' + (idx + 1) + '.proto'))}</span>
         <button class="qicon sm" type="button" data-pb-inl-del="${idx}" data-tip="${PB_ESC(PB_T('common.delete'))}">${PB_ICO('ic_close')}</button>
-      </div>`).join('') : `<div class="pb-path-empty">—</div>`;
+      </div>`).join('') : `<div class="pb-path-empty">${PB_ESC(PB_T('pb.inline_empty'))}</div>`;
     listEl.querySelectorAll('[data-pb-inl]').forEach(row => {
       row.onclick = (e) => {
         if(e.target.closest('[data-pb-inl-del]')) return;
@@ -745,8 +745,8 @@
       <div id="pbErrBanner"></div>
       <section class="pb-section">
         <div class="pb-dropzone" id="pbDropZone">
-          ${PB_ICO('ic_action_import')}
-          <span>${PB_ESC(PB_T('pb.drop_hint'))}</span>
+          <div class="pb-dropzone-main">${PB_ICO('ic_action_import')}<span>${PB_ESC(PB_T('pb.drop_hint'))}</span></div>
+          <div class="pb-dropzone-sub">${PB_ESC(PB_T('pb.drop_sub'))}</div>
           <input type="file" id="pbDropFileIn" multiple accept=".proto,.desc,.binpb,.pb,.protoset" hidden>
         </div>
       </section>
@@ -848,7 +848,7 @@
     const cbar = document.getElementById('pbCbar');
     if(!cbar) return;
     cbar.innerHTML = `
-      <div class="qseg pb-src-seg" id="pbSrcSeg">
+      <div class="qseg qseg-subtle pb-src-seg" id="pbSrcSeg">
         <button class="qseg-btn${pbState.srcTab === 'local' ? ' on' : ''}" type="button" data-pb-src-tab="local">${PB_ESC(PB_T('pb.src_tab_local'))}</button>
         <button class="qseg-btn${pbState.srcTab === 'inline' ? ' on' : ''}" type="button" data-pb-src-tab="inline">${PB_ESC(PB_T('pb.src_tab_inline'))}</button>
         <button class="qseg-btn${pbState.srcTab === 'refl' ? ' on' : ''}" type="button" data-pb-src-tab="refl">${PB_ESC(PB_T('pb.src_tab_refl'))}</button>
@@ -1464,7 +1464,7 @@
     const wireLbl = isWebText ? PB_T('pb.lab_text_lbl') : (lab.encoding === 'b64' ? 'Base64' : 'Hex');
 
     cbar.innerHTML = `
-      <div class="qseg" id="pbLabDirSeg">
+      <div class="qseg qseg-subtle" id="pbLabDirSeg">
         <button class="qseg-btn${lab.dir === 'dec' ? ' on' : ''}" type="button" data-pb-dir="dec">${PB_ESC(PB_T('pb.lab_dir_dec'))}</button>
         <button class="qseg-btn${lab.dir === 'enc' ? ' on' : ''}" type="button" data-pb-dir="enc">${PB_ESC(PB_T('pb.lab_dir_enc'))}</button>
       </div>

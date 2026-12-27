@@ -627,11 +627,14 @@ class MainActivity : FlutterActivity() {
                             }
                             return@execute
                         }
-                        val emitProg = (method == "module" || method == "auto_module")
+                        val emitProg = (method == "module" || method == "auto_module" || method == "system")
+                        val progOpType = if (method == "system") "system_install" else "hot_update"
                         val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
-                            { stage, progress, detail -> emitCertProgress("hot_update", stage, progress, detail) }
+                            { stage, progress, detail -> emitCertProgress(progOpType, stage, progress, detail) }
                         } else null
-                        progCb?.invoke("fetch_desktop_ca", 0.10, targetAddr)
+                        if (method == "module" || method == "system") {
+                            progCb?.invoke("fetch_desktop_ca", 0.10, targetAddr)
+                        }
                         val fetched = CertManager.fetchDesktopCertBundle(targetAddr)
                         QingPrefs.updateDesktopCertMeta(
                             applicationContext,
@@ -652,6 +655,7 @@ class MainActivity : FlutterActivity() {
                                 applicationContext,
                                 fetched.pemBytes,
                                 fetched.hashFile,
+                                onProgress = progCb,
                             )
                             "user" -> {
                                 val safeName = desktopName.ifBlank { "desktop" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -1014,8 +1018,17 @@ class MainActivity : FlutterActivity() {
                             val dSha = d.caSha256.replace(":", "").uppercase()
                             if (dSha.isNotEmpty()) knownOwners[dSha] = QingLocaleHelper.getString(applicationContext, R.string.cert_owner_desktop_fmt, d.displayName)
                         }
-                        val progOpType = if (action == "install" || forceReinstall) "flash" else "hot_update"
-                        val emitProg = action == "install" || action == "overwrite" || action == "add"
+                        val progOpType = when {
+                            action == "install" || forceReinstall -> "flash"
+                            action == "clean_stale" -> "clean_stale"
+                            action == "delete_certs" -> "delete_cert"
+                            else -> "hot_update"
+                        }
+                        val emitProg = action == "install" ||
+                            action == "overwrite" ||
+                            action == "add" ||
+                            action == "clean_stale" ||
+                            action == "delete_certs"
                         val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
                             { stage, progress, detail ->
                                 val op = if (stage == "pack_module" || stage == "flash_module") "flash" else progOpType
@@ -1035,7 +1048,11 @@ class MainActivity : FlutterActivity() {
                         mainHandler.post { result.success(res) }
                     } catch (e: Exception) {
                         val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_module_op)
-                        val fallbackCode = if (action == "install" || forceReinstall) "module_flash_failed" else "hot_update_failed"
+                        val fallbackCode = when {
+                            action == "install" || forceReinstall -> "module_flash_failed"
+                            action == "clean_stale" || action == "delete_certs" -> "delete_failed"
+                            else -> "hot_update_failed"
+                        }
                         mainHandler.post {
                             result.success(
                                 mapOf(
@@ -1054,22 +1071,41 @@ class MainActivity : FlutterActivity() {
                 val fileNames = (call.argument<List<*>>("fileNames") ?: emptyList<Any>()).filterIsInstance<String>()
                 val force = call.argument<Boolean>("force") ?: false
                 bgExec.execute {
-                    val snap = QingVpnService.buildStateSnapshot(applicationContext)
-                    val caPath = snap["caPath"] as? String ?: ""
-                    val pem = if (caPath.isNotEmpty() && File(caPath).exists()) File(caPath).readBytes() else ByteArray(0)
-                    val knownOwners = HashMap<String, String>()
-                    for (d in QingPrefs.getDesktops(applicationContext)) {
-                        val dSha = d.caSha256.replace(":", "").uppercase()
-                        if (dSha.isNotEmpty()) knownOwners[dSha] = QingLocaleHelper.getString(applicationContext, R.string.cert_owner_desktop_fmt, d.displayName)
+                    try {
+                        val snap = QingVpnService.buildStateSnapshot(applicationContext)
+                        val caPath = snap["caPath"] as? String ?: ""
+                        val pem = if (caPath.isNotEmpty() && File(caPath).exists()) File(caPath).readBytes() else ByteArray(0)
+                        val knownOwners = HashMap<String, String>()
+                        for (d in QingPrefs.getDesktops(applicationContext)) {
+                            val dSha = d.caSha256.replace(":", "").uppercase()
+                            if (dSha.isNotEmpty()) knownOwners[dSha] = QingLocaleHelper.getString(applicationContext, R.string.cert_owner_desktop_fmt, d.displayName)
+                        }
+                        val progCb: (String, Double, String) -> Unit = { stage, progress, detail ->
+                            emitCertProgress("delete_cert", stage, progress, detail)
+                        }
+                        val res = CertManager.deleteStaleCerts(
+                            applicationContext,
+                            fileNames,
+                            force = force,
+                            currentPemBytes = pem,
+                            knownOwners = knownOwners,
+                            onProgress = progCb,
+                        )
+                        mainHandler.post { result.success(res) }
+                    } catch (e: Exception) {
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_module_op)
+                        emitCertProgress("delete_cert", "failed", 0.96, detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to "delete_failed",
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
+                        }
                     }
-                    val res = CertManager.deleteStaleCerts(
-                        applicationContext,
-                        fileNames,
-                        force = force,
-                        currentPemBytes = pem,
-                        knownOwners = knownOwners,
-                    )
-                    mainHandler.post { result.success(res) }
                 }
             }
 
@@ -1104,10 +1140,14 @@ class MainActivity : FlutterActivity() {
             "installSystemCertRoot" -> {
                 val collabAddr = call.argument<String>("collabAddr") ?: ""
                 bgExec.execute {
+                    val progCb: (String, Double, String) -> Unit = { stage, progress, detail ->
+                        emitCertProgress("system_install", stage, progress, detail)
+                    }
                     try {
                         QingVpnService.ensureCoreStarted(applicationContext)
                         val snap = QingVpnService.buildStateSnapshot(applicationContext)
                         val (pem, hashFile) = if (collabAddr.isNotBlank()) {
+                            progCb("fetch_desktop_ca", 0.08, collabAddr)
                             val fetched = CertManager.fetchDesktopCertBundle(collabAddr)
                             Pair(fetched.pemBytes, fetched.hashFile)
                         } else {
@@ -1115,10 +1155,34 @@ class MainActivity : FlutterActivity() {
                             val caHash = snap["caHash"] as? String ?: ""
                             Pair(File(caPath).readBytes(), caHash)
                         }
-                        val res = CertManager.installSystemCertRoot(applicationContext, pem, hashFile)
+                        val res = CertManager.installSystemCertRoot(applicationContext, pem, hashFile, onProgress = progCb)
                         mainHandler.post { result.success(res) }
+                    } catch (e: CertManager.DesktopCertFetchException) {
+                        progCb("failed", 0.12, e.detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to e.errorCode,
+                                    "httpCode" to e.httpCode,
+                                    "errorDetail" to e.detail,
+                                    "error" to e.detail,
+                                )
+                            )
+                        }
                     } catch (e: Exception) {
-                        mainHandler.post { result.success(mapOf("ok" to false, "error" to (e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_root_install_generic)))) }
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_root_install_generic)
+                        progCb("failed", 0.95, detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to "system_install_failed",
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1179,6 +1243,11 @@ class MainActivity : FlutterActivity() {
             "openOverlayPermissionSettings" -> {
                 openOverlayPermissionPage()
                 result.success(mapOf("ok" to true))
+            }
+
+            "openSecuritySettings" -> {
+                val ok = openSecuritySettingsPage()
+                result.success(mapOf("ok" to ok))
             }
 
             "updateOverlayAccent" -> {
@@ -1400,6 +1469,20 @@ class MainActivity : FlutterActivity() {
                 Uri.parse("package:$packageName"),
             )
             startActivity(intent)
+        }
+    }
+
+    private fun openSecuritySettingsPage(): Boolean {
+        return try {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            true
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 

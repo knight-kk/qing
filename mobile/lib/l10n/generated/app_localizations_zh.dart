@@ -50,6 +50,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonCopy => '复制';
 
   @override
+  String get commonCopyDetail => '复制详情';
+
+  @override
   String get commonCopyFailed => '复制失败';
 
   @override
@@ -203,6 +206,41 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String errActionFailedWithReason(Object action, Object reason) {
+    return '$action失败（$reason）';
+  }
+
+  @override
+  String get errCatAborted => '请求已取消';
+
+  @override
+  String get errCatDecode => '响应解析失败';
+
+  @override
+  String errCatHttp(Object status) {
+    return 'HTTP $status';
+  }
+
+  @override
+  String get errCatTimeout => '请求超时';
+
+  @override
+  String errCatTimeoutSec(Object sec) {
+    return '请求超时（${sec}s）';
+  }
+
+  @override
+  String get errCatTransport => '连接失败';
+
+  @override
+  String get errCatUnconfigured => '未配置目标';
+
+  @override
+  String errInitFlowsFailed(Object err) {
+    return '初始化会话列表失败（$err）';
+  }
+
+  @override
   String get errInvalidJson => '请求体不是合法 JSON';
 
   @override
@@ -215,6 +253,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errMethodNotAllowed => '不支持的请求方法';
+
+  @override
+  String errSummaryWithDetail(Object category, Object detail) {
+    return '$category：$detail';
+  }
+
+  @override
+  String errTargetCollabDesktop(Object addr) {
+    return '协同桌面端（$addr）';
+  }
+
+  @override
+  String get errTargetCollabUnset => '协同桌面端';
+
+  @override
+  String get errTargetLocalCore => '本地内核';
 
   @override
   String get localeSystem => '跟随系统';
@@ -607,6 +661,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutSrcNameJsdelivrFastly => '国内 CDN (Fastly)';
+
+  @override
+  String get aboutSrcNameJsdelivrGcore => '国内 CDN (Gcore)';
 
   @override
   String get aboutSrcNameMirror => '公益加速镜像';
@@ -2247,6 +2304,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureSettingsTlsLegacySub => '仅在调试老旧服务端握手失败时开启';
 
   @override
+  String get captureSettingsWarnMissingCert => '开启抓包前检测证书';
+
+  @override
+  String get captureSettingsWarnMissingCertSub => '未安装用户或系统证书时弹窗提示安装引导';
+
+  @override
   String get certActiveAddrBadge => '活跃';
 
   @override
@@ -2332,6 +2395,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String certErrExitCodeFmt(Object code) {
     return '退出码：$code';
   }
+
+  @override
+  String get certErrHintDeleteEmpty => '请刷新证书列表后重新选择需要移除的证书。';
+
+  @override
+  String get certErrHintDeleteFailed =>
+      '请展开原始详情查看具体报错；若系统或模块分区为只读，请检查 Root 权限或重启设备后重试。';
+
+  @override
+  String get certErrHintDeletePartial =>
+      '已成功的证书已立即生效；请展开原始详情查看失败项日志，检查模块锁或分区权限后重试。';
+
+  @override
+  String get certErrHintDeleteProtected =>
+      '该证书正被本机或已配对桌面端使用；如需移除请在强制删除确认框中再次确认。';
 
   @override
   String get certErrHintDesk401403 => '请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。';
@@ -2448,12 +2526,30 @@ class AppLocalizationsZh extends AppLocalizations {
       '请确认已安装 Magisk / KernelSU / APatch，或在模拟器设置中开启 Root；无 Root 设备可改用「免 Root 用户证书」。';
 
   @override
+  String get certErrHintSysInstallFailed =>
+      '请确认已授予完整 Root 权限（模拟器请开启可写系统盘），或改用「证书模块」方案安装。';
+
+  @override
   String certErrManualHint(Object path) {
     return '未检测到 magisk / ksud / apd 命令行工具。已将模块包保存至：$path。请打开 Magisk / KernelSU / APatch，选择「从本地安装」刷入该文件并重启设备。';
   }
 
   @override
   String get certErrManualTitle => '需手动刷入模块';
+
+  @override
+  String get certErrReasonDeleteEmpty => '未选中有效的证书文件';
+
+  @override
+  String get certErrReasonDeleteFailed => '移除证书失败';
+
+  @override
+  String certErrReasonDeletePartial(Object okCount, Object failCount) {
+    return '部分证书移除失败（成功 $okCount / 失败 $failCount）';
+  }
+
+  @override
+  String get certErrReasonDeleteProtected => '已拦截受保护证书的删除';
 
   @override
   String get certErrReasonDesk401403 => '桌面端拒绝访问证书接口';
@@ -2547,6 +2643,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certErrReasonRootNotFound => '未检测到 Root 权限';
+
+  @override
+  String get certErrReasonSysInstallFailed => 'Root 系统证书直装失败';
 
   @override
   String certExpandAddrsTip(Object count) {
@@ -2740,6 +2839,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certPermanentTag => '永久生效';
 
   @override
+  String get certProgBusyToast => '当前已有任务正在执行，请等待完成后再操作';
+
+  @override
   String get certProgCollapseHint => '点击空白处收起为可拖动浮窗';
 
   @override
@@ -2749,8 +2851,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgExpandTip => '展开查看进度';
 
   @override
+  String certProgPillCleanStale(Object pct) {
+    return '清理证书 · $pct%';
+  }
+
+  @override
+  String certProgPillClearBypass(Object pct) {
+    return '清空绕过 · $pct%';
+  }
+
+  @override
+  String certProgPillClearFlows(Object pct) {
+    return '清空列表 · $pct%';
+  }
+
+  @override
+  String certProgPillDelete(Object pct) {
+    return '移除证书 · $pct%';
+  }
+
+  @override
+  String certProgPillExportCert(Object pct) {
+    return '导出证书 · $pct%';
+  }
+
+  @override
+  String certProgPillExportData(Object pct) {
+    return '正在导出 · $pct%';
+  }
+
+  @override
   String certProgPillFlash(Object pct) {
     return '刷入模块 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryClear(Object pct) {
+    return '清理历史 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryDelete(Object pct) {
+    return '删除历史 · $pct%';
+  }
+
+  @override
+  String certProgPillHistorySnapshot(Object pct) {
+    return '保存快照 · $pct%';
   }
 
   @override
@@ -2759,16 +2906,65 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String certProgPillImportData(Object pct) {
+    return '正在导入 · $pct%';
+  }
+
+  @override
+  String certProgPillRegenCa(Object pct) {
+    return '重生成 CA · $pct%';
+  }
+
+  @override
+  String certProgPillReplayFlow(Object pct) {
+    return '重放请求 · $pct%';
+  }
+
+  @override
+  String certProgPillStorageMigrate(Object pct) {
+    return '迁移目录 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return '系统直装 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckProtected => '正在校验受保护证书名单…';
+
+  @override
   String get certProgStageCheckRoot => '正在检查 Root 权限与环境…';
 
   @override
   String get certProgStageCleanStale => '正在清理过期/孤立证书…';
 
   @override
+  String get certProgStageClearBypass => '正在清空 SSL 自动绕过记录…';
+
+  @override
+  String get certProgStageClearFlows => '正在清空当前抓包列表…';
+
+  @override
+  String get certProgStageClearHistory => '正在清理历史记录…';
+
+  @override
+  String get certProgStageDeleteCert => '正在移除证书并热撤销…';
+
+  @override
+  String get certProgStageDeleteHistory => '正在删除历史批次…';
+
+  @override
   String get certProgStageDone => '已完成';
 
   @override
+  String get certProgStageExportCert => '正在准备并导出证书文件…';
+
+  @override
   String get certProgStageFailed => '执行失败';
+
+  @override
+  String get certProgStageFetchData => '正在打包导出数据…';
 
   @override
   String get certProgStageFetchDesktopCa => '正在拉取桌面端根 CA…';
@@ -2783,7 +2979,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgStageInspectModule => '正在检测已安装模块与证书…';
 
   @override
+  String get certProgStageMigrateStorage => '正在搬迁抓包与历史数据…';
+
+  @override
   String get certProgStagePackModule => '正在打包证书模块…';
+
+  @override
+  String get certProgStageParseFile => '正在解析导入文件…';
+
+  @override
+  String get certProgStagePartial => '部分完成，存在失败项';
 
   @override
   String get certProgStagePatchScripts => '正在检查并修补模块脚本…';
@@ -2792,7 +2997,43 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgStagePrepare => '正在准备…';
 
   @override
+  String get certProgStageRegenCa => '正在生成新的本机根 CA…';
+
+  @override
+  String get certProgStageReplayFlow => '正在向目标重新发送请求…';
+
+  @override
+  String get certProgStageSaveRules => '正在保存规则配置…';
+
+  @override
+  String get certProgStageSaveSnapshot => '正在归档当前抓包快照…';
+
+  @override
+  String get certProgStageSystemMount => '正在向系统信任库注入证书…';
+
+  @override
+  String get certProgStageWriteFile => '正在写入文件并拉起分享…';
+
+  @override
+  String get certProgTitleCleanStale => '正在清理失效证书';
+
+  @override
+  String get certProgTitleClearBypass => '正在清空自动绕过列表';
+
+  @override
+  String get certProgTitleClearFlows => '正在清空抓包列表';
+
+  @override
+  String get certProgTitleDelete => '正在移除证书';
+
+  @override
   String get certProgTitleDone => '操作完成';
+
+  @override
+  String get certProgTitleExportCert => '正在导出证书';
+
+  @override
+  String get certProgTitleExportData => '正在导出数据';
 
   @override
   String get certProgTitleFailed => '操作失败';
@@ -2801,7 +3042,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgTitleFlash => '正在刷入证书模块';
 
   @override
+  String get certProgTitleHistoryClear => '正在清理历史记录';
+
+  @override
+  String get certProgTitleHistoryDelete => '正在删除历史记录';
+
+  @override
+  String get certProgTitleHistorySnapshot => '正在保存历史快照';
+
+  @override
   String get certProgTitleHotUpdate => '正在热更新证书';
+
+  @override
+  String get certProgTitleImportData => '正在导入数据';
+
+  @override
+  String get certProgTitlePartial => '部分完成';
+
+  @override
+  String get certProgTitleRegenCa => '正在重新生成根 CA';
+
+  @override
+  String get certProgTitleReplayFlow => '正在重放请求';
+
+  @override
+  String get certProgTitleStorageMigrate => '正在迁移存储目录';
+
+  @override
+  String get certProgTitleSystemInstall => '正在直装系统证书';
 
   @override
   String get certRebootBtn => '重启';
@@ -2898,10 +3166,144 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certSystemActiveVerified => '系统级证书生效（SHA-256 已核验）';
 
   @override
+  String get certTaskGenericFailHint => '请展开原始详情查看具体错误信息，或复制日志排查。';
+
+  @override
+  String get certTaskPartialHistoryHint => '其余批次已删除；请展开详情查看失败的批次 ID 并重试。';
+
+  @override
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount) {
+    return '部分历史批次删除失败（成功 $okCount / 失败 $failCount）';
+  }
+
+  @override
   String get certTitle => 'CA 证书管理';
 
   @override
   String get certUserCertBtn => '用户证书';
+
+  @override
+  String get certGuardActModuleFlash => '刷入永久证书模块';
+
+  @override
+  String get certGuardActModuleFlashSub =>
+      '安装 qing-cert-magisk 模块，重启一次后永久生效并支持多证书共存';
+
+  @override
+  String get certGuardActModuleHotAdd => '热追加系统证书到模块';
+
+  @override
+  String get certGuardActModuleHotAddSub => '免重启立即写入系统信任库，支持本机与多台桌面端证书共存';
+
+  @override
+  String get certGuardActModuleUpgrade => '升级证书模块并追加系统证书';
+
+  @override
+  String get certGuardActReboot => '重启设备使模块生效';
+
+  @override
+  String get certGuardActRebootSub => '重启后证书模块自动挂载，无需再次安装';
+
+  @override
+  String get certGuardActSecuritySettings => '打开系统安全设置';
+
+  @override
+  String get certGuardActSecuritySettingsSub =>
+      'Android 11+ 请在「安全 → 加密与凭据 → 安装证书 → CA 证书」选择已导出的证书';
+
+  @override
+  String get certGuardActSystemDirect => 'Root 免重启直装系统证书';
+
+  @override
+  String get certGuardActSystemDirectSub => '直接挂载到系统证书库，无需重启即可立即解密 HTTPS';
+
+  @override
+  String get certGuardActUserCert => '安装用户证书';
+
+  @override
+  String get certGuardActUserCertSub =>
+      '导出 .crt 至 Download 并拉起系统安装器（适用于浏览器及信任用户证书的 App）';
+
+  @override
+  String get certGuardBtnProceed => '仍要抓包';
+
+  @override
+  String get certGuardDescExpired =>
+      '当前本机根 CA 已过期，HTTPS 流量无法解密。请前往证书管理页重新生成并安装证书。';
+
+  @override
+  String get certGuardDescInactiveMount =>
+      '检测到证书模块已安装但尚未挂载到系统信任库。可尝试热重应用到模块，或改用免重启方案。';
+
+  @override
+  String get certGuardDescMissing =>
+      '当前未检测到已信任的用户证书或系统证书。直接抓包仅能查看明文 HTTP 流量，HTTPS 请求将无法解密。';
+
+  @override
+  String get certGuardDescPendingReboot =>
+      '证书模块已包含所需 CA，重启设备后系统级 HTTPS 解密即可永久生效；也可先用免重启方案临时抓包。';
+
+  @override
+  String get certGuardDontRemind => '不再提醒（可在「设置 → 抓包与协议」重新开启）';
+
+  @override
+  String certGuardExportedHint(Object path) {
+    return '证书已导出至 $path。若系统未自动弹出安装器，请点击上方「打开系统安全设置」手动导入 CA 证书，完成后返回将自动复检。';
+  }
+
+  @override
+  String get certGuardOpenCertPage => '前往证书管理页（查看全部方案）';
+
+  @override
+  String get certGuardOpenCertPageExpiredSub => '重新生成并安装有效根证书以恢复 HTTPS 解密';
+
+  @override
+  String get certGuardOpenSettingsFailed => '无法打开系统安全设置，请手动前往系统设置导入证书';
+
+  @override
+  String get certGuardReadyAutoStart => '证书已生效，正在开启抓包';
+
+  @override
+  String get certGuardRecheckStillMissing =>
+      '仍未检测到已生效的证书，完成安装后返回将自动开启抓包，或点击下方「仍要抓包」。';
+
+  @override
+  String get certGuardRecommendedTag => '推荐';
+
+  @override
+  String get certGuardStateExpired => '已过期';
+
+  @override
+  String get certGuardStateInactiveMount => '未挂载';
+
+  @override
+  String get certGuardStateNotInstalled => '未安装';
+
+  @override
+  String get certGuardStatePendingReboot => '待重启生效';
+
+  @override
+  String get certGuardStatusSystem => '系统证书';
+
+  @override
+  String get certGuardStatusUser => '用户证书';
+
+  @override
+  String certGuardTargetDesktop(Object name) {
+    return '目标桌面端：$name';
+  }
+
+  @override
+  String get certGuardTitleExpired => '本机根证书已过期';
+
+  @override
+  String get certGuardTitleInactiveMount => '证书模块尚未挂载生效';
+
+  @override
+  String get certGuardTitleMissing => '未安装用户/系统证书';
+
+  @override
+  String get certGuardTitlePendingReboot => '证书模块待重启生效';
 
   @override
   String get collabActiveTag => '当前启用';
@@ -3029,6 +3431,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabEditExtTitle => '编辑外部代理';
 
   @override
+  String get collabEditTargetTitle => '编辑连接目标';
+
+  @override
   String get collabEpActiveBadge => '当前';
 
   @override
@@ -3123,6 +3528,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabLanDiscoveryTitle => '局域网 / 宿主机自动发现';
 
   @override
+  String get collabMoreOptions => '更多选项（协议 / 账号密码 / 备注）';
+
+  @override
   String get collabNoLanFound => '暂未自动发现桌面端。请确认电脑端 qing 已启动，或直接扫码/手动输入电脑 IP。';
 
   @override
@@ -3144,6 +3552,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get collabPasswordLabel => '密码 (可选)';
+
+  @override
+  String get collabPickerTitle => '切换连接目标';
+
+  @override
+  String collabProbeAnyFailMsg(Object addr, Object err) {
+    return '测试 $addr 未通过：$err\n\n是否仍要保存该配置？（例如目标电脑或抓包工具尚未启动）';
+  }
+
+  @override
+  String get collabProbeAnyFailTitle => '暂未连通目标';
 
   @override
   String collabProbeFailMsg(Object addr, Object err) {
@@ -3168,6 +3587,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get collabRefreshLanTip => '刷新局域网发现';
+
+  @override
+  String get collabRefreshStatusTip => '刷新在线状态';
 
   @override
   String get collabRemoveBtn => '移除';
@@ -3266,6 +3688,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabSearching => '搜索中…';
 
   @override
+  String get collabStatusChecking => '检测中';
+
+  @override
+  String get collabStatusOffline => '离线';
+
+  @override
+  String get collabStatusOnline => '在线';
+
+  @override
+  String collabStatusOnlineLatency(Object ms) {
+    return '在线 · ${ms}ms';
+  }
+
+  @override
+  String get collabStatusStandby => '待机';
+
+  @override
   String get collabSwitchToExtAction => '切到外部代理';
 
   @override
@@ -3286,6 +3725,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabTagQingDesktop => 'Qing 桌面端';
 
   @override
+  String collabTargetUpdatedToast(Object name) {
+    return '已更新目标「$name」';
+  }
+
+  @override
   String get collabTitle => '协同桌面端 qing';
 
   @override
@@ -3304,10 +3748,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabTypeQing => 'Qing 桌面端';
 
   @override
+  String get collabUnifiedDesc =>
+      '输入 IP/域名:端口（或扫码/局域网发现），自动识别 Qing 桌面端与外部代理；同地址端口再次添加直接覆盖。';
+
+  @override
   String get collabUsernameHint => '留空表示免认证';
 
   @override
   String get collabUsernameLabel => '用户名 (可选)';
+
+  @override
+  String commonActionFailedDetail(Object action, Object err) {
+    return '$action失败：$err';
+  }
 
   @override
   String get composerAddHeaders => '添加请求头';
@@ -3577,6 +4030,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get controllerCollabUnreachable => '无法连接桌面端或开启桌面端抓包';
 
   @override
+  String controllerCollabUnreachableDetail(Object err) {
+    return '协同桌面端不可达：$err';
+  }
+
+  @override
   String get controllerHistoryAutoSave => '自动保存';
 
   @override
@@ -3585,6 +4043,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String controllerKernelInitFailed(String err) {
     return '初始化本地内核失败：$err';
+  }
+
+  @override
+  String controllerKernelNotReadyDetail(Object err) {
+    return '本地内核启动失败：$err';
   }
 
   @override
@@ -4114,6 +4577,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get flowDetailLoadFullBodyFail => '拉取完整解码正文失败（可能正文未落盘或已被清理）';
 
   @override
+  String get flowDetailLoadingBodyInline => '正在加载正文…';
+
+  @override
+  String get flowDetailLoadingHeaders => '正在加载请求头与响应头…';
+
+  @override
   String get flowDetailMenuCodeGen21 => '生成代码（21 种语言）';
 
   @override
@@ -4180,6 +4649,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get flowDetailOrImageView => '或「图片」';
+
+  @override
+  String flowDetailPreviewTruncatedHint(Object size) {
+    return '正文较大（$size），当前仅预览前 64KB';
+  }
 
   @override
   String get flowDetailProtoCfgHint => 'JSON 格式的 /api/proto/config 配置';
@@ -8403,6 +8877,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get commonCopy => '複製';
 
   @override
+  String get commonCopyDetail => '複製詳情';
+
+  @override
   String get commonCopyFailed => '複製失敗';
 
   @override
@@ -8556,6 +9033,41 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String errActionFailedWithReason(Object action, Object reason) {
+    return '$action失敗（$reason）';
+  }
+
+  @override
+  String get errCatAborted => '請求已取消';
+
+  @override
+  String get errCatDecode => '回應解析失敗';
+
+  @override
+  String errCatHttp(Object status) {
+    return 'HTTP $status';
+  }
+
+  @override
+  String get errCatTimeout => '請求逾時';
+
+  @override
+  String errCatTimeoutSec(Object sec) {
+    return '請求逾時（${sec}s）';
+  }
+
+  @override
+  String get errCatTransport => '連線失敗';
+
+  @override
+  String get errCatUnconfigured => '未配置目標';
+
+  @override
+  String errInitFlowsFailed(Object err) {
+    return '初始化工作階段列表失敗（$err）';
+  }
+
+  @override
   String get errInvalidJson => '請求主體不是合法的 JSON';
 
   @override
@@ -8568,6 +9080,22 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get errMethodNotAllowed => '不支援的請求方法';
+
+  @override
+  String errSummaryWithDetail(Object category, Object detail) {
+    return '$category：$detail';
+  }
+
+  @override
+  String errTargetCollabDesktop(Object addr) {
+    return '協同桌面端（$addr）';
+  }
+
+  @override
+  String get errTargetCollabUnset => '協同桌面端';
+
+  @override
+  String get errTargetLocalCore => '本地核心';
 
   @override
   String get localeSystem => '跟隨系統';
@@ -8960,6 +9488,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get aboutSrcNameJsdelivrFastly => '國內 CDN (Fastly)';
+
+  @override
+  String get aboutSrcNameJsdelivrGcore => '國內 CDN (Gcore)';
 
   @override
   String get aboutSrcNameMirror => '公益加速鏡像';
@@ -10600,6 +11131,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureSettingsTlsLegacySub => '僅在除錯老舊伺服端交握失敗時開啟';
 
   @override
+  String get captureSettingsWarnMissingCert => '開啟抓包前偵測憑證';
+
+  @override
+  String get captureSettingsWarnMissingCertSub => '未安裝使用者或系統憑證時彈窗提示安裝引導';
+
+  @override
   String get certActiveAddrBadge => '使用中';
 
   @override
@@ -10685,6 +11222,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String certErrExitCodeFmt(Object code) {
     return '退出碼：$code';
   }
+
+  @override
+  String get certErrHintDeleteEmpty => '請重新整理憑證列表後重新選擇需要移除的憑證。';
+
+  @override
+  String get certErrHintDeleteFailed =>
+      '請展開原始詳情查看具體報錯；若系統或模組分割槽為唯讀，請檢查 Root 權限或重啟裝置後重試。';
+
+  @override
+  String get certErrHintDeletePartial =>
+      '已成功的憑證已立即生效；請展開原始詳情查看失敗項日誌，檢查模組鎖或分割槽權限後重試。';
+
+  @override
+  String get certErrHintDeleteProtected =>
+      '該憑證正被本機或已配對桌面端使用；如需移除請在強制刪除確認框中再次確認。';
 
   @override
   String get certErrHintDesk401403 => '請確保手機與電腦同屬私網/區域網路且配對有效；必要時在「協同」頁重新掃碼配對。';
@@ -10799,12 +11351,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '請確認已安裝 Magisk / KernelSU / APatch，或在模擬器設定中開啟 Root；無 Root 裝置可改用「免 Root 使用者憑證」。';
 
   @override
+  String get certErrHintSysInstallFailed =>
+      '請確認已授予完整 Root 權限（模擬器請開啟可寫系統盤），或改用「憑證模組」方案安裝。';
+
+  @override
   String certErrManualHint(Object path) {
     return '未偵測到 magisk / ksud / apd 命令列工具。已將模組包儲存至：$path。請開啟 Magisk / KernelSU / APatch，選擇「從本機安裝」刷入該檔案並重啟裝置。';
   }
 
   @override
   String get certErrManualTitle => '需手動刷入模組';
+
+  @override
+  String get certErrReasonDeleteEmpty => '未選取有效的憑證檔案';
+
+  @override
+  String get certErrReasonDeleteFailed => '移除憑證失敗';
+
+  @override
+  String certErrReasonDeletePartial(Object okCount, Object failCount) {
+    return '部分憑證移除失敗（成功 $okCount / 失敗 $failCount）';
+  }
+
+  @override
+  String get certErrReasonDeleteProtected => '已攔截受保護憑證的刪除';
 
   @override
   String get certErrReasonDesk401403 => '桌面端拒絕存取憑證介面';
@@ -10898,6 +11468,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certErrReasonRootNotFound => '未偵測到 Root 權限';
+
+  @override
+  String get certErrReasonSysInstallFailed => 'Root 系統憑證直裝失敗';
 
   @override
   String certExpandAddrsTip(Object count) {
@@ -11091,6 +11664,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certPermanentTag => '永久生效';
 
   @override
+  String get certProgBusyToast => '目前已有任務正在執行，請等待完成後再操作';
+
+  @override
   String get certProgCollapseHint => '點擊空白處收起為可拖動浮窗';
 
   @override
@@ -11100,8 +11676,53 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgExpandTip => '展開查看進度';
 
   @override
+  String certProgPillCleanStale(Object pct) {
+    return '清理憑證 · $pct%';
+  }
+
+  @override
+  String certProgPillClearBypass(Object pct) {
+    return '清空繞過 · $pct%';
+  }
+
+  @override
+  String certProgPillClearFlows(Object pct) {
+    return '清空列表 · $pct%';
+  }
+
+  @override
+  String certProgPillDelete(Object pct) {
+    return '移除憑證 · $pct%';
+  }
+
+  @override
+  String certProgPillExportCert(Object pct) {
+    return '匯出憑證 · $pct%';
+  }
+
+  @override
+  String certProgPillExportData(Object pct) {
+    return '正在匯出 · $pct%';
+  }
+
+  @override
   String certProgPillFlash(Object pct) {
     return '刷入模組 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryClear(Object pct) {
+    return '清理歷史 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryDelete(Object pct) {
+    return '刪除歷史 · $pct%';
+  }
+
+  @override
+  String certProgPillHistorySnapshot(Object pct) {
+    return '儲存快照 · $pct%';
   }
 
   @override
@@ -11110,16 +11731,65 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String certProgPillImportData(Object pct) {
+    return '正在匯入 · $pct%';
+  }
+
+  @override
+  String certProgPillRegenCa(Object pct) {
+    return '重生成 CA · $pct%';
+  }
+
+  @override
+  String certProgPillReplayFlow(Object pct) {
+    return '重放請求 · $pct%';
+  }
+
+  @override
+  String certProgPillStorageMigrate(Object pct) {
+    return '遷移目錄 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return '系統直裝 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckProtected => '正在校驗受保護憑證名單…';
+
+  @override
   String get certProgStageCheckRoot => '正在檢查 Root 權限與環境…';
 
   @override
   String get certProgStageCleanStale => '正在清理過期/孤立憑證…';
 
   @override
+  String get certProgStageClearBypass => '正在清空 SSL 自動繞過記錄…';
+
+  @override
+  String get certProgStageClearFlows => '正在清空目前抓包列表…';
+
+  @override
+  String get certProgStageClearHistory => '正在清理歷史紀錄…';
+
+  @override
+  String get certProgStageDeleteCert => '正在移除憑證並熱復原…';
+
+  @override
+  String get certProgStageDeleteHistory => '正在刪除歷史批次…';
+
+  @override
   String get certProgStageDone => '已完成';
 
   @override
+  String get certProgStageExportCert => '正在準備並匯出憑證檔案…';
+
+  @override
   String get certProgStageFailed => '執行失敗';
+
+  @override
+  String get certProgStageFetchData => '正在打包匯出資料…';
 
   @override
   String get certProgStageFetchDesktopCa => '正在拉取桌面端根 CA…';
@@ -11134,7 +11804,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgStageInspectModule => '正在檢測已安裝模組與憑證…';
 
   @override
+  String get certProgStageMigrateStorage => '正在搬遷抓包與歷史資料…';
+
+  @override
   String get certProgStagePackModule => '正在打包憑證模組…';
+
+  @override
+  String get certProgStageParseFile => '正在解析匯入檔案…';
+
+  @override
+  String get certProgStagePartial => '部分完成，存在失敗項';
 
   @override
   String get certProgStagePatchScripts => '正在檢查並修補模組腳本…';
@@ -11143,7 +11822,43 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgStagePrepare => '正在準備…';
 
   @override
+  String get certProgStageRegenCa => '正在生成新的本機根 CA…';
+
+  @override
+  String get certProgStageReplayFlow => '正在向目標重新發送請求…';
+
+  @override
+  String get certProgStageSaveRules => '正在儲存規則配置…';
+
+  @override
+  String get certProgStageSaveSnapshot => '正在歸檔目前抓包快照…';
+
+  @override
+  String get certProgStageSystemMount => '正在向系統信任庫注入憑證…';
+
+  @override
+  String get certProgStageWriteFile => '正在寫入檔案並拉起分享…';
+
+  @override
+  String get certProgTitleCleanStale => '正在清理失效憑證';
+
+  @override
+  String get certProgTitleClearBypass => '正在清空自動繞過列表';
+
+  @override
+  String get certProgTitleClearFlows => '正在清空抓包列表';
+
+  @override
+  String get certProgTitleDelete => '正在移除憑證';
+
+  @override
   String get certProgTitleDone => '操作完成';
+
+  @override
+  String get certProgTitleExportCert => '正在匯出憑證';
+
+  @override
+  String get certProgTitleExportData => '正在匯出資料';
 
   @override
   String get certProgTitleFailed => '操作失敗';
@@ -11152,7 +11867,34 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgTitleFlash => '正在刷入憑證模組';
 
   @override
+  String get certProgTitleHistoryClear => '正在清理歷史紀錄';
+
+  @override
+  String get certProgTitleHistoryDelete => '正在刪除歷史紀錄';
+
+  @override
+  String get certProgTitleHistorySnapshot => '正在儲存歷史快照';
+
+  @override
   String get certProgTitleHotUpdate => '正在熱更新憑證';
+
+  @override
+  String get certProgTitleImportData => '正在匯入資料';
+
+  @override
+  String get certProgTitlePartial => '部分完成';
+
+  @override
+  String get certProgTitleRegenCa => '正在重新生成根 CA';
+
+  @override
+  String get certProgTitleReplayFlow => '正在重放請求';
+
+  @override
+  String get certProgTitleStorageMigrate => '正在遷移儲存目錄';
+
+  @override
+  String get certProgTitleSystemInstall => '正在直裝系統憑證';
 
   @override
   String get certRebootBtn => '重啟';
@@ -11249,10 +11991,144 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certSystemActiveVerified => '系統級憑證生效（SHA-256 已核驗）';
 
   @override
+  String get certTaskGenericFailHint => '請展開原始詳情查看具體錯誤資訊，或複製日誌排查。';
+
+  @override
+  String get certTaskPartialHistoryHint => '其餘批次已刪除；請展開詳情查看失敗的批次 ID 並重試。';
+
+  @override
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount) {
+    return '部分歷史批次刪除失敗（成功 $okCount / 失敗 $failCount）';
+  }
+
+  @override
   String get certTitle => 'CA 憑證管理';
 
   @override
   String get certUserCertBtn => '使用者憑證';
+
+  @override
+  String get certGuardActModuleFlash => '刷入永久憑證模組';
+
+  @override
+  String get certGuardActModuleFlashSub =>
+      '安裝 qing-cert-magisk 模組，重啟一次後永久生效並支援多憑證共存';
+
+  @override
+  String get certGuardActModuleHotAdd => '熱追加系統憑證到模組';
+
+  @override
+  String get certGuardActModuleHotAddSub => '免重啟立即寫入系統信任庫，支援本機與多臺桌面端憑證共存';
+
+  @override
+  String get certGuardActModuleUpgrade => '升級憑證模組並追加系統憑證';
+
+  @override
+  String get certGuardActReboot => '重啟裝置使模組生效';
+
+  @override
+  String get certGuardActRebootSub => '重啟後憑證模組自動掛載，無需再次安裝';
+
+  @override
+  String get certGuardActSecuritySettings => '開啟系統安全設定';
+
+  @override
+  String get certGuardActSecuritySettingsSub =>
+      'Android 11+ 請在「安全 → 加密與憑據 → 安裝憑證 → CA 憑證」選擇已匯出的憑證';
+
+  @override
+  String get certGuardActSystemDirect => 'Root 免重啟直裝系統憑證';
+
+  @override
+  String get certGuardActSystemDirectSub => '直接掛載到系統憑證庫，無需重啟即可立即解密 HTTPS';
+
+  @override
+  String get certGuardActUserCert => '安裝使用者憑證';
+
+  @override
+  String get certGuardActUserCertSub =>
+      '匯出 .crt 至 Download 並拉起系統安裝器（適用於瀏覽器及信任使用者憑證的 App）';
+
+  @override
+  String get certGuardBtnProceed => '仍要抓包';
+
+  @override
+  String get certGuardDescExpired =>
+      '目前本機根 CA 已過期，HTTPS 流量無法解密。請前往憑證管理頁重新生成並安裝憑證。';
+
+  @override
+  String get certGuardDescInactiveMount =>
+      '偵測到憑證模組已安裝但尚未掛載到系統信任庫。可嘗試熱重應用到模組，或改用免重啟方案。';
+
+  @override
+  String get certGuardDescMissing =>
+      '目前未偵測到已信任的使用者憑證或系統憑證。直接抓包僅能查看明文 HTTP 流量，HTTPS 請求將無法解密。';
+
+  @override
+  String get certGuardDescPendingReboot =>
+      '憑證模組已包含所需 CA，重啟裝置後系統級 HTTPS 解密即可永久生效；也可先用免重啟方案臨時抓包。';
+
+  @override
+  String get certGuardDontRemind => '不再提醒（可在「設定 → 抓包與協定」重新開啟）';
+
+  @override
+  String certGuardExportedHint(Object path) {
+    return '憑證已匯出至 $path。若系統未自動彈出安裝器，請點擊上方「開啟系統安全設定」手動匯入 CA 憑證，完成後返回將自動複檢。';
+  }
+
+  @override
+  String get certGuardOpenCertPage => '前往憑證管理頁（查看全部方案）';
+
+  @override
+  String get certGuardOpenCertPageExpiredSub => '重新生成並安裝有效根憑證以恢復 HTTPS 解密';
+
+  @override
+  String get certGuardOpenSettingsFailed => '無法開啟系統安全設定，請手動前往系統設定匯入憑證';
+
+  @override
+  String get certGuardReadyAutoStart => '憑證已生效，正在開啟抓包';
+
+  @override
+  String get certGuardRecheckStillMissing =>
+      '仍未偵測到已生效的憑證，完成安裝後返回將自動開啟抓包，或點擊下方「仍要抓包」。';
+
+  @override
+  String get certGuardRecommendedTag => '推薦';
+
+  @override
+  String get certGuardStateExpired => '已過期';
+
+  @override
+  String get certGuardStateInactiveMount => '未掛載';
+
+  @override
+  String get certGuardStateNotInstalled => '未安裝';
+
+  @override
+  String get certGuardStatePendingReboot => '待重啟生效';
+
+  @override
+  String get certGuardStatusSystem => '系統憑證';
+
+  @override
+  String get certGuardStatusUser => '使用者憑證';
+
+  @override
+  String certGuardTargetDesktop(Object name) {
+    return '目標桌面端：$name';
+  }
+
+  @override
+  String get certGuardTitleExpired => '本機根憑證已過期';
+
+  @override
+  String get certGuardTitleInactiveMount => '憑證模組尚未掛載生效';
+
+  @override
+  String get certGuardTitleMissing => '未安裝使用者/系統憑證';
+
+  @override
+  String get certGuardTitlePendingReboot => '憑證模組待重啟生效';
 
   @override
   String get collabActiveTag => '目前啟用';
@@ -11380,6 +12256,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabEditExtTitle => '編輯外部代理';
 
   @override
+  String get collabEditTargetTitle => '編輯連線目標';
+
+  @override
   String get collabEpActiveBadge => '目前';
 
   @override
@@ -11474,6 +12353,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabLanDiscoveryTitle => '區域網路 / 宿主機自動發現';
 
   @override
+  String get collabMoreOptions => '更多選項（協定 / 帳號密碼 / 備註）';
+
+  @override
   String get collabNoLanFound => '暫未自動發現桌面端。請確認電腦端 qing 已啟動，或直接掃碼/手動輸入電腦 IP。';
 
   @override
@@ -11495,6 +12377,17 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get collabPasswordLabel => '密碼 (選填)';
+
+  @override
+  String get collabPickerTitle => '切換連線目標';
+
+  @override
+  String collabProbeAnyFailMsg(Object addr, Object err) {
+    return '測試 $addr 未通過：$err\n\n是否仍要儲存該設定？（例如目標電腦或抓包工具尚未啟動）';
+  }
+
+  @override
+  String get collabProbeAnyFailTitle => '暫未連通目標';
 
   @override
   String collabProbeFailMsg(Object addr, Object err) {
@@ -11519,6 +12412,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get collabRefreshLanTip => '重新整理區域網路發現';
+
+  @override
+  String get collabRefreshStatusTip => '重新整理線上狀態';
 
   @override
   String get collabRemoveBtn => '移除';
@@ -11617,6 +12513,23 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabSearching => '搜尋中…';
 
   @override
+  String get collabStatusChecking => '偵測中';
+
+  @override
+  String get collabStatusOffline => '離線';
+
+  @override
+  String get collabStatusOnline => '線上';
+
+  @override
+  String collabStatusOnlineLatency(Object ms) {
+    return '線上 · ${ms}ms';
+  }
+
+  @override
+  String get collabStatusStandby => '待機';
+
+  @override
   String get collabSwitchToExtAction => '切到外部代理';
 
   @override
@@ -11637,6 +12550,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabTagQingDesktop => 'Qing 桌面端';
 
   @override
+  String collabTargetUpdatedToast(Object name) {
+    return '已更新目標「$name」';
+  }
+
+  @override
   String get collabTitle => '協同桌面端 qing';
 
   @override
@@ -11655,10 +12573,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabTypeQing => 'Qing 桌面端';
 
   @override
+  String get collabUnifiedDesc =>
+      '輸入 IP/網域:連接埠（或掃碼/區域網路發現），自動識別 Qing 桌面端與外部代理；同位址連接埠再次新增直接覆蓋。';
+
+  @override
   String get collabUsernameHint => '留空表示免驗證';
 
   @override
   String get collabUsernameLabel => '使用者名稱 (選填)';
+
+  @override
+  String commonActionFailedDetail(Object action, Object err) {
+    return '$action失敗：$err';
+  }
 
   @override
   String get composerAddHeaders => '新增請求標頭';
@@ -11928,6 +12855,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get controllerCollabUnreachable => '無法連線桌面端或開啟桌面端抓包';
 
   @override
+  String controllerCollabUnreachableDetail(Object err) {
+    return '協同桌面端不可達：$err';
+  }
+
+  @override
   String get controllerHistoryAutoSave => '自動儲存';
 
   @override
@@ -11936,6 +12868,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String controllerKernelInitFailed(String err) {
     return '初始化本機核心失敗：$err';
+  }
+
+  @override
+  String controllerKernelNotReadyDetail(Object err) {
+    return '本地核心啟動失敗：$err';
   }
 
   @override
@@ -12465,6 +13402,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get flowDetailLoadFullBodyFail => '拉取完整解碼內文失敗（可能內文未落盤或已被清理）';
 
   @override
+  String get flowDetailLoadingBodyInline => '正在載入正文…';
+
+  @override
+  String get flowDetailLoadingHeaders => '正在載入請求標頭與回應標頭…';
+
+  @override
   String get flowDetailMenuCodeGen21 => '產生程式碼（21 種語言）';
 
   @override
@@ -12531,6 +13474,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get flowDetailOrImageView => '或「圖片」';
+
+  @override
+  String flowDetailPreviewTruncatedHint(Object size) {
+    return '正文較大（$size），目前僅預覽前 64KB';
+  }
 
   @override
   String get flowDetailProtoCfgHint => 'JSON 格式的 /api/proto/config 設定';

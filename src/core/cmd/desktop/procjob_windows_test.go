@@ -90,3 +90,16 @@ func TestStartDetachedCommand(t *testing.T) {
 		t.Fatalf("startDetachedCommand failed: %v", err)
 	}
 }
+
+func TestBuildExplorerRevealCmdLine(t *testing.T) {
+	gotFile := buildExplorerRevealCmdLine(`C:\My Folder\导出 文件.zip`, false)
+	wantFile := `explorer.exe /select,"C:\My Folder\导出 文件.zip"`
+	if gotFile != wantFile {
+		t.Fatalf("file cmdline = %q, want %q", gotFile, wantFile)
+	}
+	gotDir := buildExplorerRevealCmdLine(`C:\My Folder`, true)
+	wantDir := `explorer.exe "C:\My Folder"`
+	if gotDir != wantDir {
+		t.Fatalf("dir cmdline = %q, want %q", gotDir, wantDir)
+	}
+}

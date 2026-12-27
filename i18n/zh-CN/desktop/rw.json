@@ -1,5 +1,8 @@
 {
   "desktop.rw.any_url": "（任意 URL）",
+  "desktop.rw.direct_local_tip": "直接响应（仅本地秒回，不发往上游服务器）",
+  "desktop.rw.direct_tag": "直出",
+  "desktop.rw.direct_up_tip": "直接响应（本地秒回，同时后台发往上游服务器）",
   "desktop.rw.exclude_prefix": "排除 {v}",
   "desktop.rw.master_off": "重写未启用",
   "desktop.rw.master_off_toast": "重写已禁用",

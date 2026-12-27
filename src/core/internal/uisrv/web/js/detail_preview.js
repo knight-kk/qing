@@ -156,7 +156,7 @@
         f[flag] = true;
         return f.respBody || '';
       }
-      const r = await fetch(previewStreamUrl(side, f), { cache: 'no-store' });
+      const r = await coreFetch(previewStreamUrl(side, f), { cache: 'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const buf = new Uint8Array(await r.arrayBuffer());
       const cs = previewCharsetOf(r.headers.get('Content-Type') || ct);
@@ -205,7 +205,7 @@
   function openExternalUrlSafe(rawUrl){
     if(!rawUrl || !/^https?:\/\//i.test(rawUrl)) return;
     const base = typeof CORE === 'string' ? CORE : '';
-    fetch(base + '/api/open-url', {
+    coreFetch(base + '/api/open-url', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: rawUrl }),
@@ -881,7 +881,7 @@
           `<div class="qd-empty">${esc(QI18N.t('dp.font_loading'))}</div>` +
         `</div>`;
       try{
-        const r = await fetch(streamUrl, { cache: 'no-store' });
+        const r = await coreFetch(streamUrl, { cache: 'no-store' });
         if(!r.ok) throw new Error('HTTP ' + r.status);
         const buf = await r.arrayBuffer();
         if(!stillActive()) return;

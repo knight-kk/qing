@@ -215,6 +215,7 @@ func createPooledChildShellOnUI(mainWin webview.WebView) {
 	}
 
 	tWarm := time.Now()
+	prevFg, _, _ := procGetForegroundWindow.Call()
 	theme := "dark"
 	if !currentDarkTheme(true) {
 		theme = "light"
@@ -246,6 +247,12 @@ func createPooledChildShellOnUI(mainWin webview.WebView) {
 	}
 	setWindowClassBackground(hwnd, webViewBgHex(theme))
 	v.Navigate("about:blank")
+	curFg, _, _ := procGetForegroundWindow.Call()
+	fgChanged := prevFg != 0 && curFg != prevFg
+	fgStolen := curFg != 0 && curFg == hwnd
+	if fgStolen && prevFg != 0 {
+		procSetForegroundWindow.Call(prevFg)
+	}
 
 	shell := &pooledChildShell{view: v, hwnd: hwnd, theme: theme, prebound: prebound}
 	childPoolMu.Lock()
@@ -258,7 +265,7 @@ func createPooledChildShellOnUI(mainWin webview.WebView) {
 	childPoolIdle = shell
 	childPoolMu.Unlock()
 
-	uisrv.StartupLog("child-pool", "ev", "warmed", "theme", theme, "prebound", prebound, "suspended", false, "ms", time.Since(tWarm).Milliseconds())
+	uisrv.StartupLog("child-pool", "ev", "warmed", "theme", theme, "prebound", prebound, "suspended", false, "fgChanged", fgChanged, "fgStolen", fgStolen, "ms", time.Since(tWarm).Milliseconds())
 }
 
 // takeChildPoolShell 从空壳池取出待认领的空壳或标记未命中原因，隔离纯状态判定以便复用与单测。

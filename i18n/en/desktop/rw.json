@@ -1,5 +1,8 @@
 {
   "desktop.rw.any_url": "(Any URL)",
+  "desktop.rw.direct_local_tip": "Direct response (local instant reply only; not forwarded upstream)",
+  "desktop.rw.direct_tag": "Direct",
+  "desktop.rw.direct_up_tip": "Direct response (instant reply; also forwarded upstream in background)",
   "desktop.rw.exclude_prefix": "Exclude {v}",
   "desktop.rw.master_off": "Rewrite disabled",
   "desktop.rw.master_off_toast": "Rewrite disabled",

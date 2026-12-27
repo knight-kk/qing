@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import '../state/locale_controller.dart';
+import 'kernel_api_error.dart';
 
 class FlowEarlyHint {
   final int code;
@@ -2697,6 +2698,34 @@ class KernelApi {
   }) =>
       _request(method, path, jsonBody: jsonBody, rawJson: rawJson, timeout: timeout);
 
+  /// 发起请求并在非 2xx 时抛出带完整原始响应体的 KernelApiException。
+  Future<String> sendRawChecked(
+    String method,
+    String path, {
+    Object? jsonBody,
+    String? rawJson,
+    Duration? timeout,
+  }) async {
+    final (code, body) = await _request(
+      method,
+      path,
+      jsonBody: jsonBody,
+      rawJson: rawJson,
+      timeout: timeout,
+    );
+    if (code < 200 || code >= 300) {
+      throw KernelApiException.fromHttpResponse(
+        statusCode: code,
+        body: body,
+        method: method,
+        path: _mapPath(path),
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+      );
+    }
+    return body;
+  }
+
   Future<(int, String)> _request(
     String method,
     String path, {
@@ -2705,30 +2734,52 @@ class KernelApi {
     Duration? timeout,
   }) async {
     final mapped = _mapPath(path);
-    final uri = Uri.parse('$baseUrl$mapped');
-    final openFuture = _client.openUrl(method, uri);
-    final req = timeout != null ? await openFuture.timeout(timeout) : await openFuture;
-    req.headers.set(
-      HttpHeaders.acceptLanguageHeader,
-      LocaleController.effectiveLocaleCode,
-    );
-    if (collabMode && collabToken.isNotEmpty) {
-      req.headers.set('X-Qing-Collab-Token', collabToken);
+    final trimmedBase = baseUrl.trim();
+    if (trimmedBase.isEmpty) {
+      throw KernelApiException(
+        category: KernelErrorCategory.unconfigured,
+        targetIsCollab: collabMode,
+        targetAddr: '',
+        method: method.toUpperCase(),
+        path: KernelApiException.sanitizePath(mapped),
+        detail: collabMode ? 'collab baseUrl is empty' : 'local baseUrl is empty',
+      );
     }
-    // csrfGuard 要求所有非 GET/HEAD/OPTIONS 写请求必须声明 Content-Type: application/json
-    if (method != 'GET' && method != 'HEAD') {
-      req.headers.contentType = ContentType.json;
+    final uri = Uri.parse('$trimmedBase$mapped');
+    try {
+      final openFuture = _client.openUrl(method, uri);
+      final req = timeout != null ? await openFuture.timeout(timeout) : await openFuture;
+      req.headers.set(
+        HttpHeaders.acceptLanguageHeader,
+        LocaleController.effectiveLocaleCode,
+      );
+      if (collabMode && collabToken.isNotEmpty) {
+        req.headers.set('X-Qing-Collab-Token', collabToken);
+      }
+      // csrfGuard 要求所有非 GET/HEAD/OPTIONS 写请求必须声明 Content-Type: application/json
+      if (method != 'GET' && method != 'HEAD') {
+        req.headers.contentType = ContentType.json;
+      }
+      if (rawJson != null) {
+        req.add(utf8.encode(rawJson));
+      } else if (jsonBody != null) {
+        req.add(utf8.encode(jsonEncode(jsonBody)));
+      }
+      final closeFuture = req.close();
+      final resp = timeout != null ? await closeFuture.timeout(timeout) : await closeFuture;
+      final bodyFuture = resp.transform(utf8.decoder).join();
+      final body = timeout != null ? await bodyFuture.timeout(timeout) : await bodyFuture;
+      return (resp.statusCode, body);
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: method,
+        path: mapped,
+        targetIsCollab: collabMode,
+        baseUrl: trimmedBase,
+        timeout: timeout,
+      );
     }
-    if (rawJson != null) {
-      req.add(utf8.encode(rawJson));
-    } else if (jsonBody != null) {
-      req.add(utf8.encode(jsonEncode(jsonBody)));
-    }
-    final closeFuture = req.close();
-    final resp = timeout != null ? await closeFuture.timeout(timeout) : await closeFuture;
-    final bodyFuture = resp.transform(utf8.decoder).join();
-    final body = timeout != null ? await bodyFuture.timeout(timeout) : await bodyFuture;
-    return (resp.statusCode, body);
   }
 
   /// 协同模式一键拉取桌面端 4 类规则汇总包（单次往返）。
@@ -2738,6 +2789,34 @@ class KernelApi {
     final m = jsonDecode(body) as Map<String, dynamic>;
     if (m['ok'] != true) return null;
     return CollabRulesBundle.fromJson(m);
+  }
+
+  /// 同 [fetchCollabRulesBundle]，但非 2xx / 解码失败 / ok!=true 均抛 [KernelApiException]。
+  Future<CollabRulesBundle> fetchCollabRulesBundleChecked() async {
+    final body = await sendRawChecked('GET', '/qing/collab/rules-bundle');
+    try {
+      final m = jsonDecode(body) as Map<String, dynamic>;
+      if (m['ok'] != true) {
+        throw KernelApiException.fromHttpResponse(
+          statusCode: 200,
+          body: body,
+          method: 'GET',
+          path: '/qing/collab/rules-bundle',
+          targetIsCollab: collabMode,
+          baseUrl: baseUrl,
+        );
+      }
+      return CollabRulesBundle.fromJson(m);
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/qing/collab/rules-bundle',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: e is KernelApiException ? null : KernelErrorCategory.decode,
+      );
+    }
   }
 
   Future<List<FlowItem>> fetchFlows({int limit = 500}) async {
@@ -2758,9 +2837,10 @@ class KernelApi {
         .toList();
   }
 
-  Future<FlowItem?> fetchFlowDetail(String id) async {
+  Future<FlowItem?> fetchFlowDetail(String id, {bool lite = true}) async {
+    final suffix = lite ? '?lite=1' : '';
     final (code, body) =
-        await _request('GET', '/api/flow/${Uri.encodeComponent(id)}');
+        await _request('GET', '/api/flow/${Uri.encodeComponent(id)}$suffix');
     if (code != 200) return null;
     final decoded = jsonDecode(body);
     if (decoded is Map<String, dynamic>) {
@@ -2772,18 +2852,33 @@ class KernelApi {
   /// 清空内核实时流量；成功返回后端 clearedSeq 水位，请求失败返回 null。
   Future<int?> clearFlows() async {
     try {
-      final (code, body) = await _request('DELETE', '/api/flows');
-      if (code < 200 || code >= 300) return null;
-      if (body.trim().isNotEmpty) {
+      return await clearFlowsChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 同 [clearFlows]，但失败时抛出 [KernelApiException]。
+  Future<int> clearFlowsChecked() async {
+    final body = await sendRawChecked('DELETE', '/api/flows');
+    if (body.trim().isNotEmpty) {
+      try {
         final decoded = jsonDecode(body);
         if (decoded is Map && decoded['clearedSeq'] is num) {
           return (decoded['clearedSeq'] as num).toInt();
         }
+      } catch (e) {
+        throw KernelApiException.fromCatch(
+          e,
+          method: 'DELETE',
+          path: '/api/flows',
+          targetIsCollab: collabMode,
+          baseUrl: baseUrl,
+          overrideCategory: KernelErrorCategory.decode,
+        );
       }
-      return 0;
-    } catch (_) {
-      return null;
     }
+    return 0;
   }
 
   Future<Map<String, String>> fetchAppMeta() async {
@@ -2967,6 +3062,19 @@ class KernelApi {
     return body;
   }
 
+  Future<String> exportHarJsonChecked({
+    List<String> ids = const [],
+    String batchId = '',
+  }) =>
+      sendRawChecked(
+        'POST',
+        '/api/export/har',
+        jsonBody: {
+          'ids': ids,
+          if (batchId.isNotEmpty) 'batchId': batchId,
+        },
+      );
+
   Future<HarImportOutcome> importHarJson(String rawHarJson) async {
     try {
       final (code, body) =
@@ -2998,13 +3106,27 @@ class KernelApi {
 
   Future<RewriteConfigData?> fetchRewriteConfigOrNull() async {
     try {
-      final (code, body) = await _request('GET', '/api/rewrite/config');
-      if (code != 200) return null;
+      return await fetchRewriteConfigChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<RewriteConfigData> fetchRewriteConfigChecked() async {
+    final body = await sendRawChecked('GET', '/api/rewrite/config');
+    try {
       return RewriteConfigData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/rewrite/config',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -3017,19 +3139,22 @@ class KernelApi {
     List<String>? folders,
   }) async {
     try {
-      final payload = <String, dynamic>{
-        'enabled': ?enabled,
-        'folders': ?folders,
-      };
-      final (code, _) = await _request(
-        'PUT',
-        '/api/rewrite/config',
-        jsonBody: payload,
-      );
-      return code == 200;
+      await saveRewriteConfigChecked(enabled: enabled, folders: folders);
+      return true;
     } catch (_) {
       return false;
     }
+  }
+
+  Future<void> saveRewriteConfigChecked({
+    bool? enabled,
+    List<String>? folders,
+  }) async {
+    final payload = <String, dynamic>{
+      'enabled': ?enabled,
+      'folders': ?folders,
+    };
+    await sendRawChecked('PUT', '/api/rewrite/config', jsonBody: payload);
   }
 
   Future<bool> fetchRewriteEnabled() async {
@@ -3040,6 +3165,9 @@ class KernelApi {
   Future<bool> setRewriteEnabled(bool enabled) async {
     return saveRewriteConfig(enabled: enabled);
   }
+
+  Future<void> setRewriteEnabledChecked(bool enabled) =>
+      saveRewriteConfigChecked(enabled: enabled);
 
   Future<Map<String, dynamic>> uploadRewriteFile({
     required String filename,
@@ -3248,13 +3376,27 @@ class KernelApi {
 
   Future<BreakpointStoreData?> fetchBreakpointsOrNull() async {
     try {
-      final (code, body) = await _request('GET', '/api/breakpoints');
-      if (code != 200) return null;
+      return await fetchBreakpointsChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<BreakpointStoreData> fetchBreakpointsChecked() async {
+    final body = await sendRawChecked('GET', '/api/breakpoints');
+    try {
       return BreakpointStoreData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/breakpoints',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -3461,13 +3603,27 @@ class KernelApi {
 
   Future<GatewayConfigData?> fetchGatewayOrNull() async {
     try {
-      final (code, body) = await _request('GET', '/api/gateway');
-      if (code != 200) return null;
+      return await fetchGatewayChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<GatewayConfigData> fetchGatewayChecked() async {
+    final body = await sendRawChecked('GET', '/api/gateway');
+    try {
       return GatewayConfigData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/gateway',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -3493,13 +3649,27 @@ class KernelApi {
 
   Future<ThrottleConfigData?> fetchThrottleOrNull() async {
     try {
-      final (code, body) = await _request('GET', '/api/throttle');
-      if (code != 200) return null;
+      return await fetchThrottleChecked();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ThrottleConfigData> fetchThrottleChecked() async {
+    final body = await sendRawChecked('GET', '/api/throttle');
+    try {
       return ThrottleConfigData.fromJson(
         jsonDecode(body) as Map<String, dynamic>,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      throw KernelApiException.fromCatch(
+        e,
+        method: 'GET',
+        path: '/api/throttle',
+        targetIsCollab: collabMode,
+        baseUrl: baseUrl,
+        overrideCategory: KernelErrorCategory.decode,
+      );
     }
   }
 
@@ -3705,11 +3875,14 @@ class KernelApi {
     String id, {
     String side = 'resp',
     String batchId = '',
+    int? maxBytes,
   }) async {
     try {
+      final limitPart =
+          (maxBytes != null && maxBytes > 0) ? '&maxBytes=$maxBytes' : '';
       final path = batchId.isNotEmpty
-          ? '/api/history/batch/${Uri.encodeComponent(batchId)}/flow/${Uri.encodeComponent(id)}/body/decoded?side=$side'
-          : '/api/flow/${Uri.encodeComponent(id)}/body/decoded?side=$side';
+          ? '/api/history/batch/${Uri.encodeComponent(batchId)}/flow/${Uri.encodeComponent(id)}/body/decoded?side=$side$limitPart'
+          : '/api/flow/${Uri.encodeComponent(id)}/body/decoded?side=$side$limitPart';
       final (code, body) = await _request('GET', path);
       if (code != 200) return null;
       return body;
@@ -3785,7 +3958,17 @@ class KernelApi {
     String batchId = '',
   }) async {
     try {
-      final (code, body) = await _request(
+      return await exportFlowArchiveChecked(ids: ids, batchId: batchId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> exportFlowArchiveChecked({
+    List<String> ids = const [],
+    String batchId = '',
+  }) =>
+      sendRawChecked(
         'POST',
         '/api/export/flow',
         jsonBody: {
@@ -3793,12 +3976,6 @@ class KernelApi {
           if (batchId.isNotEmpty) 'batchId': batchId,
         },
       );
-      if (code != 200) return null;
-      return body;
-    } catch (_) {
-      return null;
-    }
-  }
 
   Future<HarImportOutcome> importFlowArchive(String rawFlowJson) async {
     try {
@@ -3922,16 +4099,15 @@ class KernelApi {
 
   Future<bool> saveProxyConfig(Map<String, dynamic> patch) async {
     try {
-      final (code, _) = await _request(
-        'POST',
-        '/api/proxy/config',
-        jsonBody: patch,
-      );
-      return code == 200;
+      await saveProxyConfigChecked(patch);
+      return true;
     } catch (_) {
       return false;
     }
   }
+
+  Future<void> saveProxyConfigChecked(Map<String, dynamic> patch) =>
+      sendRawChecked('POST', '/api/proxy/config', jsonBody: patch);
 
   Future<bool?> fetchAutoDecrypt() async {
     try {
@@ -3946,16 +4122,15 @@ class KernelApi {
 
   Future<bool> setAutoDecrypt(bool enable) async {
     try {
-      final (code, _) = await _request(
-        'POST',
-        '/api/autodecrypt',
-        jsonBody: {'enable': enable, 'force': true},
-      );
-      return code == 200;
+      await setAutoDecryptChecked(enable);
+      return true;
     } catch (_) {
       return false;
     }
   }
+
+  Future<void> setAutoDecryptChecked(bool enable) =>
+      sendRawChecked('POST', '/api/autodecrypt', jsonBody: {'enable': enable, 'force': true});
 
   /// 订阅内核 SSE 流（/api/flows/stream），带断线自动退避重连；
   /// 重连成功时通过 onReconnected 通知调用方用快照校准断线期间遗漏的流量。

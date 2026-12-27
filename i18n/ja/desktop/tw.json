@@ -40,7 +40,7 @@
   "desktop.tw.path_req": "パスは必須です",
   "desktop.tw.pick_one_dev": "端末を1台以上選択してください",
   "desktop.tw.picked_n": "{n} 台指定",
-  "desktop.tw.read_fail_offline": "読込失敗（コア未接続）",
+  "desktop.tw.read_fail_offline": "読み込み失敗",
   "desktop.tw.select_one_rule": "先にルールを選択してください",
   "desktop.tw.select_rule_first": "ルールを選択してください",
   "desktop.tw.set_active": "有効化",

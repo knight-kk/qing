@@ -75,7 +75,7 @@ func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
 		return
 	}
-	// ?lite=1：0B 严格全剥离正文与断点快照正文，仅返回轻元数据与嗅探提示，正文统一由 /body/decoded 按需拉取。
+	// ?lite=1：64KB 内 UTF-8 文本随首包内联直出，超出 64KB、二进制/图片、落盘体与断点快照仍剥离并由 /body/decoded 按需拉取。
 	if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
 		writeJSON(w, 200, liteFlowDetail(f))
 		return
@@ -83,10 +83,83 @@ func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, f)
 }
 
-// liteFlowDetail 复制一份 Flow 并严格剥离请求体、响应体及断点快照正文（0B 内联），
-// 同时保留或补齐轻量嗅探类型与体积元数据，避免未拉正文时子视图页签跳动。
-// 实时详情、历史批次详情、导入文件标签详情共用此口径。
+// liteInlineMaxBytes 是 ?lite=1 首包允许直接内联的 UTF-8 文本正文体积上限（64KB）。
+// 覆盖绝大多数常规 API JSON/表单/文本，做到 1 次请求秒开；大响应与二进制/图片仍走按需拉取。
+const liteInlineMaxBytes = 64 * 1024
+
+// liteFlowDetail 复制一份 Flow：对 ≤64KB 的完整内存 UTF-8 文本正文直接内联，
+// 对超大正文、图片/二进制、multipart 原始体及断点快照仍严格剥离（0B），
+// 同时保留轻量嗅探类型与体积元数据，避免未拉正文时子视图页签跳动。
+// 实时详情与导入文件标签详情共用此口径。
 func liteFlowDetail(f *proxy.Flow) *proxy.Flow {
+	return liteFlowDetailWithOptions(f, true)
+}
+
+// liteFlowDetailStripOnly 保持 0B 严格剥离（不内联正文），供历史批次 FlowLite 零读盘路径使用。
+func liteFlowDetailStripOnly(f *proxy.Flow) *proxy.Flow {
+	return liteFlowDetailWithOptions(f, false)
+}
+
+func isInlineTextCT(ct string) bool {
+	low := strings.ToLower(strings.TrimSpace(ct))
+	if low == "" {
+		return true
+	}
+	if semi := strings.IndexByte(low, ';'); semi >= 0 {
+		low = strings.TrimSpace(low[:semi])
+	}
+	if strings.Contains(low, "image/svg+xml") {
+		return true
+	}
+	if strings.HasPrefix(low, "image/") ||
+		strings.HasPrefix(low, "audio/") ||
+		strings.HasPrefix(low, "video/") ||
+		strings.HasPrefix(low, "font/") ||
+		strings.HasPrefix(low, "multipart/") {
+		return false
+	}
+	for _, kw := range []string{
+		"octet-stream", "pdf", "zip", "gzip", "x-tar", "rar", "7z",
+		"wasm", "protobuf", "grpc", "msgpack", "cbor", "excel", "msword", "officedocument",
+	} {
+		if strings.Contains(low, kw) {
+			return false
+		}
+	}
+	return true
+}
+
+func isInlineUTF8Text(ct, text, sniff string) bool {
+	if text == "" || len(text) > liteInlineMaxBytes {
+		return false
+	}
+	if sniff == "image" || sniff == "binary" {
+		return false
+	}
+	if !isInlineTextCT(ct) {
+		return false
+	}
+	if strings.IndexByte(text, 0) >= 0 || !utf8.ValidString(text) {
+		return false
+	}
+	scan := len(text)
+	if scan > 512 {
+		scan = 512
+	}
+	bad := 0
+	for i := 0; i < scan; i++ {
+		b := text[i]
+		if b < 7 || (b > 14 && b < 32) {
+			bad++
+		}
+	}
+	if scan > 0 && bad*100/scan > 10 {
+		return false
+	}
+	return true
+}
+
+func liteFlowDetailWithOptions(f *proxy.Flow, allowInline bool) *proxy.Flow {
 	c := *f
 	if c.ReqContentType == "" {
 		c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
@@ -103,10 +176,25 @@ func liteFlowDetail(f *proxy.Flow) *proxy.Flow {
 		if c.ReqBodySize == 0 {
 			c.ReqBodySize = max(len(f.ReqBody), decodedB64Len(f.ReqBodyBase64), decodedB64Len(f.ReqBodyRawB64), int(f.ReqBodyFileSize))
 		}
-		c.ReqBody = ""
-		c.ReqBodyRawB64 = ""
-		c.ReqBodyBase64 = ""
-		c.ReqBodyLite = true
+		inlineReq := allowInline &&
+			!f.ReqTruncated &&
+			f.ReqBodyFile == "" &&
+			f.ReqBodyBase64 == "" &&
+			f.ReqBody != "" &&
+			len(f.ReqBody) <= liteInlineMaxBytes &&
+			(f.ReqBodySize == 0 || f.ReqBodySize <= liteInlineMaxBytes) &&
+			isInlineUTF8Text(c.ReqContentType, f.ReqBody, c.ReqBodySniff)
+		if inlineReq {
+			c.ReqBody = f.ReqBody
+			c.ReqBodyRawB64 = ""
+			c.ReqBodyBase64 = ""
+			c.ReqBodyLite = false
+		} else {
+			c.ReqBody = ""
+			c.ReqBodyRawB64 = ""
+			c.ReqBodyBase64 = ""
+			c.ReqBodyLite = true
+		}
 	}
 	respCT := f.RespContentType
 	if respCT == "" {
@@ -120,9 +208,22 @@ func liteFlowDetail(f *proxy.Flow) *proxy.Flow {
 		if c.RespBodySize == 0 {
 			c.RespBodySize = max(len(f.RespBody), decodedB64Len(f.RespBodyBase64), int(f.RespBodyFileSize))
 		}
-		c.RespBody = ""
-		c.RespBodyBase64 = ""
-		c.RespBodyLite = true
+		inlineResp := allowInline &&
+			!f.RespTruncated &&
+			f.RespBodyFile == "" &&
+			f.RespBody != "" &&
+			len(f.RespBody) <= liteInlineMaxBytes &&
+			(f.RespBodySize == 0 || f.RespBodySize <= liteInlineMaxBytes) &&
+			isInlineUTF8Text(respCT, f.RespBody, c.RespBodySniff)
+		if inlineResp {
+			c.RespBody = f.RespBody
+			c.RespBodyBase64 = ""
+			c.RespBodyLite = false
+		} else {
+			c.RespBody = ""
+			c.RespBodyBase64 = ""
+			c.RespBodyLite = true
+		}
 	}
 	if f.RespOrig != nil {
 		c.RespOrig = liteRespSnapshot(f.RespOrig)

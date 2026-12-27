@@ -65,6 +65,7 @@
   "desktop.dw.proto_mgr_title": "Protobuf / .proto 스키마 관리",
   "desktop.dw.proto_paths_lbl": ".proto 파일 또는 디렉터리 경로(줄당 하나)",
   "desktop.dw.proto_status": "{files}개 파일 · {msgs}개 Message · {methods}개 gRPC Method 컴파일됨(protoc 불필요)",
+  "desktop.dw.proto_wire_hint": "팁: 오류 텍스트, JSON 또는 사용자 정의 래핑/암호화된 페이로드가 반환된 경우 Raw 또는 Hex로 전환하여 실제 내용을 확인하세요.",
   "desktop.dw.refl_dlg_title": "gRPC Server Reflection 가져오기",
   "desktop.dw.refl_fetching": "가져오는 중…",
   "desktop.dw.replay_grpc": "gRPC에서 재전송",

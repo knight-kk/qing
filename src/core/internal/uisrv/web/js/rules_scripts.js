@@ -43,7 +43,7 @@
     if(!o.method || String(o.method).toUpperCase() === 'GET'){
       if(!o.cache) o.cache = 'no-store';
     }
-    return fetch(url, o).then(function(r){
+    return coreFetch(url, o).then(function(r){
       if(!r.ok){
         return r.text().then(function(t){
           var err = new Error(t || ('HTTP ' + r.status));

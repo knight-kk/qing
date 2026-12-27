@@ -38,7 +38,7 @@ let _refreshUIPendingFull = false;
 let _refreshUIPendingDomains = new Set();
 
 async function _runRefreshUIPass(isFull, domains){
-  const fetchJson = (url, init) => fetch(CORE + url, init)
+  const fetchJson = (url, init) => coreFetch(CORE + url, init)
     .then(r => (r && r.ok) ? r.json() : null)
     .catch(() => null);
 
@@ -489,7 +489,7 @@ function startSettingsLiveSync(opts){
   const tick = async ()=>{
     if(document.hidden) return;
     try{
-      const r = await fetch(CORE + '/api/proxy/config', {cache:'no-store'});
+      const r = await coreFetch(CORE + '/api/proxy/config', {cache:'no-store'});
       if(r.ok){
         const payload = await r.json();
         const cfg = payload.config || payload;
@@ -500,7 +500,7 @@ function startSettingsLiveSync(opts){
       }
     }catch(e){}
     try{
-      const ad = await fetch(CORE + '/api/autodecrypt');
+      const ad = await coreFetch(CORE + '/api/autodecrypt');
       if(ad.ok){
         const aj = await ad.json();
         const box = $('#setAutoDecrypt');
@@ -555,7 +555,7 @@ async function initSettingsWindow(){
     // 原生对话框能力：设置窗口**不跑 probeOnline**（那是主窗口的轮询），
     // 必须在这里单独探一次，否则「选择…」「打开」按钮永远是 display:none（复核 G2）。
     try{
-      const hr = await fetch(CORE + '/api/health', { cache:'no-store' });
+      const hr = await coreFetch(CORE + '/api/health', { cache:'no-store' });
       if(hr.ok){
         const hj = await hr.json();
         if(typeof syncAppMetaFromHealth === 'function') syncAppMetaFromHealth(hj);
@@ -626,7 +626,7 @@ async function initRewriteWindow(){
   try{ await syncThemeAfterSSR(); }catch(e){}
 
   // 并行拉取重写规则与总开关/文件夹配置，减少子窗首帧前串行 RTT 等待。
-  const rulesReq = fetch(CORE + '/api/rules').then(async (rr) => {
+  const rulesReq = coreFetch(CORE + '/api/rules').then(async (rr) => {
     if(rr.ok){
       const rd = await rr.json();
       state.rules = Array.isArray(rd) ? rd : [];
@@ -876,7 +876,7 @@ async function initRewriteEditWindow(){
 
   // 拉规则（与 /rewrite 窗口同一口径）
   try{
-    const rr = await fetch(CORE + '/api/rules');
+    const rr = await coreFetch(CORE + '/api/rules');
     if(rr.ok){
       const rd = await rr.json();
       state.rules = Array.isArray(rd) ? rd : [];

@@ -95,6 +95,21 @@
       "web"
     ]
   },
+  "desktop.ds.ov_direct_failed": {
+    "desc": "详情总览：直接响应但后台上游转发失败"
+  },
+  "desktop.ds.ov_direct_lbl": {
+    "desc": "详情总览表中直接响应状态行的字段名"
+  },
+  "desktop.ds.ov_direct_local": {
+    "desc": "详情总览：直接响应且未配置发往上游"
+  },
+  "desktop.ds.ov_direct_pending": {
+    "desc": "详情总览：直接响应且后台上游请求仍在进行中"
+  },
+  "desktop.ds.ov_direct_sent": {
+    "desc": "详情总览：直接响应且后台上游已返回状态码"
+  },
   "desktop.ds.ov_initiator": {
     "desc": "Group 2E-2: 发起方",
     "platforms": [
@@ -214,6 +229,9 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.ds.tab_cnt_alerts": {
+    "desc": "详情面板请求/响应控制台页签带告警计数标题"
   },
   "desktop.ds.tab_cnt_early_hint": {
     "desc": "Group 2E-2: 早期提示({n})",

@@ -129,7 +129,7 @@ async function handleWorkMenuAct(act, type, key, kind, id, value, pkg, idx){
     if(act === 'copy'){ copyText(value, QI18N.t('fg.copied_label', { label: QI18N.t('fx.domain') })); return; }
     if(act === 'copydir'){
       try{
-        const r = await fetch(CORE + '/api/apppath?name=' + encodeURIComponent(value), { cache:'no-store' });
+        const r = await coreFetch(CORE + '/api/apppath?name=' + encodeURIComponent(value), { cache:'no-store' });
         if(!r.ok){ toast(QI18N.t('wp.app_dir_unavailable')); return; }
         const j = await r.json();
         if(!j || !j.path){ toast(QI18N.t('wp.app_dir_unavailable')); return; }
@@ -786,7 +786,7 @@ async function loadStats(){
     const q = '?by=' + encodeURIComponent(statsState.by)
       + '&sort=' + encodeURIComponent(statsState.sort)
       + (statsState.kw ? '&keyword=' + encodeURIComponent(statsState.kw) : '');
-    const r = await fetch(CORE + '/api/stats' + q, { cache:'no-store' });
+    const r = await coreFetch(CORE + '/api/stats' + q, { cache:'no-store' });
     if(r.ok){ statsState.last = await r.json(); renderStats(); }
   }catch(e){ /* 内核离线时静默，下一次刷新再试 */ }
   finally{ statsState.inFlight = false; }
@@ -987,7 +987,7 @@ function bindExitSave(){
     const _ct0 = Date.now();
     const _clog = (k, kv)=>{
       try{
-        fetch(CORE + '/api/perf-log', {
+        coreFetch(CORE + '/api/perf-log', {
           method:'POST', headers:{'Content-Type':'application/json'}, keepalive:true,
           body: JSON.stringify({ tag:'close', kv: Object.assign({ js:k, at:_ct0, dt: Date.now()-_ct0 }, kv||{}) })
         }).catch(()=>{});

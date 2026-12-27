@@ -205,7 +205,7 @@ async function histApi(path, opts){
   if(_m !== 'GET' && _m !== 'HEAD' && _m !== 'OPTIONS' && !(opts.headers && opts.headers['Content-Type'])){
     opts.headers = Object.assign({}, opts.headers || {}, {'Content-Type': 'application/json'});
   }
-  const res = await fetch(CORE + '/api/history' + path, opts);
+  const res = await coreFetch(CORE + '/api/history' + path, opts);
   const txt = await res.text();
   let d = {};
   try{ d = txt ? JSON.parse(txt) : {}; }catch(e){}
@@ -306,7 +306,7 @@ function saveBatchFlowMeta(flows, patch, source){
   const bid = source == null ? currentBatchId() : source;
   if(bid && isFileTabId(bid)){
     return Promise.all((flows || []).filter(f => f && f.id).map(f =>
-      fetch(CORE + '/api/import/tab/' + encodeURIComponent(bid) + '/flow/' + encodeURIComponent(f.id) + '/meta', {
+      coreFetch(CORE + '/api/import/tab/' + encodeURIComponent(bid) + '/flow/' + encodeURIComponent(f.id) + '/meta', {
         method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch || {}),
       }).catch(()=>{})));
   }
@@ -1775,7 +1775,7 @@ function _commitCloseListTab(key, silent){
   if(isFileTabId(id)){
     fileTabs.delete(id);
     saveFileTabs();
-    fetch(CORE + '/api/import/tab/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} }).catch(()=>{});
+    coreFetch(CORE + '/api/import/tab/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} }).catch(()=>{});
   }
   const i = state.openTabs.indexOf(id);
   if(i >= 0) state.openTabs.splice(i, 1);

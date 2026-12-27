@@ -175,6 +175,12 @@ abstract class AppLocalizations {
   /// **'复制'**
   String get commonCopy;
 
+  /// 错误提示上的复制诊断详情按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'复制详情'**
+  String get commonCopyDetail;
+
   /// No description provided for @commonCopyFailed.
   ///
   /// In zh, this message translates to:
@@ -433,6 +439,60 @@ abstract class AppLocalizations {
   /// **'上传失败 (HTTP {code})'**
   String commonUploadFailedHttp(int code);
 
+  /// 某操作失败并附带分类及原始详情
+  ///
+  /// In zh, this message translates to:
+  /// **'{action}失败（{reason}）'**
+  String errActionFailedWithReason(Object action, Object reason);
+
+  /// 请求被主动取消的分类标签
+  ///
+  /// In zh, this message translates to:
+  /// **'请求已取消'**
+  String get errCatAborted;
+
+  /// 响应体 JSON 解析失败分类标签
+  ///
+  /// In zh, this message translates to:
+  /// **'响应解析失败'**
+  String get errCatDecode;
+
+  /// HTTP 错误状态分类标签
+  ///
+  /// In zh, this message translates to:
+  /// **'HTTP {status}'**
+  String errCatHttp(Object status);
+
+  /// 请求超时分类标签（无具体秒数）
+  ///
+  /// In zh, this message translates to:
+  /// **'请求超时'**
+  String get errCatTimeout;
+
+  /// 请求超时分类标签（含秒数）
+  ///
+  /// In zh, this message translates to:
+  /// **'请求超时（{sec}s）'**
+  String errCatTimeoutSec(Object sec);
+
+  /// 底层传输或网络连接失败分类标签
+  ///
+  /// In zh, this message translates to:
+  /// **'连接失败'**
+  String get errCatTransport;
+
+  /// 目标地址未配置（如协同地址为空）
+  ///
+  /// In zh, this message translates to:
+  /// **'未配置目标'**
+  String get errCatUnconfigured;
+
+  /// 桌面端冷启动拉取初始会话失败提示
+  ///
+  /// In zh, this message translates to:
+  /// **'初始化会话列表失败（{err}）'**
+  String errInitFlowsFailed(Object err);
+
   /// No description provided for @errInvalidJson.
   ///
   /// In zh, this message translates to:
@@ -456,6 +516,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'不支持的请求方法'**
   String get errMethodNotAllowed;
+
+  /// 错误分类与原始详情的紧凑拼接模板
+  ///
+  /// In zh, this message translates to:
+  /// **'{category}：{detail}'**
+  String errSummaryWithDetail(Object category, Object detail);
+
+  /// 请求目标归属：协同桌面端及地址
+  ///
+  /// In zh, this message translates to:
+  /// **'协同桌面端（{addr}）'**
+  String errTargetCollabDesktop(Object addr);
+
+  /// 请求目标归属：协同桌面端（未配置地址）
+  ///
+  /// In zh, this message translates to:
+  /// **'协同桌面端'**
+  String get errTargetCollabUnset;
+
+  /// 请求目标归属：本机嵌入式内核
+  ///
+  /// In zh, this message translates to:
+  /// **'本地内核'**
+  String get errTargetLocalCore;
 
   /// No description provided for @localeSystem.
   ///
@@ -1158,6 +1242,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'国内 CDN (Fastly)'**
   String get aboutSrcNameJsdelivrFastly;
+
+  /// 更新检查命中 Gcore jsDelivr 节点时的来源展示名
+  ///
+  /// In zh, this message translates to:
+  /// **'国内 CDN (Gcore)'**
+  String get aboutSrcNameJsdelivrGcore;
 
   /// 更新源名称：公益加速镜像
   ///
@@ -4082,6 +4172,18 @@ abstract class AppLocalizations {
   /// **'仅在调试老旧服务端握手失败时开启'**
   String get captureSettingsTlsLegacySub;
 
+  /// 抓包设置项标题：开启抓包前检测是否安装用户或系统证书
+  ///
+  /// In zh, this message translates to:
+  /// **'开启抓包前检测证书'**
+  String get captureSettingsWarnMissingCert;
+
+  /// 抓包设置项副标题：说明未装证书时会弹出引导提示
+  ///
+  /// In zh, this message translates to:
+  /// **'未安装用户或系统证书时弹窗提示安装引导'**
+  String get captureSettingsWarnMissingCertSub;
+
   /// 活跃
   ///
   /// In zh, this message translates to:
@@ -4231,6 +4333,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'退出码：{code}'**
   String certErrExitCodeFmt(Object code);
+
+  /// 未选中有效证书文件错误建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请刷新证书列表后重新选择需要移除的证书。'**
+  String get certErrHintDeleteEmpty;
+
+  /// 移除证书失败建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请展开原始详情查看具体报错；若系统或模块分区为只读，请检查 Root 权限或重启设备后重试。'**
+  String get certErrHintDeleteFailed;
+
+  /// 批量移除证书部分失败建议
+  ///
+  /// In zh, this message translates to:
+  /// **'已成功的证书已立即生效；请展开原始详情查看失败项日志，检查模块锁或分区权限后重试。'**
+  String get certErrHintDeletePartial;
+
+  /// 受保护证书删除被拦截建议
+  ///
+  /// In zh, this message translates to:
+  /// **'该证书正被本机或已配对桌面端使用；如需移除请在强制删除确认框中再次确认。'**
+  String get certErrHintDeleteProtected;
 
   /// 桌面端拒绝访问的处理建议
   ///
@@ -4418,6 +4544,12 @@ abstract class AppLocalizations {
   /// **'请确认已安装 Magisk / KernelSU / APatch，或在模拟器设置中开启 Root；无 Root 设备可改用「免 Root 用户证书」。'**
   String get certErrHintRootNotFound;
 
+  /// Root 系统直装失败建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认已授予完整 Root 权限（模拟器请开启可写系统盘），或改用「证书模块」方案安装。'**
+  String get certErrHintSysInstallFailed;
+
   /// 未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数
   ///
   /// In zh, this message translates to:
@@ -4429,6 +4561,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'需手动刷入模块'**
   String get certErrManualTitle;
+
+  /// 未选中有效证书文件错误标题
+  ///
+  /// In zh, this message translates to:
+  /// **'未选中有效的证书文件'**
+  String get certErrReasonDeleteEmpty;
+
+  /// 移除证书失败标题
+  ///
+  /// In zh, this message translates to:
+  /// **'移除证书失败'**
+  String get certErrReasonDeleteFailed;
+
+  /// 批量移除证书部分失败标题
+  ///
+  /// In zh, this message translates to:
+  /// **'部分证书移除失败（成功 {okCount} / 失败 {failCount}）'**
+  String certErrReasonDeletePartial(Object okCount, Object failCount);
+
+  /// 受保护证书删除被拦截标题
+  ///
+  /// In zh, this message translates to:
+  /// **'已拦截受保护证书的删除'**
+  String get certErrReasonDeleteProtected;
 
   /// 拉取桌面端 CA 报错：HTTP 401/403 拒绝访问
   ///
@@ -4615,6 +4771,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未检测到 Root 权限'**
   String get certErrReasonRootNotFound;
+
+  /// Root 系统直装失败标题
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 系统证书直装失败'**
+  String get certErrReasonSysInstallFailed;
 
   /// 展开查看全部 {count} 个关联地址
   ///
@@ -4934,6 +5096,12 @@ abstract class AppLocalizations {
   /// **'永久生效'**
   String get certPermanentTag;
 
+  /// 全局单任务互斥提示文案
+  ///
+  /// In zh, this message translates to:
+  /// **'当前已有任务正在执行，请等待完成后再操作'**
+  String get certProgBusyToast;
+
   /// 证书进度弹窗底部提示点击空白处收起为可拖动浮窗
   ///
   /// In zh, this message translates to:
@@ -4952,17 +5120,107 @@ abstract class AppLocalizations {
   /// **'展开查看进度'**
   String get certProgExpandTip;
 
+  /// 收起态小浮窗标题：清理失效证书进度
+  ///
+  /// In zh, this message translates to:
+  /// **'清理证书 · {pct}%'**
+  String certProgPillCleanStale(Object pct);
+
+  /// 收起态小浮窗标题：清空自动绕过列表进度
+  ///
+  /// In zh, this message translates to:
+  /// **'清空绕过 · {pct}%'**
+  String certProgPillClearBypass(Object pct);
+
+  /// 收起态小浮窗标题：清空抓包列表进度
+  ///
+  /// In zh, this message translates to:
+  /// **'清空列表 · {pct}%'**
+  String certProgPillClearFlows(Object pct);
+
+  /// 收起态小浮窗标题：移除证书进度
+  ///
+  /// In zh, this message translates to:
+  /// **'移除证书 · {pct}%'**
+  String certProgPillDelete(Object pct);
+
+  /// 收起态小浮窗标题：导出证书进度
+  ///
+  /// In zh, this message translates to:
+  /// **'导出证书 · {pct}%'**
+  String certProgPillExportCert(Object pct);
+
+  /// 收起态小浮窗标题：导出数据进度
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导出 · {pct}%'**
+  String certProgPillExportData(Object pct);
+
   /// 刷入模块小浮窗主文案，含百分比参数
   ///
   /// In zh, this message translates to:
   /// **'刷入模块 · {pct}%'**
   String certProgPillFlash(Object pct);
 
+  /// 收起态小浮窗标题：清理历史进度
+  ///
+  /// In zh, this message translates to:
+  /// **'清理历史 · {pct}%'**
+  String certProgPillHistoryClear(Object pct);
+
+  /// 收起态小浮窗标题：批量删除历史进度
+  ///
+  /// In zh, this message translates to:
+  /// **'删除历史 · {pct}%'**
+  String certProgPillHistoryDelete(Object pct);
+
+  /// 收起态小浮窗标题：保存历史快照进度
+  ///
+  /// In zh, this message translates to:
+  /// **'保存快照 · {pct}%'**
+  String certProgPillHistorySnapshot(Object pct);
+
   /// 热更新证书小浮窗主文案，含百分比参数
   ///
   /// In zh, this message translates to:
   /// **'热更新证书 · {pct}%'**
   String certProgPillHotUpdate(Object pct);
+
+  /// 收起态小浮窗标题：导入数据进度
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导入 · {pct}%'**
+  String certProgPillImportData(Object pct);
+
+  /// 收起态小浮窗标题：重新生成根 CA 进度
+  ///
+  /// In zh, this message translates to:
+  /// **'重生成 CA · {pct}%'**
+  String certProgPillRegenCa(Object pct);
+
+  /// 收起态小浮窗标题：重放请求进度
+  ///
+  /// In zh, this message translates to:
+  /// **'重放请求 · {pct}%'**
+  String certProgPillReplayFlow(Object pct);
+
+  /// 收起态小浮窗标题：迁移存储目录进度
+  ///
+  /// In zh, this message translates to:
+  /// **'迁移目录 · {pct}%'**
+  String certProgPillStorageMigrate(Object pct);
+
+  /// 收起态小浮窗标题：Root 直装系统证书进度
+  ///
+  /// In zh, this message translates to:
+  /// **'系统直装 · {pct}%'**
+  String certProgPillSystemInstall(Object pct);
+
+  /// 移除证书阶段：校验本机与已配对桌面端受保护证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验受保护证书名单…'**
+  String get certProgStageCheckProtected;
 
   /// 证书操作进度阶段：检查 Root 权限
   ///
@@ -4976,17 +5234,59 @@ abstract class AppLocalizations {
   /// **'正在清理过期/孤立证书…'**
   String get certProgStageCleanStale;
 
+  /// 清空 SSL 自动绕过记录阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清空 SSL 自动绕过记录…'**
+  String get certProgStageClearBypass;
+
+  /// 清空抓包列表阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清空当前抓包列表…'**
+  String get certProgStageClearFlows;
+
+  /// 历史清空或清理过期阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清理历史记录…'**
+  String get certProgStageClearHistory;
+
+  /// 移除证书阶段：执行模块与系统目录删除并热撤销
+  ///
+  /// In zh, this message translates to:
+  /// **'正在移除证书并热撤销…'**
+  String get certProgStageDeleteCert;
+
+  /// 历史批量删除阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在删除历史批次…'**
+  String get certProgStageDeleteHistory;
+
   /// 证书操作进度阶段：已完成
   ///
   /// In zh, this message translates to:
   /// **'已完成'**
   String get certProgStageDone;
 
+  /// 导出证书阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备并导出证书文件…'**
+  String get certProgStageExportCert;
+
   /// 证书操作进度阶段：失败
   ///
   /// In zh, this message translates to:
   /// **'执行失败'**
   String get certProgStageFailed;
+
+  /// 数据导出阶段 1：从内核获取并打包
+  ///
+  /// In zh, this message translates to:
+  /// **'正在打包导出数据…'**
+  String get certProgStageFetchData;
 
   /// 证书操作进度阶段：拉取桌面端根 CA
   ///
@@ -5012,11 +5312,29 @@ abstract class AppLocalizations {
   /// **'正在检测已安装模块与证书…'**
   String get certProgStageInspectModule;
 
+  /// 存储目录迁移阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在搬迁抓包与历史数据…'**
+  String get certProgStageMigrateStorage;
+
   /// 证书操作进度阶段：打包模块
   ///
   /// In zh, this message translates to:
   /// **'正在打包证书模块…'**
   String get certProgStagePackModule;
+
+  /// 数据导入阶段 1：解析文件内容
+  ///
+  /// In zh, this message translates to:
+  /// **'正在解析导入文件…'**
+  String get certProgStageParseFile;
+
+  /// 部分失败态阶段副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'部分完成，存在失败项'**
+  String get certProgStagePartial;
 
   /// 证书操作进度阶段：修补模块脚本兼容性
   ///
@@ -5030,11 +5348,83 @@ abstract class AppLocalizations {
   /// **'正在准备…'**
   String get certProgStagePrepare;
 
+  /// 重生成根 CA 阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在生成新的本机根 CA…'**
+  String get certProgStageRegenCa;
+
+  /// 单条重放阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在向目标重新发送请求…'**
+  String get certProgStageReplayFlow;
+
+  /// 规则导入阶段 2：持久化写入内核
+  ///
+  /// In zh, this message translates to:
+  /// **'正在保存规则配置…'**
+  String get certProgStageSaveRules;
+
+  /// 保存历史快照阶段文案
+  ///
+  /// In zh, this message translates to:
+  /// **'正在归档当前抓包快照…'**
+  String get certProgStageSaveSnapshot;
+
+  /// Root 系统直装阶段：挂载并写入系统信任库
+  ///
+  /// In zh, this message translates to:
+  /// **'正在向系统信任库注入证书…'**
+  String get certProgStageSystemMount;
+
+  /// 数据导出阶段 2：写入本地存储并拉起分享
+  ///
+  /// In zh, this message translates to:
+  /// **'正在写入文件并拉起分享…'**
+  String get certProgStageWriteFile;
+
+  /// 全局进度浮窗标题：清理过期或无主证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清理失效证书'**
+  String get certProgTitleCleanStale;
+
+  /// 全局进度浮窗标题：清空 SSL 自动绕过列表
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清空自动绕过列表'**
+  String get certProgTitleClearBypass;
+
+  /// 全局进度浮窗标题：清空当前抓包列表
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清空抓包列表'**
+  String get certProgTitleClearFlows;
+
+  /// 全局进度浮窗标题：移除证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在移除证书'**
+  String get certProgTitleDelete;
+
   /// 证书操作进度弹窗完成标题
   ///
   /// In zh, this message translates to:
   /// **'操作完成'**
   String get certProgTitleDone;
+
+  /// 全局进度浮窗标题：导出或拉取证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导出证书'**
+  String get certProgTitleExportCert;
+
+  /// 全局进度浮窗标题：导出抓包或规则数据
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导出数据'**
+  String get certProgTitleExportData;
 
   /// 证书操作进度弹窗失败标题
   ///
@@ -5048,11 +5438,65 @@ abstract class AppLocalizations {
   /// **'正在刷入证书模块'**
   String get certProgTitleFlash;
 
+  /// 全局进度浮窗标题：清空或清理过期历史记录
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清理历史记录'**
+  String get certProgTitleHistoryClear;
+
+  /// 全局进度浮窗标题：批量删除历史记录
+  ///
+  /// In zh, this message translates to:
+  /// **'正在删除历史记录'**
+  String get certProgTitleHistoryDelete;
+
+  /// 全局进度浮窗标题：保存当前抓包为历史快照
+  ///
+  /// In zh, this message translates to:
+  /// **'正在保存历史快照'**
+  String get certProgTitleHistorySnapshot;
+
   /// 证书免重启热更新进度弹窗标题
   ///
   /// In zh, this message translates to:
   /// **'正在热更新证书'**
   String get certProgTitleHotUpdate;
+
+  /// 全局进度浮窗标题：导入抓包或规则数据
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导入数据'**
+  String get certProgTitleImportData;
+
+  /// 全局进度浮窗标题：任务部分成功且存在失败项
+  ///
+  /// In zh, this message translates to:
+  /// **'部分完成'**
+  String get certProgTitlePartial;
+
+  /// 全局进度浮窗标题：重新生成本机根 CA
+  ///
+  /// In zh, this message translates to:
+  /// **'正在重新生成根 CA'**
+  String get certProgTitleRegenCa;
+
+  /// 全局进度浮窗标题：重放单条请求
+  ///
+  /// In zh, this message translates to:
+  /// **'正在重放请求'**
+  String get certProgTitleReplayFlow;
+
+  /// 全局进度浮窗标题：迁移抓包与历史存储目录
+  ///
+  /// In zh, this message translates to:
+  /// **'正在迁移存储目录'**
+  String get certProgTitleStorageMigrate;
+
+  /// 全局进度浮窗标题：Root 直装系统级证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在直装系统证书'**
+  String get certProgTitleSystemInstall;
 
   /// No description provided for @certRebootBtn.
   ///
@@ -5216,6 +5660,24 @@ abstract class AppLocalizations {
   /// **'系统级证书生效（SHA-256 已核验）'**
   String get certSystemActiveVerified;
 
+  /// 通用任务失败时的默认建议提示
+  ///
+  /// In zh, this message translates to:
+  /// **'请展开原始详情查看具体错误信息，或复制日志排查。'**
+  String get certTaskGenericFailHint;
+
+  /// 批量删除历史部分失败建议
+  ///
+  /// In zh, this message translates to:
+  /// **'其余批次已删除；请展开详情查看失败的批次 ID 并重试。'**
+  String get certTaskPartialHistoryHint;
+
+  /// 批量删除历史部分失败标题
+  ///
+  /// In zh, this message translates to:
+  /// **'部分历史批次删除失败（成功 {okCount} / 失败 {failCount}）'**
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount);
+
   /// No description provided for @certTitle.
   ///
   /// In zh, this message translates to:
@@ -5227,6 +5689,228 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'用户证书'**
   String get certUserCertBtn;
+
+  /// Root 且未装模块时的快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'刷入永久证书模块'**
+  String get certGuardActModuleFlash;
+
+  /// 刷入永久证书模块快捷操作副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'安装 qing-cert-magisk 模块，重启一次后永久生效并支持多证书共存'**
+  String get certGuardActModuleFlashSub;
+
+  /// Root 且模块已安装时的快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'热追加系统证书到模块'**
+  String get certGuardActModuleHotAdd;
+
+  /// 热追加/升级模块快捷操作副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'免重启立即写入系统信任库，支持本机与多台桌面端证书共存'**
+  String get certGuardActModuleHotAddSub;
+
+  /// Root 且模块需升级时的快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'升级证书模块并追加系统证书'**
+  String get certGuardActModuleUpgrade;
+
+  /// 证书模块待重启时的快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'重启设备使模块生效'**
+  String get certGuardActReboot;
+
+  /// 重启设备使模块生效的操作副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'重启后证书模块自动挂载，无需再次安装'**
+  String get certGuardActRebootSub;
+
+  /// 非 Root 设备跳转系统安全设置手动导入 CA 证书的操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'打开系统安全设置'**
+  String get certGuardActSecuritySettings;
+
+  /// 系统安全设置手动导入 CA 证书的操作引导副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 11+ 请在「安全 → 加密与凭据 → 安装证书 → CA 证书」选择已导出的证书'**
+  String get certGuardActSecuritySettingsSub;
+
+  /// Root 直装系统证书快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 免重启直装系统证书'**
+  String get certGuardActSystemDirect;
+
+  /// Root 直装系统证书快捷操作副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'直接挂载到系统证书库，无需重启即可立即解密 HTTPS'**
+  String get certGuardActSystemDirectSub;
+
+  /// 免 Root 或备选安装用户级证书快捷操作标题
+  ///
+  /// In zh, this message translates to:
+  /// **'安装用户证书'**
+  String get certGuardActUserCert;
+
+  /// 安装用户证书快捷操作副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 .crt 至 Download 并拉起系统安装器（适用于浏览器及信任用户证书的 App）'**
+  String get certGuardActUserCertSub;
+
+  /// 忽略未安装证书继续开启抓包按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'仍要抓包'**
+  String get certGuardBtnProceed;
+
+  /// 证书已过期弹窗的说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'当前本机根 CA 已过期，HTTPS 流量无法解密。请前往证书管理页重新生成并安装证书。'**
+  String get certGuardDescExpired;
+
+  /// 证书模块未挂载弹窗的说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到证书模块已安装但尚未挂载到系统信任库。可尝试热重应用到模块，或改用免重启方案。'**
+  String get certGuardDescInactiveMount;
+
+  /// 未安装用户/系统证书弹窗的说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未检测到已信任的用户证书或系统证书。直接抓包仅能查看明文 HTTP 流量，HTTPS 请求将无法解密。'**
+  String get certGuardDescMissing;
+
+  /// 证书模块待重启生效弹窗的说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块已包含所需 CA，重启设备后系统级 HTTPS 解密即可永久生效；也可先用免重启方案临时抓包。'**
+  String get certGuardDescPendingReboot;
+
+  /// 弹窗中的不再提醒复选框文案
+  ///
+  /// In zh, this message translates to:
+  /// **'不再提醒（可在「设置 → 抓包与协议」重新开启）'**
+  String get certGuardDontRemind;
+
+  /// 导出用户证书后在弹窗内展示的跟进提示
+  ///
+  /// In zh, this message translates to:
+  /// **'证书已导出至 {path}。若系统未自动弹出安装器，请点击上方「打开系统安全设置」手动导入 CA 证书，完成后返回将自动复检。'**
+  String certGuardExportedHint(Object path);
+
+  /// 弹窗中跳转到证书管理 Tab 的次级入口文案
+  ///
+  /// In zh, this message translates to:
+  /// **'前往证书管理页（查看全部方案）'**
+  String get certGuardOpenCertPage;
+
+  /// 证书过期时引导前往证书管理页的副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'重新生成并安装有效根证书以恢复 HTTPS 解密'**
+  String get certGuardOpenCertPageExpiredSub;
+
+  /// 打开系统安全设置失败时的提示
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统安全设置，请手动前往系统设置导入证书'**
+  String get certGuardOpenSettingsFailed;
+
+  /// 在弹窗中安装证书并复检成功后自动关闭弹窗并开启抓包时的提示
+  ///
+  /// In zh, this message translates to:
+  /// **'证书已生效，正在开启抓包'**
+  String get certGuardReadyAutoStart;
+
+  /// 从系统安装页返回后自动复检仍未检测到证书时的提示
+  ///
+  /// In zh, this message translates to:
+  /// **'仍未检测到已生效的证书，完成安装后返回将自动开启抓包，或点击下方「仍要抓包」。'**
+  String get certGuardRecheckStillMissing;
+
+  /// 弹窗内推荐安装操作卡片的角标文案
+  ///
+  /// In zh, this message translates to:
+  /// **'推荐'**
+  String get certGuardRecommendedTag;
+
+  /// 证书状态标签：已过期
+  ///
+  /// In zh, this message translates to:
+  /// **'已过期'**
+  String get certGuardStateExpired;
+
+  /// 证书状态标签：模块未挂载
+  ///
+  /// In zh, this message translates to:
+  /// **'未挂载'**
+  String get certGuardStateInactiveMount;
+
+  /// 证书状态标签：未安装
+  ///
+  /// In zh, this message translates to:
+  /// **'未安装'**
+  String get certGuardStateNotInstalled;
+
+  /// 证书状态标签：模块待重启生效
+  ///
+  /// In zh, this message translates to:
+  /// **'待重启生效'**
+  String get certGuardStatePendingReboot;
+
+  /// 证书状态摘要行标签：系统级 CA 证书
+  ///
+  /// In zh, this message translates to:
+  /// **'系统证书'**
+  String get certGuardStatusSystem;
+
+  /// 证书状态摘要行标签：用户级 CA 证书
+  ///
+  /// In zh, this message translates to:
+  /// **'用户证书'**
+  String get certGuardStatusUser;
+
+  /// 协同模式下证书提醒弹窗展示当前配对桌面端名称
+  ///
+  /// In zh, this message translates to:
+  /// **'目标桌面端：{name}'**
+  String certGuardTargetDesktop(Object name);
+
+  /// 开启抓包前检测到本机根证书已过期时的弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'本机根证书已过期'**
+  String get certGuardTitleExpired;
+
+  /// 开启抓包前检测到证书模块未挂载时的弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块尚未挂载生效'**
+  String get certGuardTitleInactiveMount;
+
+  /// 开启抓包前检测到用户和系统证书均未安装时的弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'未安装用户/系统证书'**
+  String get certGuardTitleMissing;
+
+  /// 开启抓包前检测到证书模块已刷入但尚未重启生效时的弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块待重启生效'**
+  String get certGuardTitlePendingReboot;
 
   /// No description provided for @collabActiveTag.
   ///
@@ -5444,6 +6128,12 @@ abstract class AppLocalizations {
   /// **'编辑外部代理'**
   String get collabEditExtTitle;
 
+  /// 编辑已保存协同或外部代理目标的弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑连接目标'**
+  String get collabEditTargetTitle;
+
   /// 当前
   ///
   /// In zh, this message translates to:
@@ -5600,6 +6290,12 @@ abstract class AppLocalizations {
   /// **'局域网 / 宿主机自动发现'**
   String get collabLanDiscoveryTitle;
 
+  /// 添加目标表单中可折叠高级选项标题
+  ///
+  /// In zh, this message translates to:
+  /// **'更多选项（协议 / 账号密码 / 备注）'**
+  String get collabMoreOptions;
+
   /// No description provided for @collabNoLanFound.
   ///
   /// In zh, this message translates to:
@@ -5642,6 +6338,24 @@ abstract class AppLocalizations {
   /// **'密码 (可选)'**
   String get collabPasswordLabel;
 
+  /// 抓包页快捷切换目标底部弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'切换连接目标'**
+  String get collabPickerTitle;
+
+  /// 统一探测目标失败后的确认弹窗正文
+  ///
+  /// In zh, this message translates to:
+  /// **'测试 {addr} 未通过：{err}\n\n是否仍要保存该配置？（例如目标电脑或抓包工具尚未启动）'**
+  String collabProbeAnyFailMsg(Object addr, Object err);
+
+  /// 统一探测目标失败后的确认弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'暂未连通目标'**
+  String get collabProbeAnyFailTitle;
+
   /// 外部代理握手探测失败询问是否仍要保存
   ///
   /// In zh, this message translates to:
@@ -5677,6 +6391,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'刷新局域网发现'**
   String get collabRefreshLanTip;
+
+  /// 模式切换面板与目标选择弹窗顶部的手动刷新在线状态按钮提示
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新在线状态'**
+  String get collabRefreshStatusTip;
 
   /// No description provided for @collabRemoveBtn.
   ///
@@ -5821,6 +6541,36 @@ abstract class AppLocalizations {
   /// **'搜索中…'**
   String get collabSearching;
 
+  /// 协同目标状态胶囊：正在探测目标在线状态
+  ///
+  /// In zh, this message translates to:
+  /// **'检测中'**
+  String get collabStatusChecking;
+
+  /// 协同目标状态胶囊：目标当前离线或不可达
+  ///
+  /// In zh, this message translates to:
+  /// **'离线'**
+  String get collabStatusOffline;
+
+  /// 协同目标状态胶囊：桌面端在线抓包中或外部代理可达
+  ///
+  /// In zh, this message translates to:
+  /// **'在线'**
+  String get collabStatusOnline;
+
+  /// 协同目标状态胶囊：外部代理在线并展示探测延迟
+  ///
+  /// In zh, this message translates to:
+  /// **'在线 · {ms}ms'**
+  String collabStatusOnlineLatency(Object ms);
+
+  /// 协同目标状态胶囊：桌面端在线但未开启抓包
+  ///
+  /// In zh, this message translates to:
+  /// **'待机'**
+  String get collabStatusStandby;
+
   /// 协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮
   ///
   /// In zh, this message translates to:
@@ -5856,6 +6606,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Qing 桌面端'**
   String get collabTagQingDesktop;
+
+  /// 编辑目标成功后的轻提示
+  ///
+  /// In zh, this message translates to:
+  /// **'已更新目标「{name}」'**
+  String collabTargetUpdatedToast(Object name);
 
   /// No description provided for @collabTitle.
   ///
@@ -5893,6 +6649,12 @@ abstract class AppLocalizations {
   /// **'Qing 桌面端'**
   String get collabTypeQing;
 
+  /// 统一协同与外部代理表单顶部说明
+  ///
+  /// In zh, this message translates to:
+  /// **'输入 IP/域名:端口（或扫码/局域网发现），自动识别 Qing 桌面端与外部代理；同地址端口再次添加直接覆盖。'**
+  String get collabUnifiedDesc;
+
   /// 外部代理认证用户名提示
   ///
   /// In zh, this message translates to:
@@ -5904,6 +6666,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'用户名 (可选)'**
   String get collabUsernameLabel;
+
+  /// 移动端通用操作失败带原始原因
+  ///
+  /// In zh, this message translates to:
+  /// **'{action}失败：{err}'**
+  String commonActionFailedDetail(Object action, Object err);
 
   /// No description provided for @composerAddHeaders.
   ///
@@ -6391,6 +7159,12 @@ abstract class AppLocalizations {
   /// **'无法连接桌面端或开启桌面端抓包'**
   String get controllerCollabUnreachable;
 
+  /// Android 协同模式连接失败并附原始原因
+  ///
+  /// In zh, this message translates to:
+  /// **'协同桌面端不可达：{err}'**
+  String controllerCollabUnreachableDetail(Object err);
+
   /// No description provided for @controllerHistoryAutoSave.
   ///
   /// In zh, this message translates to:
@@ -6408,6 +7182,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'初始化本地内核失败：{err}'**
   String controllerKernelInitFailed(String err);
+
+  /// Android 初始化内核失败时展示真实原因
+  ///
+  /// In zh, this message translates to:
+  /// **'本地内核启动失败：{err}'**
+  String controllerKernelNotReadyDetail(Object err);
 
   /// No description provided for @controllerKernelNotReadyLater.
   ///
@@ -7297,6 +8077,18 @@ abstract class AppLocalizations {
   /// **'拉取完整解码正文失败（可能正文未落盘或已被清理）'**
   String get flowDetailLoadFullBodyFail;
 
+  /// 移动端详情页正文独立加载提示
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载正文…'**
+  String get flowDetailLoadingBodyInline;
+
+  /// 移动端详情页头信息独立加载提示
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载请求头与响应头…'**
+  String get flowDetailLoadingHeaders;
+
   /// No description provided for @flowDetailMenuCodeGen21.
   ///
   /// In zh, this message translates to:
@@ -7428,6 +8220,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'或「图片」'**
   String get flowDetailOrImageView;
+
+  /// 移动端超过 2MB 正文首段预览提示
+  ///
+  /// In zh, this message translates to:
+  /// **'正文较大（{size}），当前仅预览前 64KB'**
+  String flowDetailPreviewTruncatedHint(Object size);
 
   /// No description provided for @flowDetailProtoCfgHint.
   ///

@@ -1,15 +1,114 @@
 {
+  "desktop.dr.bp_aria_switch": {
+    "desc": "响应快照分段切换器 aria-label"
+  },
+  "desktop.dr.bp_btn_actual": {
+    "desc": "响应快照切换按钮：实际收到"
+  },
+  "desktop.dr.bp_btn_diff": {
+    "desc": "响应快照切换按钮：差异对比"
+  },
+  "desktop.dr.bp_btn_draft": {
+    "desc": "响应快照切换按钮：未生效草稿"
+  },
+  "desktop.dr.bp_btn_orig": {
+    "desc": "响应快照切换按钮：原始响应"
+  },
+  "desktop.dr.bp_btn_view_itc": {
+    "desc": "响应空态操作按钮：切换到拦截器明细页签"
+  },
+  "desktop.dr.bp_btn_view_orig": {
+    "desc": "响应空态操作按钮：切换到原始响应"
+  },
+  "desktop.dr.bp_diff_lbl_actual": {
+    "desc": "响应差异对比标题栏标签：实际响应及状态码"
+  },
+  "desktop.dr.bp_diff_lbl_draft": {
+    "desc": "响应差异对比标题栏标签：未生效草稿及状态码"
+  },
+  "desktop.dr.bp_diff_lbl_orig": {
+    "desc": "响应差异对比标题栏标签：原始响应及状态码"
+  },
+  "desktop.dr.bp_diff_none": {
+    "desc": "响应差异对比无差异时的空态文案"
+  },
+  "desktop.dr.bp_diff_trunc": {
+    "desc": "响应差异对比超过 400 行时的截断提示"
+  },
+  "desktop.dr.bp_empty_aborted": {
+    "desc": "响应面板空态文案：断点中止连接"
+  },
+  "desktop.dr.bp_empty_pending": {
+    "desc": "响应面板空态文案：响应命中断点挂起"
+  },
+  "desktop.dr.bp_msg_aborted": {
+    "desc": "响应面板顶部条提示：断点已中止响应"
+  },
+  "desktop.dr.bp_msg_diff_draft": {
+    "desc": "响应面板顶部条提示：实际收到与未生效草稿对比"
+  },
+  "desktop.dr.bp_msg_diff_orig": {
+    "desc": "响应面板顶部条提示：原始响应与实际收到对比"
+  },
+  "desktop.dr.bp_msg_direct_actual": {
+    "desc": "响应面板顶部条提示：直接响应模式下的实际收到视图"
+  },
+  "desktop.dr.bp_msg_direct_diff": {
+    "desc": "响应面板顶部条提示：直接响应模式下的对比视图"
+  },
+  "desktop.dr.bp_msg_direct_orig": {
+    "desc": "响应面板顶部条提示：直接响应模式下的后台上游原始响应视图"
+  },
+  "desktop.dr.bp_msg_draft": {
+    "desc": "响应面板顶部条提示：查看断点超时未生效草稿"
+  },
+  "desktop.dr.bp_msg_draft_actual": {
+    "desc": "响应面板顶部条提示：断点超时原样放行时的实际收到视图"
+  },
+  "desktop.dr.bp_msg_orig": {
+    "desc": "响应面板顶部条提示：查看修改/中止前的上游原始响应"
+  },
+  "desktop.dr.bp_msg_orig_actual": {
+    "desc": "响应面板顶部条提示：断点/改写后的实际收到视图"
+  },
+  "desktop.dr.bp_msg_pending": {
+    "desc": "响应面板顶部条提示：响应正命中断点挂起"
+  },
+  "desktop.dr.bp_snap_disk": {
+    "desc": "响应快照正文过大落盘时的前缀提示"
+  },
+  "desktop.dr.bp_snap_download": {
+    "desc": "响应快照正文落盘时的下载链接文案"
+  },
+  "desktop.dr.load_full_btn": {
+    "desc": "大体积正文首段预览底部加载全文按钮"
+  },
+  "desktop.dr.load_full_size_btn": {
+    "desc": "大体积正文带体积的加载全文按钮"
+  },
   "desktop.dr.load_resp_body_fail": {
     "desc": "Group 2D: 加载响应体失败：{msg}",
     "platforms": [
       "web"
     ]
   },
+  "desktop.dr.loading_area": {
+    "desc": "详情区域通用异步加载占位提示"
+  },
+  "desktop.dr.loading_meta": {
+    "desc": "详情面板异步拉取请求/响应头元数据时的占位提示"
+  },
+  "desktop.dr.loading_req_body_size": {
+    "desc": "详情面板按需加载大请求体时带体积的提示"
+  },
   "desktop.dr.loading_resp_body": {
     "desc": "Group 2D: 正在加载响应体…",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.dr.loading_resp_body_size": {
+    "desc": "详情面板按需加载大响应体时带体积的提示"
   },
   "desktop.dr.no_console_yet": {
     "desc": "Group 2D: 暂无控制台输出",
@@ -83,6 +182,21 @@
       "web"
     ]
   },
+  "desktop.dr.parsing_area": {
+    "desc": "详情面板解析正文视图（如 JSON/Hex）时的占位提示"
+  },
+  "desktop.dr.parsing_area_size": {
+    "desc": "详情面板解析大体积正文视图时的占位提示"
+  },
+  "desktop.dr.preview_banner": {
+    "desc": "大体积正文首段预览提示栏"
+  },
+  "desktop.dr.raw_body_loading": {
+    "desc": "原始报文页签头部已显示、正文内联加载中提示"
+  },
+  "desktop.dr.raw_body_loading_short": {
+    "desc": "原始报文页签头部已显示、正文内联加载中无体积提示"
+  },
   "desktop.dr.raw_file_256k": {
     "desc": "Group 2D: 来自原始文件的前 256KB（完整文件请用「另存为」）",
     "platforms": [
@@ -118,6 +232,12 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.dr.retry_load": {
+    "desc": "详情区域按需加载失败时的重试按钮文案"
+  },
+  "desktop.dr.save_as_btn": {
+    "desc": "大体积正文首段预览底部另存为按钮"
   },
   "desktop.dr.select_flow_hint": {
     "desc": "Group 2D: 选择任一会话查看详情",

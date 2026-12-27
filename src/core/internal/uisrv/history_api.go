@@ -446,14 +446,14 @@ func (a *Server) handleHistoryFlow(w http.ResponseWriter, r *http.Request, bid s
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
 		}
-		// ?lite=1 优先复用批次索引（ArchiveSummary）免读大 flow.json，再经 liteFlowDetail 0B 剥离正文。
+		// ?lite=1 优先复用批次索引（ArchiveSummary）免读大 flow.json，保持 0B 严格剥离确保历史批次零读盘秒出头。
 		if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
 			f, err := a.hist.FlowLite(bid, fid)
 			if err != nil {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 				return
 			}
-			writeJSON(w, http.StatusOK, liteFlowDetail(f))
+			writeJSON(w, http.StatusOK, liteFlowDetailStripOnly(f))
 			return
 		}
 		f, err := a.hist.Flow(bid, fid)
@@ -579,34 +579,54 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		serveRespSnapshotDecoded(w, r, snap, path, f.URL, f.Path)
 		return
 	}
+	maxBytes := parsePreviewMaxBytes(r)
 	if side == "req" {
 		if path, ok := a.hist.ReqBodyPath(bid, fid); ok {
 			enc := headerValue(f.ReqHeaders, "Content-Encoding")
-			body, status, msg := decodeSpooledBody(path, enc)
-			if status != http.StatusOK {
-				writeJSON(w, status, map[string]string{"error": msg})
-				return
-			}
 			ct := strings.TrimSpace(headerValue(f.ReqHeaders, "Content-Type"))
 			if ct == "" {
 				ct = "application/octet-stream"
+			}
+			var (
+				body    []byte
+				preview bool
+				total   int64
+			)
+			if maxBytes > 0 {
+				b, trunc, tot, status, msg := decodeSpooledBodyPrefix(path, enc, maxBytes)
+				if status != http.StatusOK {
+					writeJSON(w, status, map[string]string{"error": msg})
+					return
+				}
+				body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+			} else {
+				b, status, msg := decodeSpooledBody(path, enc)
+				if status != http.StatusOK {
+					writeJSON(w, status, map[string]string{"error": msg})
+					return
+				}
+				body = b
+			}
+			if preview && int64(f.ReqBodySize) > total {
+				total = int64(f.ReqBodySize)
 			}
 			w.Header().Set("Content-Type", ct)
 			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Qing-Body-Captured", strconv.FormatInt(f.ReqBodyFileSize, 10))
+			applyPreviewHeaders(w, preview, total)
 			_, _ = w.Write(body)
 			return
 		}
 		// 没有归档的请求体文件 ⇒ 内存副本（f.ReqBody / ReqBodyBase64 / ReqBodyRawB64）
-		serveReqBodyFromMemory(w, f)
+		serveReqBodyFromMemoryReq(w, r, f)
 		return
 	}
 	path, ok := a.hist.BodyPath(bid, fid)
 	if !ok {
 		// 没有归档文件但内存副本有正文（旧批次/小响应/导入数据）⇒ 直接下发内存副本。
 		if f.RespBody != "" || f.RespBodyBase64 != "" || f.RespBodySize == 0 {
-			serveRespBodyFromMemory(w, f)
+			serveRespBodyFromMemoryReq(w, r, f)
 			return
 		}
 		writeJSON(w, http.StatusNotFound, map[string]string{
@@ -615,18 +635,37 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
-	body, status, msg := decodeSpooledBody(path, headerValue(f.RespHeaders, "Content-Encoding"))
-	if status != http.StatusOK {
-		writeJSON(w, status, map[string]string{"error": msg})
-		return
-	}
 	ct := strings.TrimSpace(f.RespContentType)
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
+	var (
+		body    []byte
+		preview bool
+		total   int64
+	)
+	if maxBytes > 0 {
+		b, trunc, tot, status, msg := decodeSpooledBodyPrefix(path, headerValue(f.RespHeaders, "Content-Encoding"), maxBytes)
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": msg})
+			return
+		}
+		body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+	} else {
+		b, status, msg := decodeSpooledBody(path, headerValue(f.RespHeaders, "Content-Encoding"))
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": msg})
+			return
+		}
+		body = b
+	}
+	if preview && int64(f.RespBodySize) > total {
+		total = int64(f.RespBodySize)
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.Header().Set("Cache-Control", "no-store")
+	applyPreviewHeaders(w, preview, total)
 	_, _ = w.Write(body)
 }
 

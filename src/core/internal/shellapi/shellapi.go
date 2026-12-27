@@ -88,13 +88,25 @@ const (
 	MinChildStandardW int32 = 640
 	MinChildStandardH int32 = 480
 
-	// DefaultChildCompactW / DefaultChildCompactH 是极简子窗口（二维码、cURL 选项）的统一默认逻辑尺寸（DIP）。
+	// DefaultChildCompactW / DefaultChildCompactH 是极简子窗口（cURL 选项）的统一默认逻辑尺寸（DIP）。
 	DefaultChildCompactW int32 = 720
 	DefaultChildCompactH int32 = 560
 
-	// MinChildCompactW / MinChildCompactH 是极简子窗口（二维码、cURL 选项）的统一最小逻辑尺寸（DIP）。
+	// MinChildCompactW / MinChildCompactH 是极简子窗口（cURL 选项）的统一最小逻辑尺寸（DIP）。
 	MinChildCompactW int32 = 440
 	MinChildCompactH int32 = 380
+
+	// DefaultChildToolLightW / DefaultChildToolLightH 是轻量独立工具窗的默认逻辑尺寸（DIP）。
+	DefaultChildToolLightW int32 = 860
+	DefaultChildToolLightH int32 = 600
+	MinChildToolLightW     int32 = 480
+	MinChildToolLightH     int32 = 380
+
+	// DefaultChildToolRichW / DefaultChildToolRichH 是富工作台独立工具窗与启动台的默认逻辑尺寸（DIP）。
+	DefaultChildToolRichW int32 = 980
+	DefaultChildToolRichH int32 = 680
+	MinChildToolRichW     int32 = 560
+	MinChildToolRichH     int32 = 440
 )
 
 // Specs 是全部独立子窗口的契约表，顺序与 Windows 壳 Bind 顺序一致。
@@ -120,14 +132,15 @@ var Specs = []Spec{
 	{Name: "openMcpWindow", Path: "/mcpwin", GeomKey: "mcp-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "MCP 服务器 — qing", TitleKey: i18n.KeyShellTitleMcp},
 	{Name: "openThrottleWindow", Path: "/throttlewin", GeomKey: "throttle-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "网络限制列表 — qing", TitleKey: i18n.KeyShellTitleThrottle},
 	{Name: "openHostsWindow", Path: "/hostswin", GeomKey: "hosts-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "Hosts 管理 — qing", TitleKey: i18n.KeyShellTitleHosts},
-	{Name: "openQRWindow", Path: "/qr", GeomKey: "qr-window", DefaultW: DefaultChildCompactW, DefaultH: DefaultChildCompactH, MinW: MinChildCompactW, MinH: MinChildCompactH, Title: "二维码 — qing", TitleKey: i18n.KeyShellTitleQr},
+	{Name: "openQRWindow", Path: "/qr", GeomKey: "qr-window", DefaultW: DefaultChildToolLightW, DefaultH: DefaultChildToolLightH, MinW: MinChildToolLightW, MinH: MinChildToolLightH, Title: "二维码 — qing", TitleKey: i18n.KeyShellTitleQr},
 	{Name: "openSSLWindow", Path: "/ssl", GeomKey: "ssl-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "SSL代理 — qing", TitleKey: i18n.KeyShellTitleSsl},
 	{Name: "openSSLAutoBypassWindow", Path: "/ssl-autobypass", GeomKey: "ssl-autobypass-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "SSL 自动绕行 — qing", TitleKey: i18n.KeyShellTitleSslAutobypass}, // i18n-ignore: fallback title
 	{Name: "openAIWindow", Path: "/ai", GeomKey: "ai-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "AI 助手 — qing", TitleKey: i18n.KeyShellTitleAi},
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	// 顺序也必须与 main.go 的 Bind 顺序一致（本表注释见文件头）。
 	{Name: "openTerminalWindow", Path: "/terminal", GeomKey: "terminal-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "代理终端 — qing", TitleKey: i18n.KeyShellTitleTerminal},
-	{Name: "openCodecWindow", Path: "/codec", GeomKey: "codec-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "工具箱", TitleKey: i18n.KeyShellTitleCodec},
+	{Name: "openCodecWindow", Path: "/codec", GeomKey: "codec-window", DefaultW: DefaultChildToolRichW, DefaultH: DefaultChildToolRichH, MinW: MinChildToolRichW, MinH: MinChildToolRichH, Title: "工具箱", TitleKey: i18n.KeyShellTitleCodec},
+	{Name: "openToolPageWindow", Path: "/tool", GeomKey: "tool-<id>", DefaultW: DefaultChildToolRichW, DefaultH: DefaultChildToolRichH, MinW: MinChildToolLightW, MinH: MinChildToolLightH, Title: "工具 — qing", TitleKey: i18n.KeyShellTitleToolPage, MultiInstance: true, DestroyOnClose: true}, // i18n-ignore: fallback title
 	{Name: "openDevToolsWindow", Path: "/devtools", GeomKey: "devtools-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "开发小工具 — qing", TitleKey: i18n.KeyShellTitleDevtools},
 	{Name: "openIPQueryWindow", Path: "/ipquery", GeomKey: "ipquery-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "IP 查询 — qing", TitleKey: i18n.KeyShellTitleIpquery},
 	{Name: "openCurlOptWindow", Path: "/curlopt", GeomKey: "curlopt-window", DefaultW: DefaultChildCompactW, DefaultH: DefaultChildCompactH, MinW: MinChildCompactW, MinH: MinChildCompactH, Title: "cURL 选项 — qing", TitleKey: i18n.KeyShellTitleCurlopt},

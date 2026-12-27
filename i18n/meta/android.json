@@ -111,6 +111,9 @@
     ],
     "legacy": true
   },
+  "android.cert_msg_deleted_partial": {
+    "desc": "批量移除证书部分成功、部分失败时的摘要文案"
+  },
   "android.cert_msg_desktop_ca_appended": {
     "legacy": true
   },

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api_ext.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import 'cert_progress_overlay.dart';
 import 'qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
@@ -440,9 +442,6 @@ Future<({String storagePath, String effectiveStoragePath})?>
     selected = _StorageOptionKind.internal;
   }
 
-  var migrating = false;
-  String? errorText;
-
   String resolveTargetPath() => switch (selected) {
         _StorageOptionKind.internal => '',
         _StorageOptionKind.external => externalDir,
@@ -473,31 +472,13 @@ Future<({String storagePath, String effectiveStoragePath})?>
       targetLabel: targetLabel,
     );
     if (!confirmed || !sheetCtx.mounted) return;
-    setSheet(() {
-      migrating = true;
-      errorText = null;
-    });
-    final res = await ctrl.api.saveStoragePath(target, skipMigration: true);
-    if (!sheetCtx.mounted) return;
-    if (res.ok) {
-      final eff = res.effectiveStoragePath.isNotEmpty
-          ? res.effectiveStoragePath
-          : (target.isNotEmpty ? target : internalDir);
-      Navigator.pop(sheetCtx, (storagePath: target, effectiveStoragePath: eff));
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)!.historyStorageSwitchedBackMsg(targetLabel ?? AppLocalizations.of(context)!.historyStorageDirInternalDefault)),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } else {
-      setSheet(() {
-        migrating = false;
-        errorText = res.error.isEmpty ? AppLocalizations.of(context)!.historyStorageSwitchBackFail : res.error;
-      });
-    }
+    Navigator.pop(sheetCtx, (
+      target: target,
+      toLabel: target.isNotEmpty ? target : internalDir,
+      removeOld: false,
+      skipMigration: true,
+      targetLabel: targetLabel,
+    ));
   }
 
   Future<void> confirmAndMigrate(
@@ -631,41 +612,24 @@ Future<({String storagePath, String effectiveStoragePath})?>
       ),
     );
     if (confirmed == null || !sheetCtx.mounted) return;
-
-    setSheet(() {
-      migrating = true;
-      errorText = null;
-    });
-    final res = await ctrl.api.saveStoragePath(
-      target,
-      removeOldStorage: confirmed,
-    );
-    if (!sheetCtx.mounted) return;
-    if (res.ok) {
-      final eff = res.effectiveStoragePath.isNotEmpty
-          ? res.effectiveStoragePath
-          : toLabel;
-      Navigator.pop(sheetCtx, (storagePath: target, effectiveStoragePath: eff));
-      if (context.mounted) {
-        final msg = res.removedOld
-            ? (res.removeOldWarn.isEmpty
-                ? AppLocalizations.of(context)!.historyStorageMigratedCleaned
-                : AppLocalizations.of(context)!.historyStorageMigratedPartialClean)
-            : AppLocalizations.of(context)!.historyStorageMigratedBackupKept;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
-        );
-      }
-    } else {
-      setSheet(() {
-        migrating = false;
-        errorText = res.error.isEmpty ? AppLocalizations.of(context)!.historyStorageMigrateFail : res.error;
-      });
-    }
+    // 关闭底部选择面板，交由顶层全局任务进度浮窗接管，避免双层弹窗叠盖。
+    Navigator.pop(sheetCtx, (
+      target: target,
+      toLabel: toLabel,
+      removeOld: confirmed,
+      skipMigration: false,
+      targetLabel: null,
+    ));
   }
 
-  final result = await showQingSheet<
-      ({String storagePath, String effectiveStoragePath})>(
+  final req = await showQingSheet<
+      ({
+        String target,
+        String toLabel,
+        bool removeOld,
+        bool skipMigration,
+        String? targetLabel,
+      })>(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
@@ -674,17 +638,14 @@ Future<({String storagePath, String effectiveStoragePath})?>
       builder: (ctx, setSheet) {
         final theme = Theme.of(ctx);
         final accent = theme.colorScheme.primary;
-        final busy = migrating;
         final sameAsCur = isSameAsCurrent();
-        final canSubmit = !busy &&
-            (selected != _StorageOptionKind.external || externalDir.isNotEmpty);
-        final primaryLabel = migrating
-            ? AppLocalizations.of(context)!.historyStorageBtnMigrating
-            : sameAsCur
-                ? AppLocalizations.of(context)!.historyStorageBtnAlreadyCurrent
-                : isLegacyCustom
-                    ? AppLocalizations.of(context)!.historyStorageBtnSwitchNoMigrate
-                    : AppLocalizations.of(context)!.historyStorageBtnMigrateApply;
+        final canSubmit =
+            selected != _StorageOptionKind.external || externalDir.isNotEmpty;
+        final primaryLabel = sameAsCur
+            ? AppLocalizations.of(context)!.historyStorageBtnAlreadyCurrent
+            : isLegacyCustom
+                ? AppLocalizations.of(context)!.historyStorageBtnSwitchNoMigrate
+                : AppLocalizations.of(context)!.historyStorageBtnMigrateApply;
         const primaryIcon = Icons.drive_file_move_outlined;
 
         return Padding(
@@ -760,10 +721,8 @@ Future<({String storagePath, String effectiveStoragePath})?>
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 10),
                               ),
-                              onPressed: busy
-                                  ? null
-                                  : () =>
-                                      resetToDefaultNoMigration(ctx, setSheet),
+                              onPressed: () =>
+                                  resetToDefaultNoMigration(ctx, setSheet),
                               child: Text(
                                 AppLocalizations.of(context)!.historyStorageSwitchDefaultBtn,
                                 style: TextStyle(fontSize: 12),
@@ -778,7 +737,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
                 const SizedBox(height: 10),
                 _StorageOptionTile(
                   selected: selected == _StorageOptionKind.internal,
-                  enabled: !busy,
+                  enabled: true,
                   accent: accent,
                   icon: Icons.phone_android_rounded,
                   title: AppLocalizations.of(context)!.historyStorageDirInternalDefault,
@@ -792,14 +751,13 @@ Future<({String storagePath, String effectiveStoragePath})?>
                   note: AppLocalizations.of(context)!.historyStorageInternalNote,
                   onTap: () => setSheet(() {
                     selected = _StorageOptionKind.internal;
-                    errorText = null;
                   }),
                 ),
                 if (externalDir.isNotEmpty) ...[
                   const SizedBox(height: 7),
                   _StorageOptionTile(
                     selected: selected == _StorageOptionKind.external,
-                    enabled: !busy,
+                    enabled: true,
                     accent: accent,
                     icon: Icons.sd_storage_outlined,
                     title: AppLocalizations.of(context)!.historyStorageDirExternalApp,
@@ -810,33 +768,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
                     note: AppLocalizations.of(context)!.historyStorageExternalNote,
                     onTap: () => setSheet(() {
                       selected = _StorageOptionKind.external;
-                      errorText = null;
                     }),
-                  ),
-                ],
-                if (errorText != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDC2626).withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: const Color(0xFFDC2626).withValues(alpha: 0.30),
-                      ),
-                    ),
-                    child: Text(
-                      errorText!,
-                      style: const TextStyle(
-                        fontSize: 11.8,
-                        height: 1.35,
-                        color: Color(0xFFDC2626),
-                      ),
-                    ),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -854,13 +786,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
                     onPressed: canSubmit
                         ? () => confirmAndMigrate(ctx, setSheet)
                         : null,
-                    icon: busy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(primaryIcon, size: 19),
+                    icon: const Icon(primaryIcon, size: 19),
                     label: Text(
                       primaryLabel,
                       style: const TextStyle(fontWeight: FontWeight.w700),
@@ -875,7 +801,78 @@ Future<({String storagePath, String effectiveStoragePath})?>
     ),
   );
 
-  return result;
+  if (req == null || !context.mounted) return null;
+  if (!CertProgressController.instance.guardBusy(context)) return null;
+
+  final l10n = LocaleController.currentL10n;
+  CertProgressController.instance.start(
+    opType: 'storage_migrate',
+    stage: 'migrate_storage',
+    progress: req.skipMigration ? 0.22 : 0.12,
+    detail: req.toLabel,
+    listenProgressStream: false,
+    revealDelay: req.skipMigration
+        ? const Duration(milliseconds: 200)
+        : Duration.zero,
+    enableSimulatedRamp: true,
+    rampMax: 0.90,
+  );
+
+  try {
+    final res = await ctrl.api.saveStoragePath(
+      req.target,
+      removeOldStorage: req.removeOld,
+      skipMigration: req.skipMigration,
+    );
+    if (res.ok) {
+      final eff = res.effectiveStoragePath.isNotEmpty
+          ? res.effectiveStoragePath
+          : req.toLabel;
+      final msg = req.skipMigration
+          ? l10n.historyStorageSwitchedBackMsg(
+              req.targetLabel ?? l10n.historyStorageDirInternalDefault,
+            )
+          : (res.removedOld
+              ? (res.removeOldWarn.isEmpty
+                  ? l10n.historyStorageMigratedCleaned
+                  : l10n.historyStorageMigratedPartialClean)
+              : l10n.historyStorageMigratedBackupKept);
+      CertProgressController.instance.finish(ok: true, message: msg);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+        );
+      }
+      return (storagePath: req.target, effectiveStoragePath: eff);
+    }
+    final title = req.skipMigration
+        ? l10n.historyStorageSwitchBackFail
+        : l10n.historyStorageMigrateFail;
+    CertProgressController.instance.finish(
+      ok: false,
+      error: buildTaskErrorInfo(
+        l10n,
+        title: title,
+        detail: res.error,
+        code: 'storage_migrate_failed',
+      ),
+    );
+    return null;
+  } catch (e) {
+    final title = req.skipMigration
+        ? l10n.historyStorageSwitchBackFail
+        : l10n.historyStorageMigrateFail;
+    CertProgressController.instance.finish(
+      ok: false,
+      error: buildTaskErrorInfo(
+        l10n,
+        title: title,
+        detail: '$e',
+        code: 'storage_migrate_exception',
+      ),
+    );
+    return null;
+  }
 }
 
 class _StorageOptionTile extends StatelessWidget {

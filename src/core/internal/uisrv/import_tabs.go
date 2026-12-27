@@ -755,5 +755,5 @@ func (a *Server) handleImportTabBodyDecoded(w http.ResponseWriter, r *http.Reque
 		serveReqBodyFromMemoryReq(w, r, f)
 		return
 	}
-	serveRespBodyFromMemory(w, f)
+	serveRespBodyFromMemoryReq(w, r, f)
 }

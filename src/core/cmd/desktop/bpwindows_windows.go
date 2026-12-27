@@ -48,13 +48,19 @@ type childWin struct {
 	// 新增：/bpedit 的「新建」意图窗必须单次使用 —— 隐藏复用会让页面
 	// 仍停在上一条的 state（state.bpDlgId / bpEditCurrentId），第二次「新建」会
 	// 覆盖已有断点，且「文件夹右键新建」的归属夹 / URL 预填交接键也没人消费。
-	destroyOnClose bool
-	cascadeOffset  int32 // 并发新窗错位偏移像素（0 表示不偏移）
-	skipPosSave    bool  // true 时仅读取 posName 作初始几何，不回写磁盘
-	closed         int32 // track() 确认销毁后置 1，供多实例表安全回收
+	destroyOnClose   bool
+	skipCloseConfirm bool  // true 时关闭即销毁但不拦截 WM_CLOSE 脏确认握手
+	minW             int32 // 可选最小逻辑宽覆写（0 时按 specName/默认档位查表）
+	minH             int32 // 可选最小逻辑高覆写
+	cascadeOffset    int32 // 并发新窗错位偏移像素（0 表示不偏移）
+	skipPosSave      bool  // true 时仅读取 posName 作初始几何，不回写磁盘
+	closed           int32 // track() 确认销毁后置 1，供多实例表安全回收
 }
 
 func (c *childWin) minSize(defW, defH int32) (int32, int32) {
+	if c.minW > 0 && c.minH > 0 {
+		return c.minW, c.minH
+	}
 	if c.specName != "" {
 		return childMinSize(c.specName)
 	}
@@ -143,8 +149,9 @@ func (c *childWin) createWithMode(mainHwnd uintptr, uiURL, path, title string, w
 	// 所有受管子窗都登记同步清句柄回调；关闭即销毁时立即清掉 c.view/c.hwnd，不等 700ms 轮询。
 	registerCloseResetHook(hwnd, c.resetHandle)
 
-	// 编辑详情窗（/bpedit、/rewriteedit）启用原生 WM_CLOSE 脏确认握手。
-	if c.destroyOnClose {
+	// 编辑详情窗（/bpedit、/rewriteedit）启用原生 WM_CLOSE 脏确认握手；
+	// 独立工具窗设 skipCloseConfirm=true，仅保留关闭即销毁释放内存语义。
+	if c.destroyOnClose && !c.skipCloseConfirm {
 		markChildCloseConfirmHwnd(hwnd)
 	}
 

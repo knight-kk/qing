@@ -426,6 +426,8 @@
   "desktop.htmlui.set_tun_adv_summary": "Advanced options (IPv6 dual-stack, bypass CIDRs & custom DNS)",
   "desktop.htmlui.set_tun_bypass_all": "All Traffic",
   "desktop.htmlui.set_tun_bypass_cidr_ph": "Bypass CIDRs (comma-separated, LAN private ranges bypassed by default)",
+  "desktop.htmlui.set_tun_bypass_conflict_all": "Upstream proxy ({url}) is enabled. Bypassing third-party TUN for all traffic still forwards through the upstream proxy; disable it for direct connections.",
+  "desktop.htmlui.set_tun_bypass_conflict_remote": "Upstream proxy ({url}) is enabled without \"Bypass remote traffic\"; remote device traffic will still go through the upstream proxy.",
   "desktop.htmlui.set_tun_bypass_desc": "Bypass local third-party TUN/VPN virtual adapters and Fake-IP (198.18.x.x). Only direct public traffic binds to the physical NIC, preserving LAN/VPN and upstream proxy routing",
   "desktop.htmlui.set_tun_bypass_off": "Off (Follow System)",
   "desktop.htmlui.set_tun_bypass_remote": "Remote Devices Only (Phones, etc.)",

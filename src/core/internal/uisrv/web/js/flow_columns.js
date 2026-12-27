@@ -356,7 +356,7 @@ function refreshAppIconSlotsInPlace(){
 
 function refreshAppMeta(){
   _appMetaLastAt = Date.now();
-  fetch(CORE + '/api/appmeta', {cache:'no-store'}).then(r => r.ok ? r.json() : null).then(d => {
+  coreFetch(CORE + '/api/appmeta', {cache:'no-store'}).then(r => r.ok ? r.json() : null).then(d => {
     if(!d || !d.apps || typeof d.apps !== 'object') return;
     // 深比较：应用名变化、图标集合变化或后端版本号 rev 递增时都要刷新，
     // 彻底消除先开启手机抓包再开启电脑抓包导致图标迟到后不补刷的问题。
@@ -714,12 +714,12 @@ function renderInterceptorPanel(f, side){
       if(f.directResponse){
         parts.push(`<div>${esc(QI18N.t('fc.rw_snap_direct_orig', { code: String(f.respOrig.statusCode || '-'), size: String(osz) }))}</div>`);
       }else{
-        parts.push(`<div>已保留修改/中止前的上游原始响应（状态 ${esc(String(f.respOrig.statusCode || '-'))}，正文 ${esc(String(osz))} 字节），可在响应面板顶部切换「原始响应」或「对比」。</div>`);
+        parts.push(`<div>${esc(QI18N.t('fc.bp_snap_orig', { code: String(f.respOrig.statusCode || '-'), size: String(osz) }))}</div>`);
       }
     }
     if(f.respDraft){
       const dsz = f.respDraft.bodyFileSize || f.respDraft.bodySize || (f.respDraft.body || '').length;
-      parts.push(`<div>存在超时未生效草稿（状态 ${esc(String(f.respDraft.statusCode || '-'))}，正文 ${esc(String(dsz))} 字节），主视图仍显示客户端实际收到的原始响应。</div>`);
+      parts.push(`<div>${esc(QI18N.t('fc.bp_snap_draft', { code: String(f.respDraft.statusCode || '-'), size: String(dsz) }))}</div>`);
     }
     if(parts.length){
       snapHtml = `<div class="itc-bp-snap">${parts.join('')}</div>`;

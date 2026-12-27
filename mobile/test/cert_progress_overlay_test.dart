@@ -61,6 +61,10 @@ void main() {
       'hot_lock_busy',
       'hot_mount_failed',
       'hot_script_error',
+      'delete_protected',
+      'delete_empty',
+      'delete_failed',
+      'system_install_failed',
     ];
     for (final code in codes) {
       final info = resolveCertError(l10n, {
@@ -74,7 +78,22 @@ void main() {
       expect(info.hint, isNotEmpty, reason: 'missing hint for $code');
       expect(info.detail, contains('sample raw log'));
       expect(info.isManualFallback, isFalse);
+      expect(info.isPartial, isFalse);
     }
+
+    final partial = resolveCertError(l10n, {
+      'ok': false,
+      'partialFailure': true,
+      'errorCode': 'delete_partial',
+      'removed': 2,
+      'failedCount': 1,
+      'errorDetail': 'deadbeef.0: read-only file system',
+    });
+    expect(partial.isPartial, isTrue);
+    expect(partial.isWarning, isTrue);
+    expect(partial.title, contains('2'));
+    expect(partial.title, contains('1'));
+    expect(partial.detail, contains('deadbeef.0'));
 
     final manual = resolveCertError(l10n, {
       'ok': false,
@@ -234,5 +253,210 @@ void main() {
     expect(find.textContaining('Download/qing-cert-module.zip'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     expect(ctrl.active, isTrue);
+  });
+
+  testWidgets('delete_cert renders progress, pill label, and amber partial-failure card that stays open', (tester) async {
+    final l10n = await AppLocalizations.delegate.load(const Locale('zh'));
+    final ctrl = CertProgressController();
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(buildApp(ctrl));
+
+    ctrl.start(
+      opType: 'delete_cert',
+      stage: 'check_root',
+      progress: 0.08,
+      listenProgressStream: false,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('正在移除证书'), findsOneWidget);
+    expect(find.text('正在检查 Root 权限与环境…'), findsOneWidget);
+
+    ctrl.update(
+      stage: 'delete_cert',
+      progress: 0.62,
+      detail: '(2/3) 9a5ba575.0 · rm ok',
+    );
+    await tester.pump();
+    expect(find.text('正在移除证书并热撤销…'), findsOneWidget);
+    expect(find.text('(2/3) 9a5ba575.0 · rm ok'), findsOneWidget);
+
+    // 收起为浮窗并核对文案
+    await tester.tapAt(const Offset(12, 12));
+    await tester.pumpAndSettle();
+    expect(find.text('移除证书 · 62%'), findsOneWidget);
+
+    // 部分失败：展开检查琥珀色警告图标与可折叠逐张错误日志
+    await tester.tap(find.byKey(const ValueKey('cert_prog_floating_pill')));
+    await tester.pumpAndSettle();
+    final partialErr = resolveCertError(l10n, {
+      'ok': false,
+      'partialFailure': true,
+      'errorCode': 'delete_partial',
+      'removed': 2,
+      'failedCount': 1,
+      'errorDetail': '1234abcd.0: permission denied',
+    });
+    ctrl.finish(ok: false, error: partialErr);
+    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(ctrl.active, isTrue);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    expect(find.textContaining('成功 2 / 失败 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cert_prog_details_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1234abcd.0: permission denied'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cert_prog_close_btn')));
+    await tester.pumpAndSettle();
+    expect(ctrl.active, isFalse);
+  });
+
+  testWidgets('200ms revealDelay prevents flicker on fast success but reveals on slow op or fast failure', (tester) async {
+    final l10n = await AppLocalizations.delegate.load(const Locale('zh'));
+    final ctrl = CertProgressController();
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(buildApp(ctrl));
+
+    // 1) 快操作（100ms 内完成）不闪现浮窗
+    ctrl.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.2,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctrl.visible, isFalse);
+    expect(find.byKey(const ValueKey('cert_prog_scrim')), findsNothing);
+
+    ctrl.finish(ok: true, message: 'done');
+    await tester.pump();
+    expect(ctrl.active, isFalse);
+    expect(find.byKey(const ValueKey('cert_prog_scrim')), findsNothing);
+
+    // 2) 慢操作（超过 200ms）平滑显现，阶段推进且完成后自动收起
+    ctrl.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.2,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.65,
+    );
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pumpAndSettle();
+    expect(ctrl.visible, isTrue);
+    expect(find.text('正在导出数据'), findsOneWidget);
+    expect(ctrl.progress, greaterThan(0.2));
+
+    ctrl.advanceStage(stage: 'write_file', progress: 0.72, detail: 'test.har', rampMax: 0.94);
+    await tester.pump();
+    expect(find.text('正在写入文件并拉起分享…'), findsOneWidget);
+    expect(find.text('test.har'), findsOneWidget);
+
+    ctrl.finish(ok: true, message: '导出成功');
+    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pumpAndSettle();
+    expect(ctrl.active, isFalse);
+
+    // 3) 快速失败（100ms 内失败）必须立即显现并停留
+    ctrl.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.2,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+    );
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(ctrl.visible, isFalse);
+    ctrl.finish(
+      ok: false,
+      error: buildTaskErrorInfo(
+        l10n,
+        title: '导入失败',
+        detail: 'invalid json',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(ctrl.visible, isTrue);
+    expect(ctrl.active, isTrue);
+    expect(find.text('导入失败'), findsOneWidget);
+    ctrl.dismiss();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('waitForReveal stays silent until native event arrives and guardBusy enforces global mutex', (tester) async {
+    final ctrl = CertProgressController();
+    addTearDown(ctrl.dispose);
+
+    BuildContext? capturedCtx;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => CertProgressOverlayHost(
+          controller: ctrl,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) {
+              capturedCtx = ctx;
+              return const Center(child: Text('Underlying Page'));
+            },
+          ),
+        ),
+      ),
+    );
+
+    // 静默等待触发：无事件时始终隐藏，直接 dismiss 不闪现
+    ctrl.start(
+      opType: 'hot_update',
+      stage: 'check_root',
+      progress: 0.08,
+      waitForReveal: true,
+      listenProgressStream: false,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(ctrl.visible, isFalse);
+    expect(find.byKey(const ValueKey('cert_prog_scrim')), findsNothing);
+    ctrl.dismiss();
+    await tester.pump();
+    expect(ctrl.active, isFalse);
+
+    // 真实写入事件到达后显现，收起为浮窗后被 guardBusy 拦截并自动展开提示
+    ctrl.start(
+      opType: 'hot_update',
+      stage: 'check_root',
+      progress: 0.08,
+      waitForReveal: true,
+      listenProgressStream: false,
+    );
+    ctrl.update(stage: 'hot_mount', progress: 0.70, detail: '9a5ba575.0', revealNow: true);
+    await tester.pumpAndSettle();
+    expect(ctrl.visible, isTrue);
+    expect(find.text('正在热更新证书'), findsOneWidget);
+
+    ctrl.collapse();
+    await tester.pumpAndSettle();
+    expect(ctrl.collapsed, isTrue);
+
+    final allowed = ctrl.guardBusy(capturedCtx);
+    await tester.pumpAndSettle();
+    expect(allowed, isFalse);
+    expect(ctrl.collapsed, isFalse);
+    expect(find.text('当前已有任务正在执行，请等待完成后再操作'), findsOneWidget);
+
+    ctrl.dismiss();
+    await tester.pumpAndSettle();
+    expect(ctrl.guardBusy(capturedCtx), isTrue);
   });
 }

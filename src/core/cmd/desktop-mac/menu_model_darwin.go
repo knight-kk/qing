@@ -332,7 +332,6 @@ var macCodecGroups = []codecGroup{
 		items: []codecEntry{
 			{id: "json_fmt", titleKey: i18n.KeyShellMenuCodecJsonFmt}, {id: "json_esc", titleKey: i18n.KeyShellMenuCodecJsonEsc},
 			{id: "json_unesc", titleKey: i18n.KeyShellMenuCodecJsonUnesc}, {id: "xml_fmt", titleKey: i18n.KeyShellMenuCodecXmlFmt},
-			{id: "url_params", titleKey: i18n.KeyShellMenuCodecUrlParams}, {id: "ts", titleKey: i18n.KeyShellMenuCodecTimestamp},
 		},
 	},
 }

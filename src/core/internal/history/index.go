@@ -373,6 +373,7 @@ type batchMetaDisk struct {
 	ListReady              bool   `json:"listReady,omitempty"`
 	ListNdjsonReady        bool   `json:"listNdjsonReady,omitempty"`
 	ListV2                 bool   `json:"listV2,omitempty"`
+	ListV3                 bool   `json:"listV3,omitempty"`
 	DirBytes               int64  `json:"dirBytes,omitempty"`
 	MetaOverride           bool   `json:"metaOverride,omitempty"`
 }
@@ -384,6 +385,7 @@ func stripFlowForList(f *proxy.Flow) *proxy.Flow {
 		return nil
 	}
 	cp := *f
+	cp.FillHeaderCounts()
 	cp.ReqHeaders = nil
 	cp.RespHeaders = nil
 	cp.ReqTrailers = nil
@@ -509,6 +511,7 @@ func (s *Store) writeSidecarIndexes(b *Batch) {
 		ListReady:              listReady,
 		ListNdjsonReady:        listNDReady,
 		ListV2:                 listReady || listNDReady,
+		ListV3:                 listReady || listNDReady,
 		DirBytes:               b.SizeBytes,
 	}
 	s.writeMetaDiskFull(b.ID, dm)
@@ -808,7 +811,7 @@ func (s *Store) loadListPageEntryLocked(batchID string) (*listPageCacheEntry, er
 
 	var meta Batch
 	var lines [][]byte
-	if metaValid && dm.ListNdjsonReady && dm.ListV2 && lndOk {
+	if metaValid && dm.ListNdjsonReady && dm.ListV2 && dm.ListV3 && lndOk {
 		parsed, err := parseListNDJSONLines(filepath.Join(dir, "list.ndjson"))
 		if err == nil {
 			lines = parsed
@@ -849,7 +852,7 @@ func (s *Store) loadListPageEntryLocked(batchID string) (*listPageCacheEntry, er
 		}
 		oldTop := batchTopIndexBytes(dir)
 		listNDReady := atomicWrite(filepath.Join(dir, "list.ndjson"), ndBuf.Bytes()) == nil
-		listReady := dm.ListReady && dm.ListV2
+		listReady := dm.ListReady && dm.ListV2 && dm.ListV3
 		if !listReady {
 			if rawList, err := assembleBatchListJSON(meta, lines, 0, len(lines), false, false); err == nil {
 				if atomicWrite(filepath.Join(dir, "list.json"), rawList) == nil {
@@ -872,7 +875,7 @@ func (s *Store) loadListPageEntryLocked(batchID string) (*listPageCacheEntry, er
 			Count: meta.Count, Reason: meta.Reason, Star: meta.Star, Name: meta.Name, LegacySummary: meta.LegacySummary,
 			BatchSize: bSz, BatchModUnixNano: bMod.UnixNano(),
 			FlowsNdjsonSize: ndSz, FlowsNdjsonModUnixNano: ndMod.UnixNano(),
-			ListReady: listReady, ListNdjsonReady: listNDReady, ListV2: true,
+			ListReady: listReady, ListNdjsonReady: listNDReady, ListV2: true, ListV3: true,
 			DirBytes: dirBytes, MetaOverride: dm.MetaOverride,
 		}
 		s.writeMetaDiskFull(batchID, newDM)
@@ -1025,7 +1028,7 @@ func (s *Store) BatchLiteRaw(batchID string) ([]byte, error) {
 		if mdata, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 			var dm batchMetaDisk
 			if json.Unmarshal(mdata, &dm) == nil &&
-				dm.ListReady && dm.ListV2 &&
+				dm.ListReady && dm.ListV2 && dm.ListV3 &&
 				dm.BatchSize == bSz &&
 				dm.BatchModUnixNano == bMod.UnixNano() &&
 				dm.FlowsNdjsonSize == ndSz &&
@@ -1078,6 +1081,7 @@ func (s *Store) BatchLiteRaw(batchID string) ([]byte, error) {
 			dm.ListReady = true
 			dm.ListNdjsonReady = hasListND
 			dm.ListV2 = true
+			dm.ListV3 = true
 			s.writeMetaDiskFull(batchID, dm)
 			if dm.DirBytes > 0 {
 				m := entry.meta

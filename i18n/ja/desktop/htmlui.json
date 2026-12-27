@@ -426,6 +426,8 @@
   "desktop.htmlui.set_tun_adv_summary": "詳細オプション（IPv6 デュアルスタック・バイパス CIDR・カスタム DNS）",
   "desktop.htmlui.set_tun_bypass_all": "すべてのトラフィック",
   "desktop.htmlui.set_tun_bypass_cidr_ph": "バイパス CIDR（カンマ区切り、既定でプライベート LAN を除外）",
+  "desktop.htmlui.set_tun_bypass_conflict_all": "アップストリームプロキシ（{url}）が有効です。「すべてのトラフィック」の TUN バイパスでもアップストリームプロキシ経由となります。直接接続するには無効にしてください。",
+  "desktop.htmlui.set_tun_bypass_conflict_remote": "アップストリームプロキシ（{url}）が有効で「リモートトラフィックをバイパス」がオフのため、リモート端末のトラフィックは引き続きアップストリームプロキシ経由になります。",
   "desktop.htmlui.set_tun_bypass_desc": "ローカルのサードパーティ製 TUN/VPN 仮想アダプターと Fake-IP（198.18.x.x）をバイパスします。パブリック直結のみ物理 NIC にバインドし、社内網・VPN・上位プロキシは維持します",
   "desktop.htmlui.set_tun_bypass_off": "オフ（システムに従う）",
   "desktop.htmlui.set_tun_bypass_remote": "リモート端末のみ（スマホ等）",

@@ -40,7 +40,7 @@
   "desktop.tw.path_req": "路径必填",
   "desktop.tw.pick_one_dev": "已选「指定设备」，请至少勾选一台设备",
   "desktop.tw.picked_n": "指定 {n} 台",
-  "desktop.tw.read_fail_offline": "读取失败（内核未连接）",
+  "desktop.tw.read_fail_offline": "读取失败",
   "desktop.tw.select_one_rule": "请先选中一条规则",
   "desktop.tw.select_rule_first": "请先选中规则",
   "desktop.tw.set_active": "设为当前",

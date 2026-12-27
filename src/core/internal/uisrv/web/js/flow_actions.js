@@ -47,7 +47,7 @@ let _ipCache = [];
 async function ipMenuOpen(anchorEl){
   const menu = $('#ipMenu'); if(!menu) return;
   let d = null;
-  try{ const r = await fetch(CORE + '/api/network', {cache:'no-store'}); if(r.ok) d = await r.json(); }catch(e){}
+  try{ const r = await coreFetch(CORE + '/api/network', {cache:'no-store'}); if(r.ok) d = await r.json(); }catch(e){}
   const cfg = (d && d.config) || {};
   const cur = String(cfg.listenIP || '');
   const all = (d && d.ips) || [];
@@ -91,7 +91,7 @@ async function ipMenuApply(ip){
     } else {
       toast((d && d.error) || QI18N.t('fa.switch_failed'));
     }
-  }catch(e){ toast(QI18N.t('fa.switch_failed_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fa.switch_failed_msg', { msg: coreErrText(e) }), e); }
 }
 
 // ---------- 修改端口号 ----------
@@ -240,7 +240,7 @@ function specFromLocalFlow(f){
 }
 
 async function archiveReplayFlow(f){
-  const r = await fetch(flowApiBase(f.id, flowSource(f)), {cache:'no-store'});
+  const r = await coreFetch(flowApiBase(f.id, flowSource(f)), {cache:'no-store'});
   if(!r.ok) throw new Error(QI18N.t('fa.archive_read_fail', { status: r.status }));
   const full = await r.json();
   if(!full || !full.id) throw new Error(QI18N.t('fa.archive_incomplete'));
@@ -272,7 +272,7 @@ async function replayFlow(f){
       selectOne(nid); openDetail();
     }
     toast(QI18N.t('fa.resent_one_id', { idPart: nid ? ' (' + nid + ')' : '' }));
-  }catch(e){ toast(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) }), e); }
 }
 
 // replaySelectedFlows 多选批量重发。逐条汇报成功/失败 —— 批量里「部分失败」是常态
@@ -301,7 +301,7 @@ async function replaySelectedFlows(){
       .map(r => r.error).join('；');
     toast(QI18N.t('fa.batch_resend_partial', { ok: ok, failed: failed, reason: reason }));
   }catch(e){
-    toast(QI18N.t('fa.batch_resend_failed', { msg: coreErrText(e) }));
+    toastError(QI18N.t('fa.batch_resend_failed', { msg: coreErrText(e) }), e);
   }finally{
     if(btn){ btn.disabled = false; btn.textContent = old || QI18N.t('fa.resend_selected'); }
   }
@@ -353,7 +353,7 @@ async function rpdOpen(f){
   let full = f;
   if(state.coreOnline){
     try{
-      const res = await fetch(flowApiBase(f.id, flowSource(f)));
+      const res = await coreFetch(flowApiBase(f.id, flowSource(f)));
       if(res.ok) full = await res.json();
     }catch(e){}
   }
@@ -448,7 +448,7 @@ async function rpdSend(){
       toast(QI18N.t('fa.resend_failed_msg', { msg: (d && d.error) || QI18N.t('fa.unknown_error') }));
     }
   }catch(e){
-    toast(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) }));
+    toastError(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) }), e);
   }finally{
     rpdState.busy = false;
     if(btn){ btn.disabled = false; btn.textContent = old || QI18N.t('fa.send'); }

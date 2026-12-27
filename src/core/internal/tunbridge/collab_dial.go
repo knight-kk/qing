@@ -804,8 +804,10 @@ func PingCollabWithDialer(rawAddr string, timeout time.Duration, dialer *net.Dia
 }
 
 // PingCollabWithContext 在支持外部取消的上下文下并行竞速探测候选端口，任一有效命中即立即返回并取消其余请求。
+// 当调用方指定了明确端口（且未携带 ?ui= 参数）时，经由默认控制口 9001 命中的结果必须校验 proxyPort/uiPort 与指定端口一致，
+// 防止同机运行的 Qing 桌面端误劫持同机其他端口上的外部代理（如 Charles/Fiddler :8888）。
 func PingCollabWithContext(parentCtx context.Context, rawAddr string, timeout time.Duration, dialer *net.Dialer) (*CollabPingResult, error) {
-	candidates, host, givenPort := buildPingCandidates(rawAddr)
+	candidates, host, givenPort, hasExplicitUI := buildPingCandidatesEx(rawAddr)
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("代理地址为空")
 	}
@@ -861,12 +863,22 @@ func PingCollabWithContext(parentCtx context.Context, rawAddr string, timeout ti
 		}(idx, ep)
 	}
 
+	strictPortMatch := givenPort > 0 && !hasExplicitUI
+	givenEP := ""
+	if host != "" && givenPort > 0 {
+		givenEP = net.JoinHostPort(host, strconv.Itoa(givenPort))
+	}
+
 	var lastErr error
 	for range candidates {
 		a := <-ch
 		if a.err == nil && a.res != nil && a.res.Qing {
-			cancel()
 			res := a.res
+			if strictPortMatch && !matchesExplicitPingPort(a.ep, givenEP, givenPort, res) {
+				lastErr = fmt.Errorf("port %d is not qing proxy (qing listens on %d)", givenPort, res.ProxyPort)
+				continue
+			}
+			cancel()
 			pPort := res.ProxyPort
 			if pPort <= 0 {
 				pPort = givenPort
@@ -920,10 +932,29 @@ func pingSingleEndpoint(ctx context.Context, client *http.Client, addr string) (
 	return &out, nil
 }
 
+func matchesExplicitPingPort(repliedEP, givenEP string, givenPort int, res *CollabPingResult) bool {
+	if res == nil || givenPort <= 0 {
+		return true
+	}
+	if repliedEP == givenEP {
+		return true
+	}
+	uiPort := res.UIPort
+	if uiPort <= 0 {
+		uiPort = 9001
+	}
+	return res.ProxyPort == givenPort || uiPort == givenPort
+}
+
 func buildPingCandidates(raw string) ([]string, string, int) {
+	cands, host, port, _ := buildPingCandidatesEx(raw)
+	return cands, host, port
+}
+
+func buildPingCandidatesEx(raw string) ([]string, string, int, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return nil, "", 0
+		return nil, "", 0, false
 	}
 	parseTarget := s
 	if !strings.Contains(parseTarget, "://") {
@@ -944,7 +975,7 @@ func buildPingCandidates(raw string) ([]string, string, int) {
 	if host == "" {
 		norm := normalizeHostPort(s)
 		if norm == "" {
-			return nil, "", 0
+			return nil, "", 0, false
 		}
 		h, ps, err := net.SplitHostPort(norm)
 		if err == nil {
@@ -978,7 +1009,7 @@ func buildPingCandidates(raw string) ([]string, string, int) {
 	if port == 0 {
 		add(9000)
 	}
-	return out, host, port
+	return out, host, port, uiPort > 0
 }
 
 // PushAppInfo 向目标 qing（桌面端或本机单体内核）推送应用名称与图标全量表。

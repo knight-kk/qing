@@ -692,6 +692,7 @@ class _UpdateResultSheetState extends State<_UpdateResultSheet> {
   String _sourceDisplayName(AppLocalizations l10n, String id) {
     return switch (id.toLowerCase()) {
       'jsdelivr_fastly' => l10n.aboutSrcNameJsdelivrFastly,
+      'jsdelivr_gcore' => l10n.aboutSrcNameJsdelivrGcore,
       'jsdelivr_cdn' => l10n.aboutSrcNameJsdelivrCdn,
       'cnb' => l10n.aboutSrcNameCnb,
       'pages' => l10n.aboutSrcNamePages,

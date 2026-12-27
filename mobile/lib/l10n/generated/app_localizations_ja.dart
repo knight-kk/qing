@@ -50,6 +50,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get commonCopy => 'コピー';
 
   @override
+  String get commonCopyDetail => '詳細をコピー';
+
+  @override
   String get commonCopyFailed => 'コピーに失敗しました';
 
   @override
@@ -203,6 +206,41 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String errActionFailedWithReason(Object action, Object reason) {
+    return '$actionに失敗しました（$reason）';
+  }
+
+  @override
+  String get errCatAborted => 'リクエストがキャンセルされました';
+
+  @override
+  String get errCatDecode => 'レスポンス解析に失敗';
+
+  @override
+  String errCatHttp(Object status) {
+    return 'HTTP $status';
+  }
+
+  @override
+  String get errCatTimeout => 'リクエストがタイムアウト';
+
+  @override
+  String errCatTimeoutSec(Object sec) {
+    return 'タイムアウト（${sec}s）';
+  }
+
+  @override
+  String get errCatTransport => '接続に失敗';
+
+  @override
+  String get errCatUnconfigured => '接続先が未設定';
+
+  @override
+  String errInitFlowsFailed(Object err) {
+    return '初期セッション一覧の読み込みに失敗（$err）';
+  }
+
+  @override
   String get errInvalidJson => 'リクエストボディが有効な JSON ではありません';
 
   @override
@@ -215,6 +253,22 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get errMethodNotAllowed => '許可されていないリクエストメソッドです';
+
+  @override
+  String errSummaryWithDetail(Object category, Object detail) {
+    return '$category: $detail';
+  }
+
+  @override
+  String errTargetCollabDesktop(Object addr) {
+    return '連携デスクトップ（$addr）';
+  }
+
+  @override
+  String get errTargetCollabUnset => '連携デスクトップ';
+
+  @override
+  String get errTargetLocalCore => 'ローカルコア';
 
   @override
   String get localeSystem => 'システムに従う';
@@ -607,6 +661,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get aboutSrcNameJsdelivrFastly => 'jsDelivr Fastly';
+
+  @override
+  String get aboutSrcNameJsdelivrGcore => '国内 CDN (Gcore)';
 
   @override
   String get aboutSrcNameMirror => '公開ミラー';
@@ -2250,6 +2307,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureSettingsTlsLegacySub => '古いサーバーとのハンドシェイク失敗時のみ有効化';
 
   @override
+  String get captureSettingsWarnMissingCert => 'キャプチャ開始前に証明書を確認';
+
+  @override
+  String get captureSettingsWarnMissingCertSub =>
+      'ユーザー・システム証明書が未インストールの場合に案内を表示します';
+
+  @override
   String get certActiveAddrBadge => '有効';
 
   @override
@@ -2335,6 +2399,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String certErrExitCodeFmt(Object code) {
     return '終了コード: $code';
   }
+
+  @override
+  String get certErrHintDeleteEmpty => '証明書一覧を更新してから削除対象を選択し直してください。';
+
+  @override
+  String get certErrHintDeleteFailed =>
+      '詳細ログを展開してエラー内容を確認してください。パーティションが読み取り専用の場合は Root 権限を確認するか再起動して再試行してください。';
+
+  @override
+  String get certErrHintDeletePartial =>
+      '削除に成功した証明書は即時反映されました。詳細ログで失敗項目を確認し、ロックや権限を確認して再試行してください。';
+
+  @override
+  String get certErrHintDeleteProtected =>
+      'この証明書は本機またはペアリング済みデスクトップで使用中です。削除するには強制削除ダイアログで確認してください。';
 
   @override
   String get certErrHintDesk401403 =>
@@ -2460,12 +2539,30 @@ class AppLocalizationsJa extends AppLocalizations {
       'Magisk / KernelSU / APatch が導入されているか、エミュレータで Root が有効か確認してください。非 Root 端末はユーザー証明書をご利用ください。';
 
   @override
+  String get certErrHintSysInstallFailed =>
+      '完全な Root 権限が付与されているか確認し（エミュレータではシステム書き込み許可を有効化）、必要に応じて証明書モジュール方式をお試しください。';
+
+  @override
   String certErrManualHint(Object path) {
     return 'magisk / ksud / apd コマンドが見つかりません。モジュールは $path に保存しました。Magisk / KernelSU / APatch からローカルインストールし、再起動してください。';
   }
 
   @override
   String get certErrManualTitle => '手動での書き込みが必要';
+
+  @override
+  String get certErrReasonDeleteEmpty => '有効な証明書ファイルが選択されていません';
+
+  @override
+  String get certErrReasonDeleteFailed => '証明書の削除に失敗しました';
+
+  @override
+  String certErrReasonDeletePartial(Object okCount, Object failCount) {
+    return '一部の証明書削除に失敗しました（成功 $okCount / 失敗 $failCount）';
+  }
+
+  @override
+  String get certErrReasonDeleteProtected => '保護対象の証明書削除をブロックしました';
 
   @override
   String get certErrReasonDesk401403 => 'デスクトップが証明書取得を拒否しました (401/403)';
@@ -2559,6 +2656,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certErrReasonRootNotFound => 'Root 権限が検出されませんでした';
+
+  @override
+  String get certErrReasonSysInstallFailed => 'Root システム証明書の直接インストールに失敗しました';
 
   @override
   String certExpandAddrsTip(Object count) {
@@ -2746,6 +2846,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certPermanentTag => '恒久有効';
 
   @override
+  String get certProgBusyToast => '別のタスクが実行中です。完了するまでお待ちください。';
+
+  @override
   String get certProgCollapseHint => '外側をタップしてドラッグ可能なフローティング表示に縮小';
 
   @override
@@ -2755,8 +2858,53 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgExpandTip => '進捗を展開';
 
   @override
+  String certProgPillCleanStale(Object pct) {
+    return '証明書整理 · $pct%';
+  }
+
+  @override
+  String certProgPillClearBypass(Object pct) {
+    return 'バイパス削除 · $pct%';
+  }
+
+  @override
+  String certProgPillClearFlows(Object pct) {
+    return '一覧クリア · $pct%';
+  }
+
+  @override
+  String certProgPillDelete(Object pct) {
+    return '証明書削除 · $pct%';
+  }
+
+  @override
+  String certProgPillExportCert(Object pct) {
+    return '証明書出力 · $pct%';
+  }
+
+  @override
+  String certProgPillExportData(Object pct) {
+    return 'エクスポート · $pct%';
+  }
+
+  @override
   String certProgPillFlash(Object pct) {
     return '書き込み中 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryClear(Object pct) {
+    return '履歴クリア · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryDelete(Object pct) {
+    return '履歴削除 · $pct%';
+  }
+
+  @override
+  String certProgPillHistorySnapshot(Object pct) {
+    return 'スナップ保存 · $pct%';
   }
 
   @override
@@ -2765,16 +2913,65 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String certProgPillImportData(Object pct) {
+    return 'インポート · $pct%';
+  }
+
+  @override
+  String certProgPillRegenCa(Object pct) {
+    return 'CA 再生成 · $pct%';
+  }
+
+  @override
+  String certProgPillReplayFlow(Object pct) {
+    return 'リクエスト再送 · $pct%';
+  }
+
+  @override
+  String certProgPillStorageMigrate(Object pct) {
+    return 'ディレクトリ移行 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return 'システム導入 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckProtected => '保護対象の証明書を確認しています…';
+
+  @override
   String get certProgStageCheckRoot => 'Root 権限を確認中…';
 
   @override
   String get certProgStageCleanStale => '期限切れ・孤立証明書を整理中…';
 
   @override
+  String get certProgStageClearBypass => 'SSL 自動バイパス記録をクリアしています…';
+
+  @override
+  String get certProgStageClearFlows => '現在のキャプチャ一覧をクリアしています…';
+
+  @override
+  String get certProgStageClearHistory => '履歴データをクリアしています…';
+
+  @override
+  String get certProgStageDeleteCert => '証明書を削除して即時反映しています…';
+
+  @override
+  String get certProgStageDeleteHistory => '履歴バッチを削除しています…';
+
+  @override
   String get certProgStageDone => '完了';
 
   @override
+  String get certProgStageExportCert => '証明書ファイルを準備・出力しています…';
+
+  @override
   String get certProgStageFailed => '失敗しました';
+
+  @override
+  String get certProgStageFetchData => 'エクスポートデータを生成しています…';
 
   @override
   String get certProgStageFetchDesktopCa => 'デスクトップのルート CA を取得中…';
@@ -2789,7 +2986,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgStageInspectModule => 'モジュールと証明書を確認中…';
 
   @override
+  String get certProgStageMigrateStorage => 'キャプチャと履歴データを移行しています…';
+
+  @override
   String get certProgStagePackModule => '証明書モジュールをパッケージ中…';
+
+  @override
+  String get certProgStageParseFile => 'インポートファイルを解析しています…';
+
+  @override
+  String get certProgStagePartial => '一部完了（失敗項目あり）';
 
   @override
   String get certProgStagePatchScripts => 'モジュールスクリプトの互換性を確認中…';
@@ -2798,7 +3004,43 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgStagePrepare => '準備中…';
 
   @override
+  String get certProgStageRegenCa => '新しいローカルルート CA を生成しています…';
+
+  @override
+  String get certProgStageReplayFlow => 'ターゲットへリクエストを再送しています…';
+
+  @override
+  String get certProgStageSaveRules => 'ルール設定を保存しています…';
+
+  @override
+  String get certProgStageSaveSnapshot => '現在のキャプチャをスナップショット保存しています…';
+
+  @override
+  String get certProgStageSystemMount => 'システム信頼ストアへ証明書を注入しています…';
+
+  @override
+  String get certProgStageWriteFile => 'ファイルを保存して共有を開いています…';
+
+  @override
+  String get certProgTitleCleanStale => '失効証明書をクリーンアップ中';
+
+  @override
+  String get certProgTitleClearBypass => '自動バイパス一覧をクリア中';
+
+  @override
+  String get certProgTitleClearFlows => 'キャプチャ一覧をクリア中';
+
+  @override
+  String get certProgTitleDelete => '証明書を削除中';
+
+  @override
   String get certProgTitleDone => '完了しました';
+
+  @override
+  String get certProgTitleExportCert => '証明書をエクスポート中';
+
+  @override
+  String get certProgTitleExportData => 'データをエクスポート中';
 
   @override
   String get certProgTitleFailed => '操作に失敗しました';
@@ -2807,7 +3049,34 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgTitleFlash => '証明書モジュールを書き込み中';
 
   @override
+  String get certProgTitleHistoryClear => '履歴をクリア中';
+
+  @override
+  String get certProgTitleHistoryDelete => '履歴を削除中';
+
+  @override
+  String get certProgTitleHistorySnapshot => '履歴スナップショットを保存中';
+
+  @override
   String get certProgTitleHotUpdate => '証明書をホット更新中';
+
+  @override
+  String get certProgTitleImportData => 'データをインポート中';
+
+  @override
+  String get certProgTitlePartial => '一部完了';
+
+  @override
+  String get certProgTitleRegenCa => 'ルート CA を再生成中';
+
+  @override
+  String get certProgTitleReplayFlow => 'リクエストを再送中';
+
+  @override
+  String get certProgTitleStorageMigrate => '保存ディレクトリを移行中';
+
+  @override
+  String get certProgTitleSystemInstall => 'システム証明書をインストール中';
 
   @override
   String get certRebootBtn => '再起動';
@@ -2903,10 +3172,150 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certSystemActiveVerified => 'システム証明書有効（SHA-256 確認済）';
 
   @override
+  String get certTaskGenericFailHint =>
+      '詳細ログを展開してエラー内容を確認するか、ログをコピーして原因を確認してください。';
+
+  @override
+  String get certTaskPartialHistoryHint =>
+      'その他のバッチは削除されました。詳細を展開して失敗したバッチ ID を確認し再試行してください。';
+
+  @override
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount) {
+    return '一部の履歴バッチ削除に失敗しました（成功 $okCount / 失敗 $failCount）';
+  }
+
+  @override
   String get certTitle => 'CA 証明書管理';
 
   @override
   String get certUserCertBtn => 'ユーザー証明書';
+
+  @override
+  String get certGuardActModuleFlash => '永続証明書モジュールを導入';
+
+  @override
+  String get certGuardActModuleFlashSub =>
+      'qing-cert-magisk を導入し、1回の再起動後に永続適用・複数証明書の共存に対応します';
+
+  @override
+  String get certGuardActModuleHotAdd => 'モジュールへシステム証明書を即時追加';
+
+  @override
+  String get certGuardActModuleHotAddSub =>
+      '再起動不要でシステム信頼ストアへ即時反映し、端末と複数デスクトップの証明書が共存します';
+
+  @override
+  String get certGuardActModuleUpgrade => 'モジュールを更新してシステム証明書を追加';
+
+  @override
+  String get certGuardActReboot => '端末を再起動してモジュールを有効化';
+
+  @override
+  String get certGuardActRebootSub => '再起動後に証明書モジュールが自動でマウントされ、再インストールは不要です';
+
+  @override
+  String get certGuardActSecuritySettings => '端末のセキュリティ設定を開く';
+
+  @override
+  String get certGuardActSecuritySettingsSub =>
+      'Android 11 以降は「セキュリティ → 暗号化と認証情報 → 証明書をインストール → CA 証明書」から選択してください';
+
+  @override
+  String get certGuardActSystemDirect => 'Root でシステム証明書を即時インストール';
+
+  @override
+  String get certGuardActSystemDirectSub =>
+      'システム証明書ストアへ直接マウントし、再起動なしで今すぐ HTTPS を復号できます';
+
+  @override
+  String get certGuardActUserCert => 'ユーザー証明書をインストール';
+
+  @override
+  String get certGuardActUserCertSub =>
+      '.crt を Download へ出力しシステムインストーラーを開きます（ブラウザや対応アプリ向け）';
+
+  @override
+  String get certGuardBtnProceed => 'そのままキャプチャ';
+
+  @override
+  String get certGuardDescExpired =>
+      'ローカルルート CA 証明書の有効期限が切れているため、HTTPS 通信を復号できません。証明書管理画面から再生成してインストールしてください。';
+
+  @override
+  String get certGuardDescInactiveMount =>
+      '証明書モジュールはインストールされていますが、システム信頼ストアにマウントされていません。モジュールへ再適用するか、再起動不要のインストール方法をお試しください。';
+
+  @override
+  String get certGuardDescMissing =>
+      '信頼されたユーザー証明書またはシステム証明書が見つかりません。このまま開始すると平文の HTTP 通信のみ表示され、HTTPS 通信は復号できません。';
+
+  @override
+  String get certGuardDescPendingReboot =>
+      '証明書モジュールには必要な CA が含まれています。端末を再起動するとシステムレベルの HTTPS 復号が永続的に有効になります。再起動不要の方法で一時的に開始することもできます。';
+
+  @override
+  String get certGuardDontRemind => '今後表示しない（「設定 → キャプチャとプロトコル」で再有効化できます）';
+
+  @override
+  String certGuardExportedHint(Object path) {
+    return '証明書を $path に出力しました。インストーラーが開かない場合は上の「端末のセキュリティ設定を開く」から手動で CA 証明書を取り込んでください。戻ると自動で再確認します。';
+  }
+
+  @override
+  String get certGuardOpenCertPage => '証明書管理ページへ（すべての方法を見る）';
+
+  @override
+  String get certGuardOpenCertPageExpiredSub =>
+      '有効なルート証明書を再生成してインストールし、HTTPS 復号を復旧します';
+
+  @override
+  String get certGuardOpenSettingsFailed =>
+      '端末のセキュリティ設定を開けませんでした。手動で設定から証明書を取り込んでください。';
+
+  @override
+  String get certGuardReadyAutoStart => '証明書が有効になりました。キャプチャを開始します';
+
+  @override
+  String get certGuardRecheckStillMissing =>
+      '有効な証明書がまだ検出されていません。インストール後に戻ると自動でキャプチャを開始します。このまま続けるには「そのままキャプチャ」を押してください。';
+
+  @override
+  String get certGuardRecommendedTag => 'おすすめ';
+
+  @override
+  String get certGuardStateExpired => '期限切れ';
+
+  @override
+  String get certGuardStateInactiveMount => '未マウント';
+
+  @override
+  String get certGuardStateNotInstalled => '未インストール';
+
+  @override
+  String get certGuardStatePendingReboot => '再起動待ち';
+
+  @override
+  String get certGuardStatusSystem => 'システム証明書';
+
+  @override
+  String get certGuardStatusUser => 'ユーザー証明書';
+
+  @override
+  String certGuardTargetDesktop(Object name) {
+    return '対象デスクトップ：$name';
+  }
+
+  @override
+  String get certGuardTitleExpired => 'ローカルルート証明書の有効期限切れ';
+
+  @override
+  String get certGuardTitleInactiveMount => '証明書モジュールがマウントされていません';
+
+  @override
+  String get certGuardTitleMissing => 'ユーザー/システム証明書が未インストール';
+
+  @override
+  String get certGuardTitlePendingReboot => '証明書モジュールの有効化には再起動が必要';
 
   @override
   String get collabActiveTag => '使用中';
@@ -3035,6 +3444,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabEditExtTitle => '外部プロキシを編集';
 
   @override
+  String get collabEditTargetTitle => '接続先を編集';
+
+  @override
   String get collabEpActiveBadge => '現在';
 
   @override
@@ -3129,6 +3541,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabLanDiscoveryTitle => 'LAN 自動検索';
 
   @override
+  String get collabMoreOptions => '詳細設定（プロトコル / 認証 / 備考）';
+
+  @override
   String get collabNoLanFound => '見つかりません。PC 版起動確認または手動入力してください';
 
   @override
@@ -3150,6 +3565,17 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get collabPasswordLabel => 'パスワード (任意)';
+
+  @override
+  String get collabPickerTitle => '接続先を切替';
+
+  @override
+  String collabProbeAnyFailMsg(Object addr, Object err) {
+    return '$addr の接続テストに失敗しました：$err\n\nこのまま保存しますか？（PC やプロキシツールが未起動の場合など）';
+  }
+
+  @override
+  String get collabProbeAnyFailTitle => '接続先に到達できません';
 
   @override
   String collabProbeFailMsg(Object addr, Object err) {
@@ -3174,6 +3600,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get collabRefreshLanTip => 'LAN 検索を更新';
+
+  @override
+  String get collabRefreshStatusTip => 'オンライン状態を更新';
 
   @override
   String get collabRemoveBtn => '削除';
@@ -3272,6 +3701,23 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabSearching => '検索中…';
 
   @override
+  String get collabStatusChecking => '確認中';
+
+  @override
+  String get collabStatusOffline => 'オフライン';
+
+  @override
+  String get collabStatusOnline => 'オンライン';
+
+  @override
+  String collabStatusOnlineLatency(Object ms) {
+    return 'オンライン · ${ms}ms';
+  }
+
+  @override
+  String get collabStatusStandby => '待機中';
+
+  @override
   String get collabSwitchToExtAction => '外部プロキシへ';
 
   @override
@@ -3292,6 +3738,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabTagQingDesktop => 'Qing デスクトップ';
 
   @override
+  String collabTargetUpdatedToast(Object name) {
+    return '接続先「$name」を更新しました';
+  }
+
+  @override
   String get collabTitle => 'デスクトップ連携';
 
   @override
@@ -3310,10 +3761,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabTypeQing => 'Qing デスクトップ';
 
   @override
+  String get collabUnifiedDesc =>
+      'IP/ホスト:ポートを入力（またはQR読取/LAN検出）。Qingデスクトップと外部プロキシを自動判別し、同一アドレスは上書きします。';
+
+  @override
   String get collabUsernameHint => '認証不要の場合は空欄';
 
   @override
   String get collabUsernameLabel => 'ユーザー名 (任意)';
+
+  @override
+  String commonActionFailedDetail(Object action, Object err) {
+    return '$actionに失敗: $err';
+  }
 
   @override
   String get composerAddHeaders => 'ヘッダー追加';
@@ -3584,6 +4044,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get controllerCollabUnreachable => 'デスクトップへの接続またはキャプチャ開始ができません';
 
   @override
+  String controllerCollabUnreachableDetail(Object err) {
+    return '連携デスクトップに接続できません: $err';
+  }
+
+  @override
   String get controllerHistoryAutoSave => '自動保存';
 
   @override
@@ -3592,6 +4057,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String controllerKernelInitFailed(String err) {
     return 'ローカルコアの初期化に失敗しました：$err';
+  }
+
+  @override
+  String controllerKernelNotReadyDetail(Object err) {
+    return 'ローカルコアの起動に失敗: $err';
   }
 
   @override
@@ -4122,6 +4592,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get flowDetailLoadFullBodyFail => '完全な本文の取得に失敗しました';
 
   @override
+  String get flowDetailLoadingBodyInline => '本文を読み込み中…';
+
+  @override
+  String get flowDetailLoadingHeaders => 'ヘッダーを読み込み中…';
+
+  @override
   String get flowDetailMenuCodeGen21 => 'コード生成（21 言語）';
 
   @override
@@ -4188,6 +4664,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get flowDetailOrImageView => 'または画像';
+
+  @override
+  String flowDetailPreviewTruncatedHint(Object size) {
+    return '本文が大きいため（$size）、先頭 64KB のみプレビュー表示しています';
+  }
 
   @override
   String get flowDetailProtoCfgHint => '/api/proto/config の JSON 設定';

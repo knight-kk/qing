@@ -1338,7 +1338,7 @@ async function srvFindRuleOnce(r, signal, base){
   const m = srvOpMap(r.op || 'contains');
   const acc = { ids:null, truncated:false, scanned:0, fileScanned:0 };
   for(const v of vals){
-    const resp = await fetch(srvFindURL(v, r.field, m.op, m.negate, !!r.cs, base, !!r.deep), { signal, cache:'no-store' });
+    const resp = await coreFetch(srvFindURL(v, r.field, m.op, m.negate, !!r.cs, base, !!r.deep), { signal, cache:'no-store' });
     if(!resp.ok) throw new Error('HTTP ' + resp.status);
     const j = await resp.json();
     const set = new Set(Array.isArray(j.ids) ? j.ids : []);
@@ -1407,7 +1407,7 @@ async function srvRescanIds(ids){
                    'deep=' + (rule.deep ? 1 : 0),
                    'negate=' + (rule.m.negate ? 1 : 0),
                    'ids=' + encodeURIComponent(idParam)];
-        const resp = await fetch(CORE + '/api/flows/search?' + p.join('&'), { cache:'no-store' });
+        const resp = await coreFetch(CORE + '/api/flows/search?' + p.join('&'), { cache:'no-store' });
         if(!resp.ok) throw new Error('HTTP ' + resp.status);
         const j = await resp.json();
         const set = new Set(Array.isArray(j.ids) ? j.ids : []);
@@ -1619,7 +1619,7 @@ async function srvFindChunkOnce(active, base, cursor, signal){
           'deep=' + (r.deep ? 1 : 0),
           'negate=' + (m.negate ? 1 : 0),
           'cursor=' + cursor, 'chunk=' + 1500];
-        const resp = await fetch(base + p.join('&'), { signal, cache:'no-store' });
+        const resp = await coreFetch(base + p.join('&'), { signal, cache:'no-store' });
         if(!resp.ok) throw new Error('HTTP ' + resp.status);
         const j = await resp.json();
         const set = new Set((Array.isArray(j.ids) ? j.ids : []).map(String));

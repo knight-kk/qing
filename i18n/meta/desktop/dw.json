@@ -377,6 +377,9 @@
       "web"
     ]
   },
+  "desktop.dw.proto_wire_hint": {
+    "desc": "会话详情解码页签中 Protobuf 帧解析失败时的排查引导提示"
+  },
   "desktop.dw.refl_dlg_title": {
     "desc": "In-place fetch Reflection dialog title"
   },

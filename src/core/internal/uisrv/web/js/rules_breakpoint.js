@@ -72,7 +72,7 @@ function bpFolderOf(b){
 async function bpLoad(opts){
   const skipIcons = !!(opts && opts.skipIcons);
   try{
-    const r = await fetch(CORE + '/api/breakpoints');
+    const r = await coreFetch(CORE + '/api/breakpoints');
     if(!r.ok) return false;
     const d = await r.json();
     state.bp.enabled = !!d.enabled;
@@ -104,7 +104,7 @@ async function bpSave(silent){
     // 写成功后广播，让主界面顶栏图标与其它窗口跟着刷新
     if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
     return true;
-  }catch(e){ toast(QI18N.t('bp.save_fail_msg', { msg: coreErrText(e) })); return false; }
+  }catch(e){ toastError(QI18N.t('bp.save_fail_msg', { msg: coreErrText(e) }), e); return false; }
 }
 
 // ---------- 总开关（主界面顶栏左键）与快捷菜单（右键）----------
@@ -684,7 +684,7 @@ async function bpDlgSubmit(closeWin){
 
   // 多窗口编辑同一份全量断点配置时，提交前先拉最新快照再合并本条变更，避免旧窗口覆盖别窗保存。
   try{
-    const rr = await fetch(CORE + '/api/breakpoints', { cache: 'no-store' });
+    const rr = await coreFetch(CORE + '/api/breakpoints', { cache: 'no-store' });
     if(rr.ok){
       const rd = await rr.json();
       state.bp.enabled = !!rd.enabled;

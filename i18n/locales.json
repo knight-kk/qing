@@ -10,7 +10,15 @@
       "android": "values-zh-rTW",
       "fallback": ["zh-CN"],
       "match": ["zh-tw", "zh-hk", "zh-mo", "zh-hant*"],
-      "status": "stable"
+      "status": "stable",
+      "derive": {
+        "from": "zh-CN",
+        "engine": "opencc",
+        "config": "s2twp",
+        "engineVersion": "1.4.2",
+        "terms": "zh-TW.terms.json",
+        "overrides": "zh-TW.overrides.json"
+      }
     },
     {
       "code": "zh-CN",

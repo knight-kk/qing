@@ -386,7 +386,7 @@
         const base = flowApiUrl(ref.id, ref.batch || '');
         const url = base + '/body/decoded' + (isReq ? '?side=req' : '');
         try{
-          const r = await fetch(url, { cache: 'no-store' });
+          const r = await coreFetch(url, { cache: 'no-store' });
           if(r.ok){
             const ab = await r.arrayBuffer();
             bytes = new Uint8Array(ab);
@@ -430,7 +430,7 @@
     const base = flowApiUrl(ref.id, ref.batch || '');
     let got = null;
     try{
-      const r = await fetch(base, { cache: 'no-store' });
+      const r = await coreFetch(base, { cache: 'no-store' });
       if(r.ok){
         const j = await r.json();
         const f = (j && (j.flow || j)) || null;
@@ -1690,7 +1690,7 @@
         const url = isFile
           ? (CORE + '/api/import/tab/' + encodeURIComponent(batch))
           : (CORE + '/api/history/batch/' + encodeURIComponent(batch));
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await coreFetch(url, { cache: 'no-store' });
         if(r.ok){
           const j = await r.json();
           const arr = Array.isArray(j) ? j : (j && (j.flows || j.items || []));
@@ -1699,7 +1699,7 @@
       }catch(e){}
     }
     try{
-      const r = await fetch(CORE + '/api/flows?lite=1', { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/flows?lite=1', { cache: 'no-store' });
       if(r.ok){
         const j = await r.json();
         const arr = Array.isArray(j) ? j : (j && (j.flows || j.items || []));

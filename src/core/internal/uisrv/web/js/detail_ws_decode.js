@@ -583,7 +583,7 @@ function wsOpenEditor(seq, dir, kind, text, mode, holdId){
 function wsReloadAll(){
   if(!wsPanel || wsPanel.reloading) return;
   wsPanel.reloading = true;
-  fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
+  coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(d => {
       if(!wsPanel) return;
@@ -608,7 +608,7 @@ function wsReloadAll(){
 function wsPost(suffix, body, onOk){
   if(!wsPanel) return;
   if(isBatchTab()){ toast(QI18N.t('dw.hist_ws_ro')); return; }
-  fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws' + suffix, {
+  coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws' + suffix, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {}),
@@ -620,7 +620,10 @@ function wsPost(suffix, body, onOk){
       wsFetch();
       if(suffix === '/act') wsReloadAll();
     })
-    .catch(() => toast(QI18N.t('dw.op_fail_offline')));
+    .catch(e => {
+      if(typeof toastError === 'function') toastError(e);
+      else toast(coreErrText(e));
+    });
 }
 
 function wsSendNow(){
@@ -921,7 +924,7 @@ function bindWSPanelEvents(){
     rerender();
     if(typeof wsRenderInspector === 'function') wsRenderInspector();
     wsUpdateStat();
-    fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
+    coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(d => {
         if(!wsPanel) return;
@@ -1252,7 +1255,7 @@ async function loadServerProtoDecode(boxId, flow, side, explicitMsg){
   const seq = ((prev && prev.seq) || 0) + 1;
   _protoDecodeInflight[sideKey] = { ctrl, seq };
   try{
-    const resp = await fetch('/api/proto/decode', {
+    const resp = await coreFetch('/api/proto/decode', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: ctrl ? ctrl.signal : undefined,
@@ -1291,10 +1294,13 @@ async function loadServerProtoDecode(boxId, flow, side, explicitMsg){
         (fr.compressed ? QI18N.t('dw.decompressed', { enc: fr.encoding || 'gzip' }) : '') +
         (fr.messageType ? ` · ${esc(fr.messageType)}` : '');
       let fh = `<div class="qdec-frame"><div class="qdec-frame-hd">${fMeta}</div>`;
+      const payloadObj = (fr.json !== undefined && fr.json !== null) ? fr.json : fr.wire;
       if(fr.error){
         fh += `<div class="qdec-err">${esc(fr.error)}</div>`;
+        if(payloadObj === undefined || payloadObj === null){
+          fh += `<div class="qdec-err-hint">${esc(QI18N.t('dw.proto_wire_hint'))}</div>`;
+        }
       }
-      const payloadObj = (fr.json !== undefined && fr.json !== null) ? fr.json : fr.wire;
       if(payloadObj !== undefined && payloadObj !== null){
         const rawSizeHint = fr.decodedSize || fr.rawSize || 0;
         if(idx >= 3 && rawSizeHint > 128 * 1024){
@@ -1432,7 +1438,7 @@ window.replayFlowInGrpc = async function(flow){
   let full = flow;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(flow.id, bid) : `/api/flow/${encodeURIComponent(flow.id)}`;
-    const r = await fetch(base, { cache:'no-store' });
+    const r = await coreFetch(base, { cache:'no-store' });
     if(r.ok) full = await r.json();
   }catch(_e){}
   const reqCT = full.reqContentType || (typeof headerVal === 'function' ? headerVal(full.reqHeaders, 'Content-Type') : '') || '';
@@ -1445,7 +1451,7 @@ window.replayFlowInGrpc = async function(flow){
   let payload = full.reqBodyRawB64 || full.reqBodyBase64 || '';
   let reqMessage = '';
   try{
-    const dr = await fetch('/api/proto/decode', {
+    const dr = await coreFetch('/api/proto/decode', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ flowId: flow.id, batchId: bid, side: 'req' }),
@@ -1486,7 +1492,7 @@ window.sendFlowToProtoLab = async function(flow, preferSide){
   let full = flow;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(flow.id, bid) : `/api/flow/${encodeURIComponent(flow.id)}`;
-    const r = await fetch(base, { cache:'no-store' });
+    const r = await coreFetch(base, { cache:'no-store' });
     if(r.ok) full = await r.json();
   }catch(_e){}
   let useSide = side;
@@ -1621,7 +1627,7 @@ function openQuickProtoBindDialog(flow, side, curMsg, availableMsgs, onSaved){
     const okBtn = dlg.querySelector('#qpbOk');
     if(okBtn) okBtn.disabled = true;
     try{
-      const r0 = await fetch('/api/proto/config', { cache: 'no-store' });
+      const r0 = await coreFetch('/api/proto/config', { cache: 'no-store' });
       const d0 = await r0.json();
       const cfg = Object.assign({ importPaths: [], sources: [], inline: [], descriptors: [], rules: [] }, d0.config || {});
       cfg.rules = Array.isArray(cfg.rules) ? cfg.rules.slice() : [];
@@ -1641,7 +1647,7 @@ function openQuickProtoBindDialog(flow, side, curMsg, availableMsgs, onSaved){
           respMessage: respMsg,
         });
       }
-      const r1 = await fetch('/api/proto/config', {
+      const r1 = await coreFetch('/api/proto/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cfg),
@@ -1757,7 +1763,7 @@ function openQuickProtoReflDialog(flow, onFetched){
     if(errEl) errEl.textContent = '';
     if(okBtn){ okBtn.disabled = true; okBtn.textContent = QI18N.t('dw.refl_fetching'); }
     try{
-      const r = await fetch('/api/proto/reflection/fetch', {
+      const r = await coreFetch('/api/proto/reflection/fetch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1789,7 +1795,7 @@ function openQuickProtoReflDialog(flow, onFetched){
 async function openProtoSchemaManager(onSaved){
   let data = { config: { importPaths: [], sources: [], rules: [] }, status: { fileCount: 0, messages: [], methods: [], errors: [] } };
   try{
-    const r = await fetch('/api/proto/config');
+    const r = await coreFetch('/api/proto/config');
     if(r.ok) data = await r.json();
   }catch(_){}
   const cfg = data.config || {};
@@ -1850,7 +1856,7 @@ async function openProtoSchemaManager(onSaved){
       sources: splitLines(dlg.querySelector('#pmSources').value),
       importPaths: splitLines(dlg.querySelector('#pmImports').value),
     });
-    const r = await fetch('/api/proto/config', {
+    const r = await coreFetch('/api/proto/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(nextCfg),
@@ -1872,7 +1878,7 @@ async function loadServerCBORDecode(boxId, flow, side){
   if(!el) return;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(flow.id, typeof flowSource === 'function' ? flowSource(flow) : '') : `/api/flow/${encodeURIComponent(flow.id)}`;
-    const r = await fetch(`${base}/cbor?side=${encodeURIComponent(side || 'resp')}`);
+    const r = await coreFetch(`${base}/cbor?side=${encodeURIComponent(side || 'resp')}`);
     const d = await r.json();
     if(!document.body.contains(el)) return;
     if(!d.ok){
@@ -1893,7 +1899,7 @@ async function loadServerDNSDecode(boxId, flow){
   if(!el) return;
   try{
     const base = typeof flowApiBase === 'function' ? flowApiBase(flow.id, typeof flowSource === 'function' ? flowSource(flow) : '') : `/api/flow/${encodeURIComponent(flow.id)}`;
-    const r = await fetch(`${base}/dns`);
+    const r = await coreFetch(`${base}/dns`);
     const d = await r.json();
     if(!document.body.contains(el)) return;
     if(d.error && !d.query && !d.response){

@@ -260,6 +260,7 @@ const ctx = {
   cancelAnimationFrame: () => {},
   performance: { now: () => 1000 },
   localStorage: { getItem: () => null, setItem: () => {} },
+  coreFetch: (...args) => ctx.fetch(...args),
   fetch: async (url, opts) => {
     fetchCalls++;
     const body = JSON.parse(opts.body);

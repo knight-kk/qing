@@ -312,14 +312,34 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     }
                 }
                 val dataDir = File(appCtx.filesDir, "qing_core").apply { mkdirs() }.absolutePath
-                val res = QingCoreJni.nativeStartCore(dataDir, 19000, 19001)
+                val res = try {
+                    QingCoreJni.nativeStartCore(dataDir, 19000, 19001)
+                } catch (e: Throwable) {
+                    val msg = e.message?.trim().orEmpty().ifEmpty { e.javaClass.simpleName }
+                    lastError = "nativeStartCore: $msg"
+                    lastStatusJson = """{"ok":false,"error":${JSONObject.quote(lastError)}}"""
+                    coreStarted = false
+                    return lastStatusJson
+                }
                 lastStatusJson = res
                 coreStarted = try {
                     val obj = JSONObject(res)
                     val pAddr = obj.optString("proxyAddr", "").trim()
                     if (pAddr.isNotEmpty()) cachedLocalProxyAddr = pAddr
-                    obj.optBoolean("ok", false)
-                } catch (_: Exception) {
+                    val ok = obj.optBoolean("ok", false)
+                    if (ok) {
+                        if (!running.get()) {
+                            lastError = ""
+                        }
+                    } else {
+                        val coreErr = obj.optString("error", "").trim()
+                        lastError = if (coreErr.isNotEmpty()) coreErr else res.trim().take(400)
+                    }
+                    ok
+                } catch (e: Exception) {
+                    lastError = res.trim().take(400).ifEmpty {
+                        e.message?.trim().orEmpty().ifEmpty { e.javaClass.simpleName }
+                    }
                     false
                 }
                 refreshRuntimeTargetCache(appCtx)
@@ -1147,6 +1167,51 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             val proxyAddr = active?.proxyAddr?.trim().orEmpty().ifBlank { QingPrefs.getCollabAddr(ctx).trim() }
             if (active != null && !active.isQingDesktop) {
                 if (consecFailures >= 3) {
+                    // 无账密 HTTP 代理转发连续失败时，自动探测同端口是否已切换为 Qing 桌面端。
+                    if (active.isPlainHttpExternal && proxyAddr.isNotBlank()) {
+                        val qingPing = try {
+                            JSONObject(QingCoreJni.nativePingDesktop(proxyAddr))
+                        } catch (_: Exception) {
+                            JSONObject()
+                        }
+                        if (qingPing.optBoolean("ok", false)) {
+                            val info = qingPing.optJSONObject("info") ?: JSONObject()
+                            val nextProxy = info.optString("proxyAddr", "").trim().ifBlank { proxyAddr }
+                            val uiPort = info.optInt("uiPort", 9001).let { if (it in 1..65535) it else 9001 }
+                            val nextCtrl = info.optString("controlAddr", "").trim()
+                                .ifBlank { CollabControlClient.replacePort(nextProxy, uiPort) }
+                            val deskName = info.optString("name", "").trim().ifBlank { active.defaultName }
+                            QingPrefs.upsertDesktop(
+                                ctx = ctx,
+                                id = active.id,
+                                proxyAddr = nextProxy,
+                                controlAddr = nextCtrl,
+                                defaultName = deskName,
+                                desktopId = info.optString("desktopId", "").trim(),
+                                caSha256 = info.optString("caSha256", "").trim(),
+                                caHashFile = info.optString("caHashFile", "").trim(),
+                                setActive = true,
+                                kind = QingPrefs.KIND_QING,
+                            )
+                            refreshRuntimeTargetCache(ctx)
+                            QingCoreJni.nativeUpdateMode(
+                                QingPrefs.MODE_COLLABORATIVE,
+                                QingPrefs.getActiveCollabTunSpec(ctx),
+                            )
+                            if (info.optBoolean("capturing", false)) {
+                                markCollabHealthy(ctx)
+                            } else {
+                                updateCollabAlert(
+                                    state = "desktop_stopped",
+                                    title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_desktop_stopped_title),
+                                    message = QingLocaleHelper.getString(ctx, R.string.vpn_alert_desktop_stopped_msg),
+                                    needsRePair = false,
+                                    postNotif = true,
+                                )
+                            }
+                            return 6_000L
+                        }
+                    }
                     val isAuthErr = tunLastErr.contains("407", ignoreCase = true) ||
                         tunLastErr.contains("auth", ignoreCase = true)
                     val detail = if (tunLastErr.isNotEmpty()) "（$tunLastErr）" else ""
@@ -1319,7 +1384,42 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 return 8_000L
             }
 
-            // 2. 旧控制地址 ping 失败：判断是否无局域网或桌面端换了 IP
+            // 2. 旧控制地址 ping 失败：先检查同代理端口是否已换为标准外部 HTTP 代理，再判断是否断网或桌面端换 IP
+            if (active != null && proxyAddr.isNotBlank() && NetworkMonitor.hasLanTransport()) {
+                val extSpec = QingPrefs.DesktopProfile.buildExternalProxySpec(
+                    proxyType = QingPrefs.PROXY_TYPE_HTTP,
+                    proxyAddr = proxyAddr,
+                )
+                val extProbe = try {
+                    JSONObject(QingCoreJni.nativeProbeExternalProxy(extSpec, 1500))
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                if (!isStillSameTarget()) return 3_000L
+                if (extProbe.optBoolean("ok", false)) {
+                    collabFailStreak = 0
+                    QingPrefs.upsertDesktop(
+                        ctx = ctx,
+                        id = active.id,
+                        proxyAddr = proxyAddr,
+                        controlAddr = "",
+                        defaultName = active.defaultName.ifBlank { proxyAddr },
+                        setActive = true,
+                        kind = QingPrefs.KIND_GENERIC,
+                        proxyType = QingPrefs.PROXY_TYPE_HTTP,
+                        username = "",
+                        clearPassword = true,
+                    )
+                    refreshRuntimeTargetCache(ctx)
+                    QingCoreJni.nativeUpdateMode(
+                        QingPrefs.MODE_COLLABORATIVE,
+                        QingPrefs.getActiveCollabTunSpec(ctx),
+                    )
+                    markCollabHealthy(ctx)
+                    return 8_000L
+                }
+            }
+
             collabFailStreak++
             if (!NetworkMonitor.hasLanTransport()) {
                 updateCollabAlert(

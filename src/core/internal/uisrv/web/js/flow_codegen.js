@@ -242,7 +242,7 @@ function cgJavascriptAxios(f){
 }
 function cgJavascriptFetch(f){
   const r = cgReqParts(f); const L = [];
-  L.push('fetch(' + jsStr(r.url) + ', {');
+  L.push('coreFetch(' + jsStr(r.url) + ', {');
   L.push("  method: '" + r.m + "',");
   if(r.hs.length) cgJsHeaders(L, r.hs, 2);
   if(r.body) L.push('  body: ' + jsStr(r.body));
@@ -316,7 +316,7 @@ function cgNodeAxios(f){
 function cgNodeFetch(f){
   const r = cgReqParts(f); const L = [];
   L.push("const fetch = require('node-fetch');", '');
-  L.push('fetch(' + jsStr(r.url) + ', {');
+  L.push('coreFetch(' + jsStr(r.url) + ', {');
   L.push("  method: '" + r.m + "',");
   if(r.hs.length) cgJsHeaders(L, r.hs, 2);
   if(r.body) L.push('  body: ' + jsStr(r.body));
@@ -590,7 +590,7 @@ async function flowWithBody(f){
     try{
       // 2026-11-19：按当前 tab 取数 —— 历史批次 tab 里会话在历史库，走实时接口必然 404，
       // 摘要的正文就会变成「无」。
-      const r = await fetch(flowApiBase(f.id, source), { cache: 'no-store' });
+      const r = await coreFetch(flowApiBase(f.id, source), { cache: 'no-store' });
       if(r.ok){ const d = await r.json(); const got = (d && (d.flow || d)) || null; if(got && got.id) full = got; }
     }catch(e){}
   }
@@ -615,7 +615,7 @@ async function flowWithBody(f){
 async function fetchBodyText(f, side){
   try{
     const url = flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (side === 'req' ? '?side=req' : '');
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await coreFetch(url, { cache: 'no-store' });
     if(!r.ok) return null;
     const buf = await r.arrayBuffer();
     return new TextDecoder('utf-8').decode(buf);
@@ -1047,7 +1047,7 @@ async function replayFlowsN(flows, count, delayMs, intervalMs, direct, pool){
       if(!failed){ toast(QI18N.t('fa.batch_resend_ok', { ok: ok }) + skipNote); return; }
       const reason = ((r && r.results) || []).filter(x => x.error).slice(0, 2).map(x => x.error).join('；');
       toast(QI18N.t('fa.batch_resend_partial', { ok: ok, failed: failed, reason: reason }) + skipNote);
-    }catch(e){ toast(QI18N.t('fa.batch_resend_failed', { msg: coreErrText(e) })); }
+    }catch(e){ toastError(QI18N.t('fa.batch_resend_failed', { msg: coreErrText(e) }), e); }
     return;
   }
   let okCount = 0, asyncScheduled = 0, failCount = 0;
@@ -1108,5 +1108,5 @@ async function replayFlowN(f, count, delayMs, intervalMs, direct, pool){
     const nid = r.flow && r.flow.id;
     if(nid){ selectOne(nid); openDetail(); }
     toast(QI18N.t('fg.resent_one', { idPart: nid ? ' (' + nid + ')' : '' }));
-  }catch(e){ toast(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) }), e); }
 }

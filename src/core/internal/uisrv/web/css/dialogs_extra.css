@@ -798,29 +798,33 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     }
     /* 其余折叠条统一过渡：详情与调试查找条 / 详情状态条 / REST 调试条 / AI 上下文 / AI 接入点 / 二维码网卡行。
        真实高度 + 内边距 + 底线/外距与 display 离散过渡同步收放，下方内容平滑让位、打断无缝衔接。 */
-    .qfind.qfind-dock,.det-status,.rest-debug-bar,.ai-ctxlist,.ai-pf-body,.qr-iface{
+    .qfind.qfind-dock,.det-status,.rest-debug-bar,.ai-ctxlist,.ai-pf-body,.qr-iface,.upd-custom-row,#thDlgDevBox,#hostsDlgDevBox{
       interpolate-size:allow-keywords;
       height:auto;
       opacity:1;
       transition:height var(--m-fast) var(--ease-enter),opacity var(--m-fast) var(--ease-enter),
         padding-top var(--m-fast) var(--ease-enter),padding-bottom var(--m-fast) var(--ease-enter),
-        border-bottom-width var(--m-fast) var(--ease-enter),margin-bottom var(--m-fast) var(--ease-enter),
+        border-top-width var(--m-fast) var(--ease-enter),border-bottom-width var(--m-fast) var(--ease-enter),
+        margin-top var(--m-fast) var(--ease-enter),margin-bottom var(--m-fast) var(--ease-enter),
         display var(--m-fast) allow-discrete;
     }
-    .qfind.qfind-dock,.det-status,.rest-debug-bar,.ai-ctxlist,.ai-pf-body,.qr-iface{overflow:hidden}
+    .qfind.qfind-dock,.det-status,.rest-debug-bar,.ai-ctxlist,.ai-pf-body,.qr-iface,.upd-custom-row,#thDlgDevBox,#hostsDlgDevBox{overflow:hidden}
     .qfind.qfind-dock:not(.show),.det-status:not(.show),
-    .rest-debug-bar[hidden],.ai-ctxlist[hidden],.ai-pf-body[hidden],.qr-iface[hidden]{
-      height:0;opacity:0;padding-top:0;padding-bottom:0;border-bottom-width:0;margin-bottom:0;
+    .rest-debug-bar[hidden],.ai-ctxlist[hidden],.ai-pf-body[hidden],.qr-iface[hidden],
+    .upd-custom-row[hidden],#thDlgDevBox[hidden],#hostsDlgDevBox[hidden]{
+      height:0;opacity:0;padding-top:0;padding-bottom:0;border-top-width:0;border-bottom-width:0;margin-top:0;margin-bottom:0;
       overflow:hidden;pointer-events:none;
       transition:height var(--m-exit-fold) var(--ease-exit),opacity var(--m-exit-fold) var(--ease-exit),
         padding-top var(--m-exit-fold) var(--ease-exit),padding-bottom var(--m-exit-fold) var(--ease-exit),
-        border-bottom-width var(--m-exit-fold) var(--ease-exit),margin-bottom var(--m-exit-fold) var(--ease-exit),
+        border-top-width var(--m-exit-fold) var(--ease-exit),border-bottom-width var(--m-exit-fold) var(--ease-exit),
+        margin-top var(--m-exit-fold) var(--ease-exit),margin-bottom var(--m-exit-fold) var(--ease-exit),
         display var(--m-exit-fold) allow-discrete;
     }
     @starting-style{
       .qfind.qfind-dock.show,.det-status.show,
-      .rest-debug-bar:not([hidden]),.ai-ctxlist:not([hidden]),.ai-pf-body:not([hidden]),.qr-iface:not([hidden]){
-        height:0;opacity:0;padding-top:0;padding-bottom:0;border-bottom-width:0;margin-bottom:0;overflow:hidden;
+      .rest-debug-bar:not([hidden]),.ai-ctxlist:not([hidden]),.ai-pf-body:not([hidden]),.qr-iface:not([hidden]),
+      .upd-custom-row:not([hidden]),#thDlgDevBox:not([hidden]),#hostsDlgDevBox:not([hidden]){
+        height:0;opacity:0;padding-top:0;padding-bottom:0;border-top-width:0;border-bottom-width:0;margin-top:0;margin-bottom:0;overflow:hidden;
       }
     }
     /* AI 抓包条目选择器：历史批次下拉平滑展开 / 收起，避免切 Tab 时搜索框突兀跳位 */
@@ -882,7 +886,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     --qm-in:translate3d(0,10px,0) scale(.955); --qm-out:translate3d(0,8px,0) scale(.96); --qm-open:none;
     --qm-in-ms:var(--m-base); --qm-out-ms:var(--m-exit-dlg);
   }
-  .overlay,#gwDlgOv,.bpdlgmask,.thdlgmask,.cp-overlay,.ai-hist-back,.resp-overlay,#qsMask,.multipart-lightbox,.qs-env-mask{
+  .overlay,#gwDlgOv,.bpdlgmask,.thdlgmask,.cp-overlay,.ai-hist-back,#qsMask,.multipart-lightbox,.qs-env-mask{
     --qm-in:none; --qm-out:none; --qm-open:none;
     --qm-in-ms:var(--m-fast); --qm-out-ms:var(--m-exit-dlg);
   }
@@ -896,7 +900,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     /* ② 关闭态 + 退场方向：打开态一摘立即不可点，透明度与姿态从当前值过渡到关闭，display 推迟到结束才变 none */
     .colmenu:not(.show),.bpmenu:not(.show),.cmenu:not(.show),.qsmenu:not(.on),
     .menu-drop[hidden],.md-sub[hidden],.ai-plusmenu[hidden],.qsel-pop:not(.on),.qmsel-pop:not(.on),.qcombo-pop:not(.on),.qtime-pop:not(.on),.qcolor-pop:not(.on),.fontpick-pop[hidden],.thdev-pop:not(.on),.ai-modelpop[hidden],#qkvOverlay:not(.open),.dw-picker-pop:not(.show),.dw-noise-pop:not(.show),.dw-find-float:not(.show),
-    .overlay:not(.show),#gwDlgOv:not(.show),.bpdlgmask:not(#upModalMask):not(.show),.thdlgmask:not(.show),.cp-overlay[hidden],.ai-hist-back[hidden],.resp-overlay[hidden],#qsMask:not(.on),
+    .overlay:not(.show),#gwDlgOv:not(.show),.bpdlgmask:not(#upModalMask):not(.show),.thdlgmask:not(.show),.cp-overlay[hidden],.ai-hist-back[hidden],#qsMask:not(.on),
     body:not(.rewriteeditwin) .redlg:not(.show),body:not(.bpeditwin) .rpd:not(.show),.cgdlg:not(.show),.namedlg:not(.show),#gwDlg:not(.show),.qr-dialog:not(.show),
     body:not(.bpeditwin):not(.upstreamwin) .bpdlgmask:not(#upModalMask):not(.show) > .bpdlg,.thdlgmask:not(.show) > .thdlg,.cp-overlay[hidden] .cp-box,#qsMask:not(.on) .box{
       opacity:0;transform:var(--qm-out,none);pointer-events:none !important;
@@ -914,7 +918,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     /* ③ 打开态 + 入场方向 */
     .colmenu.show,.bpmenu.show,.cmenu.show,.qsmenu.on,
     .menu-drop:not([hidden]),.md-sub:not([hidden]),.ai-plusmenu:not([hidden]),.qsel-pop.on,.qmsel-pop.on,.qcombo-pop.on,.qtime-pop.on,.qcolor-pop.on,.fontpick-pop:not([hidden]),.thdev-pop.on,.ai-modelpop:not([hidden]),#qkvOverlay.open,.dw-picker-pop.show,.dw-noise-pop.show,.dw-find-float.show,
-    .overlay.show,#gwDlgOv.show,.bpdlgmask.show,.thdlgmask.show,.cp-overlay:not([hidden]),.ai-hist-back:not([hidden]),.resp-overlay:not([hidden]),#qsMask.on,
+    .overlay.show,#gwDlgOv.show,.bpdlgmask.show,.thdlgmask.show,.cp-overlay:not([hidden]),.ai-hist-back:not([hidden]),#qsMask.on,
     body:not(.rewriteeditwin) .redlg.show,body:not(.bpeditwin) .rpd.show,.cgdlg.show,.namedlg.show,#gwDlg.show,.qr-dialog.show,
     body:not(.bpeditwin):not(.upstreamwin) .bpdlgmask.show > .bpdlg,.thdlgmask.show > .thdlg,.cp-overlay:not([hidden]) .cp-box,#qsMask.on .box,
     .multipart-lightbox img,.qs-env-mask .box{
@@ -936,7 +940,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
       .colmenu.show,.bpmenu.show,.cmenu.show,.qsmenu.on,
       .menu-drop:not([hidden]),.md-sub:not([hidden]),.ai-plusmenu:not([hidden]),.qsel-pop.on,.qmsel-pop.on,.qcombo-pop.on,.qtime-pop.on,.qcolor-pop.on,.fontpick-pop:not([hidden]),.thdev-pop.on,.ai-modelpop:not([hidden]),#qkvOverlay.open,.dw-picker-pop.show,.dw-noise-pop.show,.dw-find-float.show,
       .rest-ac-menu,.rest-var-pop,.multipart-lightbox,.qs-env-mask,
-      .overlay.show,#gwDlgOv.show,.bpdlgmask.show,.thdlgmask.show,.cp-overlay:not([hidden]),.ai-hist-back:not([hidden]),.resp-overlay:not([hidden]),#qsMask.on,
+      .overlay.show,#gwDlgOv.show,.bpdlgmask.show,.thdlgmask.show,.cp-overlay:not([hidden]),.ai-hist-back:not([hidden]),#qsMask.on,
       body:not(.rewriteeditwin) .redlg.show,body:not(.bpeditwin) .rpd.show,.cgdlg.show,.namedlg.show,#gwDlg.show,.qr-dialog.show,
       body:not(.bpeditwin):not(.upstreamwin) .bpdlgmask.show > .bpdlg,.thdlgmask.show > .thdlg,.cp-overlay:not([hidden]) .cp-box,#qsMask.on .box,
       .multipart-lightbox img,.qs-env-mask .box{
@@ -946,7 +950,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     /* ⑤ 脚本驱动的关闭（QMOTION.leaveAndRemove / leaveStyle）：.qm-leaving = 关闭态。排在打开态之后，同优先级时它胜 */
     .colmenu.qm-leaving,.bpmenu.qm-leaving,.cmenu.qm-leaving,.qsmenu.qm-leaving,.menu-drop.qm-leaving,.md-sub.qm-leaving,.ai-plusmenu.qm-leaving,
     .qsel-pop.qm-leaving,.qmsel-pop.qm-leaving,.qcombo-pop.qm-leaving,.qtime-pop.qm-leaving,.qcolor-pop.qm-leaving,.fontpick-pop.qm-leaving,.thdev-pop.qm-leaving,.ai-modelpop.qm-leaving,#qkvOverlay.qm-leaving,.rest-ac-menu.qm-leaving,.rest-var-pop.qm-leaving,.dw-picker-pop.qm-leaving,.dw-noise-pop.qm-leaving,.dw-find-float.qm-leaving,
-    .overlay.qm-leaving,#gwDlgOv.qm-leaving,.bpdlgmask.qm-leaving,.thdlgmask.qm-leaving,.cp-overlay.qm-leaving,.ai-hist-back.qm-leaving,.resp-overlay.qm-leaving,#qsMask.qm-leaving,
+    .overlay.qm-leaving,#gwDlgOv.qm-leaving,.bpdlgmask.qm-leaving,.thdlgmask.qm-leaving,.cp-overlay.qm-leaving,.ai-hist-back.qm-leaving,#qsMask.qm-leaving,
     .multipart-lightbox.qm-leaving,.qs-env-mask.qm-leaving,
     body:not(.rewriteeditwin) .redlg.qm-leaving,body:not(.bpeditwin) .rpd.qm-leaving,.cgdlg.qm-leaving,.namedlg.qm-leaving,#gwDlg.qm-leaving,.qr-dialog.qm-leaving,
     body:not(.bpeditwin):not(.upstreamwin) .bpdlgmask.qm-leaving > .bpdlg,.thdlgmask.qm-leaving > .thdlg,.cp-overlay.qm-leaving .cp-box,#qsMask.qm-leaving .box,
@@ -966,7 +970,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     body.motion-reduced .rest-ac-menu,body.motion-reduced .rest-var-pop,body.motion-reduced .dw-picker-pop,body.motion-reduced .dw-noise-pop,body.motion-reduced .dw-find-float,
     body.motion-reduced .redlg,body.motion-reduced .rpd,body.motion-reduced .cgdlg,body.motion-reduced .namedlg,body.motion-reduced #gwDlg,body.motion-reduced .qr-dialog,
     body.motion-reduced .overlay,body.motion-reduced #gwDlgOv,body.motion-reduced .bpdlgmask,body.motion-reduced .thdlgmask,body.motion-reduced .cp-overlay,
-    body.motion-reduced .ai-hist-back,body.motion-reduced .resp-overlay,body.motion-reduced #qsMask,body.motion-reduced .multipart-lightbox,body.motion-reduced .qs-env-mask,
+    body.motion-reduced .ai-hist-back,body.motion-reduced #qsMask,body.motion-reduced .multipart-lightbox,body.motion-reduced .qs-env-mask,
     body.motion-reduced .bpdlgmask > .bpdlg,body.motion-reduced .thdlgmask > .thdlg,body.motion-reduced #qsMask .box,body.motion-reduced .multipart-lightbox img,
     body.motion-reduced .qs-env-mask .box,body.motion-reduced .cp-overlay .cp-box{
       --qm-in:var(--qm-open,none) !important;--qm-out:var(--qm-open,none) !important;transition-timing-function:linear !important;
@@ -1047,7 +1051,13 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
   body.motion-reduced #detailPane.side-sliding,body.motion-reduced #detailPane.side-sliding-close,body.motion-reduced #detailPane.det-max-anim,
   body.motion-reduced .work-items,body.motion-reduced .work-items[hidden],
   body.motion-reduced .ai-fp-batch,body.motion-reduced .ai-fp-batch[hidden],
+  body.motion-reduced .upd-custom-row,body.motion-reduced .upd-custom-row[hidden],
+  body.motion-reduced #thDlgDevBox,body.motion-reduced #thDlgDevBox[hidden],
+  body.motion-reduced #hostsDlgDevBox,body.motion-reduced #hostsDlgDevBox[hidden],
+  body.motion-reduced .qdlg-stage,
   body.motion-reduced table.ai-fp-table tbody tr:not(.vpad){transition:none !important} /* ssot-allow: 无障碍强制降级 */
+  body.motion-reduced .qdlg-sk-bar,body.motion-reduced .qdlg-sk-card{animation:none;background:var(--bg3)}
+  body.motion-reduced .qdlg-sk,body.motion-reduced .qdlg-fade{animation:none;opacity:1}
   body.motion-reduced .wb-enter,body.motion-reduced .wb-leave,body.motion-reduced .ltab-enter,body.motion-reduced .ltab-leave{animation:none !important} /* ssot-allow: 无障碍强制降级 */
   body.motion-reduced #rcTip{transition:none;transform:none}
   body.motion-reduced .btn:active,body.motion-reduced .qicon:active,body.motion-reduced .tb:active,body.motion-reduced .cert-tab:active,body.motion-reduced .qsel-btn:active,body.motion-reduced .fontpick-btn:active,body.motion-reduced .ai-modelbtn:active{transform:none}
@@ -1197,7 +1207,14 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     body[data-motion="system"] .sslradio,body[data-motion="system"] .sslradio::after,
     body[data-motion="system"] .ai-fp-list.is-fade,
     body[data-motion="system"] .ai-fp-batch,body[data-motion="system"] .ai-fp-batch[hidden],
+    body[data-motion="system"] .upd-custom-row,body[data-motion="system"] .upd-custom-row[hidden],
+    body[data-motion="system"] #thDlgDevBox,body[data-motion="system"] #thDlgDevBox[hidden],
+    body[data-motion="system"] #hostsDlgDevBox,body[data-motion="system"] #hostsDlgDevBox[hidden],
+    body[data-motion="system"] .qdlg-stage,
+    body[data-motion="system"] .qdlg-sk,body[data-motion="system"] .qdlg-fade,
+    body[data-motion="system"] .qdlg-sk-bar,body[data-motion="system"] .qdlg-sk-card,
     body[data-motion="system"] table.ai-fp-table tbody tr:not(.vpad){transition:none !important;animation:none !important} /* ssot-allow: 无障碍强制降级 */
+    body[data-motion="system"] .qdlg-sk{opacity:1}
   }
 
 
@@ -1430,6 +1447,7 @@ input.qtime-hidden{display:none}
 .qdec-meta{color:var(--fg3);font-size:var(--fs-1)}
 .qdec-warn{padding:6px 12px;color:var(--orange);font-size:var(--fs-1);border-bottom:1px solid var(--line)}
 .qdec-err{padding:4px 12px;color:var(--red);font-size:var(--fs-1)}
+.qdec-err-hint{padding:2px 12px 8px;color:var(--fg3);font-size:var(--fs-1);line-height:1.5}
 .qdec-frame{border-bottom:1px solid var(--line);padding:4px 0}
 .qdec-frame-hd{padding:4px 12px;font-size:var(--fs-1);color:var(--fg3)}
 .qdec-sec-hd{padding:8px 12px 4px;font-size:var(--fs-1);font-weight:600;color:var(--fg2)}
@@ -1607,29 +1625,42 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .u-mcp-h4-sm{margin:4px 0 0}
   .u-mcp-h4-md{margin:8px 0 0}
   .u-bp-parts{padding:0;border:0}
-  .u-updet-body{min-height:180px}
-  .u-updet-list{min-height:160px;max-height:340px}
+  .u-updet-body{min-height:0;flex:1 1 auto}
+  .u-updet-list{flex:1 1 auto;min-height:0;max-height:none}
   #rpRuleDlg{width:min(520px, calc(100vw - 40px))}
   #ahDlg{width:min(560px, calc(100vw - 40px))}
   #rpDlg{width:min(420px, calc(100vw - 40px))}
   #portDlg{width:min(500px, calc(100vw - 40px))}
   #sslDlg > .bpdlg{width:660px}
   #upModalMask > .bpdlg{width:920px;height:580px;max-width:94vw;max-height:88vh}
-  #upDlg > .bpdlg,#itcDlg > .bpdlg{width:620px}
-  #upDetectDlg > .bpdlg{width:720px;max-width:92vw}
+  #upDlg > .bpdlg{width:620px}
+  #itcDlg{align-items:flex-start;padding-top:var(--qdlg-top-anchor);box-sizing:border-box}
+  #itcDlg > .bpdlg{width:620px;max-height:calc(100vh - var(--qdlg-top-anchor) - 24px)}
+  #upDetectDlg > .bpdlg{width:720px;height:min(420px, calc(100vh - 72px));max-width:92vw}
   #bpPrompt > .bpdlg,#itcPrompt > .bpdlg{width:400px}
 
-  /* ---- 检查更新弹窗（复用 .rpd 视觉外壳） ---- */
-  #updDlg{width:min(640px, calc(100vw - 32px))}
+  /* ---- 检查更新弹窗（复用 .rpd 视觉外壳，固定舒适高度正居中 + 内部统一滚动） ---- */
+  #updDlg{width:min(640px, calc(100vw - 40px));height:min(520px, calc(100vh - 56px));max-height:min(84vh, 640px)}
+  @media (max-height: 600px){
+    #updDlg{height:calc(100vh - 28px);max-height:calc(100vh - 28px)}
+  }
+  #updBody{overflow:hidden;gap:10px}
+  #updStage{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:2px}
+  .upd-recheck-btn.is-loading{opacity:.72}
+  .upd-dl-host{flex:0 0 auto}
+  .upd-dl-host[hidden],.upd-dl-host:empty{display:none}
+  .upd-dl-box[hidden]{display:none}
+  .upd-custom-row[hidden]{display:none}
   .upd-status{display:flex;align-items:center;gap:8px;font-size:var(--fs-2);font-weight:500;color:var(--fg);margin-bottom:10px}
+  .upd-status.is-checking{color:var(--fg2)}
   .upd-status.is-new{color:var(--accent-text)}
   .upd-status.is-ok{color:var(--green)}
   .upd-status.is-err{color:var(--orange)}
   .upd-ver-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);font-size:var(--fs-2)}
   .upd-ver-item{display:flex;align-items:center;gap:6px;color:var(--fg2)}
-  .upd-ver-item code{font-family:var(--font-mono);color:var(--fg);font-weight:600}
+  .upd-ver-item code{font-family:var(--font-mono);color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
   .upd-notes-lbl{font-size:var(--fs-1);color:var(--fg3);margin:8px 0 4px}
-  .upd-notes{max-height:min(260px, 34vh);overflow:auto;margin:0;padding:10px 12px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);font-family:var(--font-ui);font-size:var(--fs-2);line-height:1.6;color:var(--fg2);word-break:break-word;-webkit-user-select:text;user-select:text}
+  .upd-notes{margin:0;padding:10px 12px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);font-family:var(--font-ui);font-size:var(--fs-2);line-height:1.6;color:var(--fg2);word-break:break-word;-webkit-user-select:text;user-select:text}
   .upd-notes>:first-child{margin-top:0}
   .upd-notes>:last-child{margin-bottom:0}
   .upd-md-h{margin:10px 0 6px;line-height:1.35;font-weight:600;color:var(--fg)}
@@ -1655,11 +1686,11 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-md-table th,.upd-md-table td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
   .upd-md-table th{background:var(--bg3);color:var(--fg);font-weight:600}
   .upd-md-chk{vertical-align:middle;margin-right:4px}
-  .upd-assets{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:min(160px, 28vh);overflow:auto}
+  .upd-assets{display:flex;flex-direction:column;gap:6px;margin-top:6px}
   .upd-asset{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:6px 10px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);font-size:var(--fs-2);flex-shrink:0}
   .upd-asset.is-rec{border-color:var(--accent)}
   .upd-asset-name{flex:1 1 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
-  .upd-asset-size{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);font-family:var(--font-mono)}
+  .upd-asset-size{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
   .upd-rec-tag{flex:0 0 auto;font-size:var(--fs-1);padding:1px 6px;border-radius:var(--r-sm);background:var(--hover);color:var(--accent-text)}
   .upd-other{margin-top:8px}
   .upd-other.qfold > summary.upd-other-sum{display:flex;width:100%;box-sizing:border-box;font-family:var(--font-ui);font-size:var(--fs-1);color:var(--fg3);cursor:pointer;padding:2px 4px;margin:0}
@@ -1672,7 +1703,7 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-checksum-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:6px;border-top:1px solid var(--line);font-size:var(--fs-1)}
   .upd-checksum-lbl{color:var(--fg3)}
   .upd-checksum-btn{background:none;border:0;padding:0;font-family:var(--font-mono);font-size:var(--fs-1);color:var(--accent-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-  .upd-src-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:6px 8px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line)}
+  .upd-src-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);flex:0 0 auto}
   .upd-src-lbl{font-size:var(--fs-1);color:var(--fg3);flex:0 0 auto}
   .qseg.upd-src-tabs{padding:2px}
   .qseg.upd-src-tabs .qseg-btn{height:22px;padding:0 9px;font-size:var(--fs-1)}
@@ -1680,12 +1711,12 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-custom-row{display:flex;align-items:center;gap:6px;width:100%;margin-top:4px}
   .upd-custom-inp{flex:1 1 auto;min-width:0;height:26px;font-family:var(--font-mono);font-size:var(--fs-1)}
   .upd-asset-acts{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;margin-left:auto}
-  .upd-dl-box{margin-top:10px;padding:9px 10px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+  .upd-dl-box{padding:9px 10px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
   .upd-dl-box.is-done{border-color:var(--green)}
   .upd-dl-box.is-err{border-color:var(--orange)}
   .upd-dl-head{display:flex;align-items:center;gap:8px;font-size:var(--fs-1);color:var(--fg)}
   .upd-dl-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-weight:600}
-  .upd-dl-tag{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3)}
+  .upd-dl-tag{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);font-variant-numeric:tabular-nums}
   .upd-dl-tag.is-ok{color:var(--green);font-weight:600}
   .upd-dl-prog{display:block;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;appearance:none;-webkit-appearance:none;background:var(--bg3)}
   .upd-dl-prog::-webkit-progress-bar{background:var(--bg3);border-radius:999px}
@@ -1693,7 +1724,7 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-dl-box.is-done .upd-dl-prog::-webkit-progress-value{background:var(--green)}
   .upd-dl-prog::-moz-progress-bar{background:var(--accent);border-radius:999px}
   .upd-dl-box.is-done .upd-dl-prog::-moz-progress-bar{background:var(--green)}
-  .upd-dl-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-1);color:var(--fg2)}
+  .upd-dl-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-1);color:var(--fg2);font-variant-numeric:tabular-nums}
   .upd-dl-path{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--fg3);word-break:break-all;-webkit-user-select:text;user-select:text}
   .upd-dl-foot{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
   #updDlg .rpd-foot{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}

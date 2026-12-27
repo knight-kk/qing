@@ -55,3 +55,44 @@ func TestSummaryDropsBodyBase64(t *testing.T) {
 		t.Fatalf("原 Flow 的 base64 被改了：%q / %q", f.ReqBodyBase64, f.RespBodyBase64)
 	}
 }
+
+func TestSummaryPreservesRespSnapshotFlags(t *testing.T) {
+	orig := &RespSnapshot{StatusCode: 200, Body: "orig-body"}
+	draft := &RespSnapshot{StatusCode: 201, Body: "draft-body"}
+	withBoth := &Flow{
+		ID:        "f-bp-1",
+		RespOrig:  orig,
+		RespDraft: draft,
+	}
+
+	s := withBoth.Summary()
+	if s.RespOrig != nil || s.RespDraft != nil {
+		t.Fatalf("Summary 不应携带快照本体：orig=%v draft=%v", s.RespOrig, s.RespDraft)
+	}
+	if !s.HasRespOrig || !s.HasRespDraft {
+		t.Fatalf("Summary 应保留快照存在性标记：hasOrig=%v hasDraft=%v", s.HasRespOrig, s.HasRespDraft)
+	}
+
+	as := withBoth.ArchiveSummary()
+	if as.RespOrig != nil || as.RespDraft != nil {
+		t.Fatalf("ArchiveSummary 不应携带快照本体：orig=%v draft=%v", as.RespOrig, as.RespDraft)
+	}
+	if !as.HasRespOrig || !as.HasRespDraft {
+		t.Fatalf("ArchiveSummary 应保留快照存在性标记：hasOrig=%v hasDraft=%v", as.HasRespOrig, as.HasRespDraft)
+	}
+
+	if withBoth.RespOrig != orig || withBoth.RespDraft != draft {
+		t.Fatalf("原 Flow 快照指针不应被修改")
+	}
+	if withBoth.HasRespOrig || withBoth.HasRespDraft {
+		t.Fatalf("原 Flow 的派生标记不应被原地写入")
+	}
+
+	empty := &Flow{ID: "f-bp-empty"}
+	es := empty.Summary()
+	ea := empty.ArchiveSummary()
+	if es.HasRespOrig || es.HasRespDraft || ea.HasRespOrig || ea.HasRespDraft {
+		t.Fatalf("无快照时标记应均为 false：sum=(%v,%v) arch=(%v,%v)",
+			es.HasRespOrig, es.HasRespDraft, ea.HasRespOrig, ea.HasRespDraft)
+	}
+}

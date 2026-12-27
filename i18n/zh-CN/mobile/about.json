@@ -115,6 +115,7 @@
   "mobile.about.src_name_github_raw": "GitHub Raw",
   "mobile.about.src_name_jsdelivr_cdn": "国内 CDN (jsDelivr)",
   "mobile.about.src_name_jsdelivr_fastly": "国内 CDN (Fastly)",
+  "mobile.about.src_name_jsdelivr_gcore": "国内 CDN (Gcore)",
   "mobile.about.src_name_mirror": "公益加速镜像",
   "mobile.about.src_name_pages": "GitHub Pages",
   "mobile.about.title": "关于",

@@ -64,21 +64,22 @@ class _AutoHighlightPageState extends State<AutoHighlightPage> {
       _loading = true;
       _loadError = null;
     });
-    final data = await widget.ctrl.api.fetchAutoHighlightOrNull();
-    if (!mounted) return;
-    if (data == null) {
+    try {
+      final data = await widget.ctrl.api.fetchAutoHighlightChecked();
+      if (!mounted) return;
+      setState(() {
+        _cfg = data;
+        _loaded = true;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _loaded = false;
-        _loadError = AppLocalizations.of(context)!.highlightLoadErrLock;
+        _loadError = e.toString();
       });
-      return;
     }
-    setState(() {
-      _cfg = data;
-      _loaded = true;
-      _loading = false;
-    });
   }
 
   Future<bool> _save() async {

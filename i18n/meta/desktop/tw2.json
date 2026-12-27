@@ -41,12 +41,6 @@
       "web"
     ]
   },
-  "desktop.tw2.algo_url_params": {
-    "desc": "URL 参数视图",
-    "platforms": [
-      "web"
-    ]
-  },
   "desktop.tw2.algo_xml_fmt": {
     "desc": "XML 格式化",
     "platforms": [
@@ -295,12 +289,6 @@
   },
   "desktop.tw2.ms_val": {
     "desc": "毫秒：{val}",
-    "platforms": [
-      "web"
-    ]
-  },
-  "desktop.tw2.no_query_params": {
-    "desc": "（没有查询参数）",
     "platforms": [
       "web"
     ]

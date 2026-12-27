@@ -12,6 +12,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"hash"
 	"net/http"
@@ -25,30 +26,71 @@ import (
 
 // codecReq 是 /api/codec 的请求体。
 type codecReq struct {
-	Op       string `json:"op"`       // hash | hmac | encode | decode | encrypt | decrypt
-	Algo     string `json:"algo"`     // md5|sha1|…|base64|url|hex|html|unicode|aes|des|3des
-	Input    string `json:"input"`    // 文本输入
-	InputB64 string `json:"inputB64"` // 二进制输入（优先于 Input）
-	Key      string `json:"key"`      // HMAC 密钥 / 对称密钥
-	KeyB64   string `json:"keyB64"`
-	IV       string `json:"iv"`
-	IVB64    string `json:"ivB64"`
-	Mode     string `json:"mode"`    // cbc|ecb|cfb|ofb|ctr|gcm
-	Padding  string `json:"padding"` // pkcs7|none
-	Charset  string `json:"charset"` // utf-8|ascii|iso-8859-1|utf-16le|utf-16be
+	Op             string `json:"op"`             // hash | hash_all | hmac | hmac_all | jwt_verify | encode | decode | encrypt | decrypt
+	Algo           string `json:"algo"`           // md5|sha1|…|base64|url|hex|html|unicode|aes|des|3des
+	Input          string `json:"input"`          // 文本输入
+	InputB64       string `json:"inputB64"`       // 二进制输入（优先于 Input）
+	InputEncoding  string `json:"inputEncoding"`  // utf-8|hex|base64（可选；解密默认 base64）
+	OutputEncoding string `json:"outputEncoding"` // base64|hex（对称加密输出编码，默认 base64）
+	Key            string `json:"key"`            // HMAC 密钥 / 对称密钥 / JWT 密钥
+	KeyB64         string `json:"keyB64"`
+	KeyEncoding    string `json:"keyEncoding"` // utf-8|hex|base64|base64url
+	IV             string `json:"iv"`
+	IVB64          string `json:"ivB64"`
+	IVEncoding     string `json:"ivEncoding"` // utf-8|hex|base64
+	Mode           string `json:"mode"`       // cbc|ecb|cfb|ofb|ctr|gcm
+	Padding        string `json:"padding"`    // pkcs7|none
+	Charset        string `json:"charset"`    // utf-8|ascii|iso-8859-1|utf-16le|utf-16be
+}
+
+// allHashAlgos 是 hash_all / hmac_all 统一输出的 8 种摘要算法顺序。
+var allHashAlgos = []string{
+	"md5", "sha1", "sha224", "sha256", "sha384", "sha512", "sha512_224", "sha512_256",
 }
 
 // handleCodec 是统一的编解码端点。
 //
 // 为什么把二十多个算法塞进一个端点：菜单里 7 个二级共 20+ 项，一个端点 + op/algo
-// 两个参数就能全覆盖；前端只需要一个通用窗口，新增算法不用再动路由。
+// 两个参数就能全覆盖；新增算法无需再动路由。
 func (a *Server) handleCodec(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
 	var in codecReq
-	if !decodeJSONBody(w, r, 16<<20, &in) {
+	if !decodeJSONBody(w, r, 64<<20, &in) {
+		return
+	}
+	op := strings.ToLower(strings.TrimSpace(in.Op))
+	switch op {
+	case "hash_all":
+		hashes, err := runHashAll(in)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hashes": hashes})
+		return
+	case "hmac_all":
+		hashes, err := runHMACAll(in)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hashes": hashes})
+		return
+	case "jwt_verify":
+		res, err := runJWTVerify(in)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"valid":       res.Valid,
+			"alg":         res.Alg,
+			"expectedSig": res.ExpectedSig,
+		})
 		return
 	}
 	out, err := runCodec(in)
@@ -57,6 +99,129 @@ func (a *Server) handleCodec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
+}
+
+type jwtVerifyResult struct {
+	Valid       bool
+	Alg         string
+	ExpectedSig string
+}
+
+func runHashAll(in codecReq) (map[string]string, error) {
+	inputBytes, err := codecInputBytes(in)
+	if err != nil {
+		return nil, err
+	}
+	res := make(map[string]string, len(allHashAlgos))
+	for _, algo := range allHashAlgos {
+		h, herr := newHash(algo)
+		if herr != nil {
+			return nil, herr
+		}
+		_, _ = h.Write(inputBytes)
+		res[algo] = hex.EncodeToString(h.Sum(nil))
+	}
+	return res, nil
+}
+
+func runHMACAll(in codecReq) (map[string]string, error) {
+	inputBytes, err := codecInputBytes(in)
+	if err != nil {
+		return nil, err
+	}
+	keyBytes, kerr := codecKeyBytes(in)
+	if kerr != nil {
+		return nil, kerr
+	}
+	if len(keyBytes) == 0 {
+		return nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreCodecHmacNeedKey))
+	}
+	res := make(map[string]string, len(allHashAlgos))
+	for _, algo := range allHashAlgos {
+		factory, ferr := newHashFactory(algo)
+		if ferr != nil {
+			return nil, ferr
+		}
+		mac := hmac.New(factory, keyBytes)
+		_, _ = mac.Write(inputBytes)
+		res[algo] = hex.EncodeToString(mac.Sum(nil))
+	}
+	return res, nil
+}
+
+func runJWTVerify(in codecReq) (jwtVerifyResult, error) {
+	tok := strings.TrimSpace(in.Input)
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return jwtVerifyResult{}, fmt.Errorf("%s", "invalid JWT format: expected 3 dot-separated segments")
+	}
+	hdrBytes, err := decodeBase64Flexible(parts[0])
+	if err != nil {
+		return jwtVerifyResult{}, fmt.Errorf("decode JWT header failed: %w", err)
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(hdrBytes, &hdr); err != nil {
+		return jwtVerifyResult{}, fmt.Errorf("parse JWT header JSON failed: %w", err)
+	}
+	alg := strings.ToUpper(strings.TrimSpace(hdr.Alg))
+	var factory func() hash.Hash
+	switch alg {
+	case "HS256":
+		factory = sha256.New
+	case "HS384":
+		factory = sha512.New384
+	case "HS512":
+		factory = sha512.New
+	default:
+		return jwtVerifyResult{Alg: alg}, fmt.Errorf("unsupported JWT signing algorithm: %s (only HS256/HS384/HS512)", alg)
+	}
+	keyBytes, kerr := codecKeyBytes(in)
+	if kerr != nil {
+		return jwtVerifyResult{Alg: alg}, kerr
+	}
+	if len(keyBytes) == 0 {
+		return jwtVerifyResult{Alg: alg}, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreCodecMissingKey))
+	}
+	gotSig, err := decodeBase64Flexible(parts[2])
+	if err != nil {
+		return jwtVerifyResult{Alg: alg}, fmt.Errorf("decode JWT signature failed: %w", err)
+	}
+	mac := hmac.New(factory, keyBytes)
+	_, _ = mac.Write([]byte(parts[0] + "." + parts[1]))
+	expected := mac.Sum(nil)
+	return jwtVerifyResult{
+		Valid:       hmac.Equal(gotSig, expected),
+		Alg:         alg,
+		ExpectedSig: base64.RawURLEncoding.EncodeToString(expected),
+	}, nil
+}
+
+func decodeBase64Flexible(raw string) ([]byte, error) {
+	s := strings.NewReplacer("\r", "", "\n", "", " ", "", "\t", "").Replace(strings.TrimSpace(raw))
+	s = strings.NewReplacer("-", "+", "_", "/").Replace(s)
+	if m := len(s) % 4; m != 0 {
+		s += strings.Repeat("=", 4-m)
+	}
+	return base64.StdEncoding.DecodeString(s)
+}
+
+func decodeHexFlexible(raw string) ([]byte, error) {
+	s := strings.NewReplacer(" ", "", "\r", "", "\n", "", "\t", "", ":", "", "-", "").Replace(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "0x", ""), "0X", "")
+	return hex.DecodeString(s)
+}
+
+func decodeByEncoding(raw, enc, charset string) ([]byte, error) {
+	switch strings.ToLower(strings.TrimSpace(enc)) {
+	case "hex":
+		return decodeHexFlexible(raw)
+	case "base64", "b64", "base64url":
+		return decodeBase64Flexible(raw)
+	default:
+		return encodeCharset(raw, charset)
+	}
 }
 
 // runCodec 是 handleCodec 的纯函数部分（便于单测）。
@@ -107,11 +272,22 @@ func runCodec(in codecReq) (string, error) {
 	}
 }
 
-// codecInputBytes 取输入字节：inputB64 优先（二进制场景），否则按 charset 编文本。
+// codecInputBytes 取输入字节：inputB64 优先（二进制场景），否则按 inputEncoding / charset 解码。
 func codecInputBytes(in codecReq) ([]byte, error) {
 	if strings.TrimSpace(in.InputB64) != "" {
-		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.InputB64))
+		b, err := decodeBase64Flexible(in.InputB64)
 		if err != nil {
+			return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecInputB64Fail, "err", err), err)
+		}
+		return b, nil
+	}
+	enc := strings.ToLower(strings.TrimSpace(in.InputEncoding))
+	if enc == "hex" || enc == "base64" || enc == "b64" || enc == "base64url" {
+		b, err := decodeByEncoding(in.Input, enc, in.Charset)
+		if err != nil {
+			if enc == "hex" {
+				return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecHexFail, "err", err), err)
+			}
 			return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecInputB64Fail, "err", err), err)
 		}
 		return b, nil
@@ -121,8 +297,19 @@ func codecInputBytes(in codecReq) ([]byte, error) {
 
 func codecKeyBytes(in codecReq) ([]byte, error) {
 	if strings.TrimSpace(in.KeyB64) != "" {
-		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.KeyB64))
+		b, err := decodeBase64Flexible(in.KeyB64)
 		if err != nil {
+			return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecKeyB64Fail, "err", err), err)
+		}
+		return b, nil
+	}
+	enc := strings.ToLower(strings.TrimSpace(in.KeyEncoding))
+	if enc == "hex" || enc == "base64" || enc == "b64" || enc == "base64url" {
+		b, err := decodeByEncoding(in.Key, enc, in.Charset)
+		if err != nil {
+			if enc == "hex" {
+				return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecHexFail, "err", err), err)
+			}
 			return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecKeyB64Fail, "err", err), err)
 		}
 		return b, nil
@@ -303,7 +490,7 @@ func runBlockCipher(block cipher.Block, in codecReq, inputBytes []byte, encrypt 
 			return "", fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreCodecGcmNonce, "need", gcm.NonceSize(), "n", len(iv)))
 		}
 		if encrypt {
-			return base64.StdEncoding.EncodeToString(gcm.Seal(nil, iv, inputBytes, nil)), nil
+			return formatCipherOutput(gcm.Seal(nil, iv, inputBytes, nil), in.OutputEncoding), nil
 		}
 		out, oerr := gcm.Open(nil, iv, inputBytes, nil)
 		if oerr != nil {
@@ -368,22 +555,40 @@ func runBlockCipher(block cipher.Block, in codecReq, inputBytes []byte, encrypt 
 			out = un
 		}
 		if encrypt {
-			return base64.StdEncoding.EncodeToString(out), nil
+			return formatCipherOutput(out, in.OutputEncoding), nil
 		}
 		return string(out), nil
 	}
 	return "", fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreCodecBadMode, "mode", mode))
 }
 
+func formatCipherOutput(data []byte, enc string) string {
+	if strings.EqualFold(strings.TrimSpace(enc), "hex") {
+		return hex.EncodeToString(data)
+	}
+	return base64.StdEncoding.EncodeToString(data)
+}
+
 func codecIVBytes(in codecReq) ([]byte, error) {
 	if strings.TrimSpace(in.IVB64) != "" {
-		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.IVB64))
+		b, err := decodeBase64Flexible(in.IVB64)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecIvB64Fail, "err", err), err)
 		}
 		return b, nil
 	}
+	enc := strings.ToLower(strings.TrimSpace(in.IVEncoding))
 	if strings.TrimSpace(in.IV) != "" {
+		if enc == "hex" || enc == "base64" || enc == "b64" || enc == "base64url" {
+			b, err := decodeByEncoding(in.IV, enc, in.Charset)
+			if err != nil {
+				if enc == "hex" {
+					return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecHexFail, "err", err), err)
+				}
+				return nil, fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreCodecIvB64Fail, "err", err), err)
+			}
+			return b, nil
+		}
 		return []byte(in.IV), nil
 	}
 	return nil, nil

@@ -1,8 +1,21 @@
 {
+  "err.action_failed_with_reason": "{action} failed ({reason})",
+  "err.cat_aborted": "Request canceled",
+  "err.cat_decode": "Invalid response",
+  "err.cat_http": "HTTP {status}",
+  "err.cat_timeout": "Request timed out",
+  "err.cat_timeout_sec": "Timed out ({sec}s)",
+  "err.cat_transport": "Connection failed",
+  "err.cat_unconfigured": "Target not configured",
   "err.core_disconnected": "Core disconnected: {msg}",
+  "err.init_flows_failed": "Failed to load initial flows ({err})",
   "err.invalid_json": "Request body is not valid JSON",
   "err.invalid_json_response": "Response is not valid JSON",
   "err.invalid_locale": "Unsupported locale mode: {mode}",
   "err.invalid_png": "Invalid PNG data",
-  "err.method_not_allowed": "Method not allowed"
+  "err.method_not_allowed": "Method not allowed",
+  "err.summary_with_detail": "{category}: {detail}",
+  "err.target_collab_desktop": "Desktop ({addr})",
+  "err.target_collab_unset": "Desktop",
+  "err.target_local_core": "Local core"
 }

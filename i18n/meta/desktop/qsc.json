@@ -527,6 +527,14 @@
   "desktop.qsc.pick_one_flow": {
     "desc": "未选中会话时触发快捷键提示"
   },
+  "desktop.qsc.scope_flow_list_only": {
+    "desc": "快捷键作用域检查提示：仅实时抓包或历史批次会话列表页签可用",
+    "dynamic": true
+  },
+  "desktop.qsc.scope_live_only": {
+    "desc": "快捷键作用域检查提示：仅实时抓包页签可用",
+    "dynamic": true
+  },
   "desktop.qsc.single_flow_only": {
     "desc": "多选会话时触发单会话快捷键提示"
   },

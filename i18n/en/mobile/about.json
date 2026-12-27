@@ -115,6 +115,7 @@
   "mobile.about.src_name_github_raw": "GitHub Raw",
   "mobile.about.src_name_jsdelivr_cdn": "jsDelivr CDN",
   "mobile.about.src_name_jsdelivr_fastly": "jsDelivr Fastly",
+  "mobile.about.src_name_jsdelivr_gcore": "CN CDN (Gcore)",
   "mobile.about.src_name_mirror": "Public Mirror",
   "mobile.about.src_name_pages": "GitHub Pages",
   "mobile.about.title": "About",

@@ -15,7 +15,7 @@ let _mcpVisBound = false;
 
 async function mcpFetchStatus(){
   try{
-    const r = await fetch(CORE + '/api/mcp', {headers: {Accept: 'application/json'}});
+    const r = await coreFetch(CORE + '/api/mcp', {headers: {Accept: 'application/json'}});
     if(!r.ok) return null;
     return await r.json();
   }catch(e){ return null; }
@@ -204,7 +204,7 @@ function mcpAiRender(st){
 }
 
 async function mcpAiPost(body){
-  const r = await fetch(CORE + '/api/mcp/ai-independent', {
+  const r = await coreFetch(CORE + '/api/mcp/ai-independent', {
     method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {}),
   });
   if(!r.ok){ const j = await r.json().catch(()=>({})); toast(j.error || QI18N.t('common.save_failed', { msg: '' })); return null; }
@@ -220,7 +220,7 @@ async function mcpAiSetFeature(key, on){
 }
 async function mcpAiEndSession(id){
   try{
-    const r = await fetch(CORE + '/api/mcp/ai-sessions?id=' + encodeURIComponent(id), {method:'DELETE', headers:{'Content-Type':'application/json'}});
+    const r = await coreFetch(CORE + '/api/mcp/ai-sessions?id=' + encodeURIComponent(id), {method:'DELETE', headers:{'Content-Type':'application/json'}});
     if(!r.ok){ toast(QI18N.t('tm.end_fail')); return; }
     mcpWinRender();
   }catch(e){ toast(QI18N.t('tm.end_fail')); }
@@ -231,7 +231,7 @@ async function mcpAiClear(){
   _mcpAiClearBusy = true;
   try{
     if(!await openConfirm({ text: QI18N.t('tm.clear_ai_confirm'), okText: QI18N.t('jank.clear_btn') })) return;
-    const r = await fetch(CORE + '/api/mcp/ai-independent/rules', {method:'DELETE', headers:{'Content-Type':'application/json'}});
+    const r = await coreFetch(CORE + '/api/mcp/ai-independent/rules', {method:'DELETE', headers:{'Content-Type':'application/json'}});
     const j = await r.json().catch(()=>({}));
     toast(r.ok ? QI18N.t('tm.cleared_ai_n', { n: j.cleared || 0 }) : QI18N.t('tm.clear_fail'));
     mcpWinRender();
@@ -290,7 +290,7 @@ function mcpDevRender(list){
       const d = _mcpDevs[Number(el.getAttribute('data-devpin'))];
       if(!d) return;
       try{
-        const r = await fetch(CORE + '/api/devices', {
+        const r = await coreFetch(CORE + '/api/devices', {
           method:'PUT', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ id: d.id, pinned: !d.pinned }),
         });
@@ -306,7 +306,7 @@ function mcpDevRender(list){
       const d = _mcpDevs[Number(el.getAttribute('data-devname'))];
       if(!d) return;
       try{
-        const r = await fetch(CORE + '/api/devices', {
+        const r = await coreFetch(CORE + '/api/devices', {
           method:'PUT', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ id: d.id, name: el.value.trim() }),
         });
@@ -324,7 +324,7 @@ function mcpDevRender(list){
 async function mcpAiOpenDevices(){
   _mcpDevFiltered = false;
   let list = [];
-  try{ const r = await fetch(CORE + '/api/devices', {cache:'no-store'}); if(r.ok) list = await r.json(); }catch(e){}
+  try{ const r = await coreFetch(CORE + '/api/devices', {cache:'no-store'}); if(r.ok) list = await r.json(); }catch(e){}
   mcpDevRender(list);
 }
 
@@ -333,7 +333,7 @@ async function mcpDevRefresh(){
   if(btn){ btn.disabled = true; btn.textContent = QI18N.t('tm.refreshing'); }
   try{
     // 写接口必须带 application/json（后端 csrfGuard 要求，否则 415）
-    const r = await fetch(CORE + '/api/devices/sync', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+    const r = await coreFetch(CORE + '/api/devices/sync', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
     const j = await r.json().catch(()=>({}));
     if(!r.ok){ toast(j.error || QI18N.t('tm.refresh_fail')); return; }
     _mcpDevFiltered = true;
@@ -350,8 +350,8 @@ async function mcpDevRefresh(){
 
 async function mcpAiOpenRules(){
   let rules = [], touched = null;
-  try{ const r = await fetch(CORE + '/api/mcp/ai-independent/rules', {cache:'no-store'}); if(r.ok) rules = await r.json(); }catch(e){}
-  try{ const r2 = await fetch(CORE + '/api/mcp/ai-touched', {cache:'no-store'}); if(r2.ok) touched = await r2.json(); }catch(e){}
+  try{ const r = await coreFetch(CORE + '/api/mcp/ai-independent/rules', {cache:'no-store'}); if(r.ok) rules = await r.json(); }catch(e){}
+  try{ const r2 = await coreFetch(CORE + '/api/mcp/ai-touched', {cache:'no-store'}); if(r2.ok) touched = await r2.json(); }catch(e){}
   const featNames = {};
   ((_mcpAi && _mcpAi.features) || []).forEach(f => { featNames[f.key] = f.nameCn; });
   const groups = {};
@@ -384,7 +384,7 @@ async function mcpAiOpenRules(){
       el._mcpBusy = true;
       try{
         if(!await openConfirm({ text: QI18N.t('tm.del_ai_rule_confirm'), okText: QI18N.t('common.delete') })) return;
-        const r = await fetch(CORE + '/api/mcp/ai-independent/rules?feature=' + encodeURIComponent(feat)
+        const r = await coreFetch(CORE + '/api/mcp/ai-independent/rules?feature=' + encodeURIComponent(feat)
           + '&id=' + encodeURIComponent(id), {method:'DELETE', headers:{'Content-Type':'application/json'}});
         if(!r.ok){ toast(QI18N.t('tm.del_fail_short')); return; }
         toast(QI18N.t('bp.deleted_one'));
@@ -400,7 +400,7 @@ async function mcpAiOpenRules(){
       el._mcpBusy = true;
       try{
         if(!await openConfirm({ text: QI18N.t('tm.revert_ai_confirm'), okText: QI18N.t('fa.restore') })) return;
-        const r = await fetch(CORE + '/api/mcp/ai-independent/revert', {
+        const r = await coreFetch(CORE + '/api/mcp/ai-independent/revert', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ feature: feat, ruleId: id }),
         });
@@ -414,7 +414,7 @@ async function mcpAiOpenRules(){
 
 async function mcpAiProxyDialog(){
   let info = {};
-  try{ const r = await fetch(CORE + '/api/mcp/ai-proxy', {cache:'no-store'}); if(r.ok) info = await r.json(); }catch(e){}
+  try{ const r = await coreFetch(CORE + '/api/mcp/ai-proxy', {cache:'no-store'}); if(r.ok) info = await r.json(); }catch(e){}
   const html = '<div class="mcp-ai-proxy-tip">'
     + QI18N.t('tm.ai_proxy_desc') + '</div>'
     + '<div class="mcp-ai-proxy-row">'
@@ -432,7 +432,7 @@ async function mcpAiProxyDialog(){
     const on = document.getElementById('mcpAiProxyOn').checked;
     const port = parseInt(document.getElementById('mcpAiProxyPort').value, 10) || 0;
     try{
-      const r = await fetch(CORE + '/api/mcp/ai-proxy', {
+      const r = await coreFetch(CORE + '/api/mcp/ai-proxy', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ enabled: on, port: port }),
       });
@@ -456,7 +456,7 @@ async function aiIndepPaintStrip(){
   const feat = aiIndepPageFeature();
   if(!feat) return;
   let st = null;
-  try{ const r = await fetch(CORE + '/api/mcp/ai-independent', {cache:'no-store'}); if(r.ok) st = await r.json(); }catch(e){}
+  try{ const r = await coreFetch(CORE + '/api/mcp/ai-independent', {cache:'no-store'}); if(r.ok) st = await r.json(); }catch(e){}
   const f = st && (st.features || []).find(x => x.key === feat);
   let el = document.getElementById('aiIndepStrip');
   if(!f || !st.enabled || !(f.count > 0)){ if(el) el.remove(); return; }
@@ -464,7 +464,7 @@ async function aiIndepPaintStrip(){
   const devs = (st.devices || []).filter(d => d.rules > 0).map(d => mcpAiDevName(d));
   let touched = 0;
   try{
-    const r2 = await fetch(CORE + '/api/mcp/ai-touched', {cache:'no-store'});
+    const r2 = await coreFetch(CORE + '/api/mcp/ai-touched', {cache:'no-store'});
     if(r2.ok){ const j = await r2.json(); touched = ((j.touched || {})[feat] || []).length; }
   }catch(e){}
   el.textContent = QI18N.t('tm.ai_banner_txt', { n: f.count })

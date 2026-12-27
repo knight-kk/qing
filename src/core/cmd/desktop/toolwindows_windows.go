@@ -133,4 +133,5 @@ func closeToolWindowsNow() {
 	grpcWin.closeNow()
 	protobufWin.closeNow()
 	diffWin.closeNow()
+	closeToolPageWindowsNow()
 }

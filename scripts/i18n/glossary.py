@@ -24,7 +24,7 @@ def render_glossary_md(entries: list[dict[str, str]]) -> str:
         "",
         "# qing 多语言核心术语对照表（5 语种）",
         "",
-        "> 风格：对标 Reqable / Proxyman 行业通用专业术语；品牌名统一保持 `qing`（不翻译）。",
+        "> 风格：遵循行业通用网络调试与抓包专业术语；品牌名统一保持 `qing`（不翻译）。",
         "",
         "| 中文基线（zh-CN） | 繁体中文（zh-TW） | English（en） | 日本語（ja） | 한국어（ko） | 备注 |",
         "|---|---|---|---|---|---|",

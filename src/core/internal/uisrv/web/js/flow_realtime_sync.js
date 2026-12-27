@@ -65,30 +65,40 @@ async function loadInitialFlows(){
     // ：**不再传 limit** ⇒ 一次取回内核已保留的**全部**摘要
     // （上限仍由内核 maxFlows 兜着，默认 50000，属性能护栏、不是分页）。
     // 分页（「载入更早」按钮 + 哨兵自动续拉）已随本需求移除；resetOlder 仍调以复位游标状态。
-    const res = await fetch(CORE + '/api/flows');
-    if(res.ok){
-      state.coreOnline = true;
-      const data = await res.json();
-      // 防御：内核在无数据时可能返回 null，统一归一化为数组
-      state.flows = Array.isArray(data) ? data : [];
-      // ：与 SSE 增量路径**同口径**夹紧内存上限 ——
-      // 配置若没拉到（MAX_STATE 兜底 3000），首屏一次取全量可能越界 ⇒ 从头（最旧）裁掉。
-      if(state.flows.length > stateCap()) state.flows.splice(0, state.flows.length - stateCap());
-      _stateFlowIdxReset();
-      _kernelIds.clear();
-      markKernelFlows(state.flows);   // 内核下发的会话：服务端命中集合对它们生效
-      resetOlder();
-      // 以 REST 快照校准最大 id 与乱序标记（SSE 可能已先到几条）
-      _maxFlowNum = state.flows.reduce((m,f)=>Math.max(m,numId(f.id)),0);
-      // 若内核重启导致序号重新从 1 开始，重置清空水位免得误拦新会话
-      if(_clearedFlowSeq > 0 && (_maxFlowNum === 0 || _maxFlowNum < _clearedFlowSeq)){
-        _clearedFlowSeq = 0;
-      }
-      _orderDirty = false;
-      renderList();
-      return true;
+    const res = await coreFetch('/api/flows', { cache: 'no-store' });
+    if(!res.ok){
+      const err = await coreReadError(res, 'GET', '/api/flows');
+      state.lastCoreProbeError = coreErrText(err);
+      state.lastCoreProbeDiagnostic = err.diagnostic || null;
+      state.coreOnline = false;
+      return false;
     }
-  }catch(e){}
+    state.coreOnline = true;
+    state.lastCoreProbeError = '';
+    state.lastCoreProbeDiagnostic = null;
+    const data = await res.json();
+    // 防御：内核在无数据时可能返回 null，统一归一化为数组
+    state.flows = Array.isArray(data) ? data : [];
+    // ：与 SSE 增量路径**同口径**夹紧内存上限 ——
+    // 配置若没拉到（MAX_STATE 兜底 3000），首屏一次取全量可能越界 ⇒ 从头（最旧）裁掉。
+    if(state.flows.length > stateCap()) state.flows.splice(0, state.flows.length - stateCap());
+    _stateFlowIdxReset();
+    _kernelIds.clear();
+    markKernelFlows(state.flows);   // 内核下发的会话：服务端命中集合对它们生效
+    resetOlder();
+    // 以 REST 快照校准最大 id 与乱序标记（SSE 可能已先到几条）
+    _maxFlowNum = state.flows.reduce((m,f)=>Math.max(m,numId(f.id)),0);
+    // 若内核重启导致序号重新从 1 开始，重置清空水位免得误拦新会话
+    if(_clearedFlowSeq > 0 && (_maxFlowNum === 0 || _maxFlowNum < _clearedFlowSeq)){
+      _clearedFlowSeq = 0;
+    }
+    _orderDirty = false;
+    renderList();
+    return true;
+  }catch(e){
+    state.lastCoreProbeError = coreErrText(e);
+    state.lastCoreProbeDiagnostic = (e && e.diagnostic) ? e.diagnostic : null;
+  }
   state.coreOnline = false;
   return false;
 }
@@ -180,7 +190,7 @@ let _perfLowSecs = 0;
 let _perfDeferred = 0;
 function perfLog(msg, kv){
   try{
-    fetch(CORE + '/api/perf-log', {
+    coreFetch(CORE + '/api/perf-log', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tag: 'perf', kv: Object.assign({ msg: msg }, kv || {}) }),
       keepalive: true,
@@ -769,7 +779,7 @@ function connectStream(){
 let _wasOffline = false;
 async function probeOnline(){
   try{
-    const res = await fetch(CORE + '/api/health', { cache:'no-store' });
+    const res = await coreFetch(CORE + '/api/health', { cache:'no-store' });
     if(res.ok){
       // 未捕获连接徽标 + 原生对话框能力：搭这次请求的车，不另起轮询（probeOnline 本来就 3 秒一次）。
       let hj = null;
@@ -801,6 +811,8 @@ async function probeOnline(){
       }catch(_e){}
       if(!state.coreOnline || _wasOffline){
         state.coreOnline = true;
+        state.lastCoreProbeError = '';
+        state.lastCoreProbeDiagnostic = null;
         if(_wasOffline){
           _wasOffline = false;
           // 重新拉一次列表并建立 SSE
@@ -818,11 +830,13 @@ async function probeOnline(){
         renderList({ preserveAnchor: true });
       }
     } else {
-      throw 0;
+      throw await coreReadError(r, 'GET', '/api/health');
     }
   }catch(e){
     if(state.coreOnline){ _wasOffline = true; }
     state.coreOnline = false;
+    state.lastCoreProbeError = coreErrText(e);
+    state.lastCoreProbeDiagnostic = (e && e.diagnostic) ? e.diagnostic : null;
   }
 }
 

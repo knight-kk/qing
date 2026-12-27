@@ -132,6 +132,7 @@ body.dynassistwin #reDynAssistDlg{
   --qdlg-pad-hd:12px 16px;
   --qdlg-pad-bd:14px 16px;
   --qdlg-pad-ft:12px 16px;
+  --qdlg-top-anchor:clamp(44px, 10vh, 96px);
 }
 .rpd-head, .redlg-head, .bpdlgmask .bpdlg-h, .bpdlg-h, #thDlgMask .thdlg-h, .thdlg-h, #gwDlg .gwd-head, .qr-head{
   padding:var(--qdlg-pad-hd);
@@ -193,12 +194,53 @@ body.dynassistwin #reDynAssistDlg{
   word-break:normal;
 }
 
+/* ==================== 弹窗内容刷新与延迟骨架屏原语 ====================
+   配合 QMOTION.lockBodyHeight / smoothBodyHeight 使用：刷新期间保留旧内容并降透明，
+   首次加载用延迟 --m-micro 淡入的骨架屏占位，避免快请求闪屏。 */
+.qdlg-stage{
+  position:relative;
+  transition:opacity var(--m-fast) var(--ease-enter);
+}
+.qdlg-stage.is-refreshing{
+  opacity:.56;
+  pointer-events:none;
+}
+.qdlg-fade{
+  animation:qmFadeIn var(--m-fast) var(--ease-enter) both;
+}
+.qdlg-sk{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  opacity:0;
+  animation:qmFadeIn var(--m-fast) var(--ease-enter) var(--m-micro) both;
+}
+.qdlg-sk-bar{
+  height:11px;
+  border-radius:var(--r-xs);
+  background:linear-gradient(90deg,var(--bg3) 0%,var(--bg2) 42%,var(--bg3) 84%);
+  background-size:220% 100%;
+  animation:childSkShimmer 1.15s cubic-bezier(.2,.8,.2,1) infinite;
+}
+.qdlg-sk-bar.w35{width:35%}
+.qdlg-sk-bar.w55{width:55%}
+.qdlg-sk-bar.w75{width:75%}
+.qdlg-sk-bar.w100{width:100%}
+.qdlg-sk-card{
+  height:58px;
+  border-radius:var(--r-md);
+  background:linear-gradient(90deg,var(--bg3) 0%,var(--bg2) 42%,var(--bg3) 84%);
+  background-size:220% 100%;
+  animation:childSkShimmer 1.15s cubic-bezier(.2,.8,.2,1) infinite;
+}
+
 /* 矮窗与窄窗轻度响应式紧凑：放宽弹窗可用高度并收紧头尾留白，避免挤压正文 */
 @media (max-height: 600px){
   :root{
     --qdlg-pad-hd:9px 14px;
     --qdlg-pad-bd:10px 14px;
     --qdlg-pad-ft:9px 14px;
+    --qdlg-top-anchor:16px;
   }
   :is(.rpd, .thdlg, .bpdlg, .redlg){
     max-height:calc(100vh - 28px);

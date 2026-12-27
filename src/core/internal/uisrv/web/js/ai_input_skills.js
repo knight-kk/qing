@@ -57,7 +57,7 @@
       const qs = new URLSearchParams();
       if(pid) qs.set('projectId', pid);
       if(force) qs.set('refresh', '1');
-      const r = await fetch(CORE + '/api/ai/skills' + (qs.toString() ? ('?' + qs.toString()) : ''), { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/ai/skills' + (qs.toString() ? ('?' + qs.toString()) : ''), { cache: 'no-store' });
       if(r.ok){
         const j = await r.json();
         st.skills = Array.isArray(j.skills) ? j.skills : [];
@@ -215,7 +215,7 @@
     if(item._kind === 'command'){
       if(item.id === 'clear'){
         if(typeof aiS !== 'undefined' && aiS.conversationId){
-          fetch(CORE + '/api/ai/reset', {
+          coreFetch(CORE + '/api/ai/reset', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ conversationId: aiS.conversationId })
@@ -428,7 +428,7 @@
       if(pid) qs.set('projectId', pid);
       qs.set('limit', '20');
       try{
-        const r = await fetch(CORE + '/api/ai/mentions?' + qs.toString(), { cache: 'no-store' });
+        const r = await coreFetch(CORE + '/api/ai/mentions?' + qs.toString(), { cache: 'no-store' });
         if(seq !== st.fetchSeq || !st.popOpen || st.popMode !== 'mention') return;
         if(!r.ok) return;
         const j = await r.json();
@@ -610,7 +610,7 @@
           if(typeof setAiPost === 'function'){
             await setAiPost({ disabledSkills: disabled });
           }else{
-            const resp = await fetch(CORE + '/api/ai/config', {
+            const resp = await coreFetch(CORE + '/api/ai/config', {
               method: 'POST',
               headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({ disabledSkills: disabled })
@@ -638,7 +638,7 @@
   async function openSkillDir(scope){
     const hintEl = document.getElementById('setAiSkillsHint');
     try{
-      const r = await fetch(CORE + '/api/ai/skills', {
+      const r = await coreFetch(CORE + '/api/ai/skills', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ action: 'open_dir', scope: scope || 'user', projectId: curProjectId() })

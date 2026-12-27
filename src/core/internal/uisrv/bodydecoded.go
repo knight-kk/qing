@@ -23,6 +23,123 @@ import (
 // 「图片过大，请另存为」，而不是把服务端内存吃满。
 const maxDecodedBodyBytes = 64 << 20
 
+// parsePreviewMaxBytes 解析 /body/decoded 的可选 ?maxBytes= 预览字节上限。
+// 合法范围：1 .. maxDecodedBodyBytes；未传或非法时返回 0（表示返回完整正文）。
+func parsePreviewMaxBytes(r *http.Request) int64 {
+	if r == nil {
+		return 0
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("maxBytes"))
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	if n > maxDecodedBodyBytes {
+		return maxDecodedBodyBytes
+	}
+	return n
+}
+
+func applyPreviewHeaders(w http.ResponseWriter, preview bool, total int64) {
+	if !preview {
+		return
+	}
+	w.Header().Set("X-Qing-Body-Preview", "1")
+	if total > 0 {
+		w.Header().Set("X-Qing-Body-Total", strconv.FormatInt(total, 10))
+	}
+}
+
+func trimPreviewTextSlice(body []byte, ct string, preview bool) []byte {
+	if !preview || len(body) == 0 {
+		return body
+	}
+	if !isInlineTextCT(ct) {
+		return body
+	}
+	return proxy.TrimUTF8Boundary(body)
+}
+
+func slicePreviewBytes(body []byte, maxBytes int64, ct string) ([]byte, bool, int64) {
+	total := int64(len(body))
+	if maxBytes <= 0 || total <= maxBytes {
+		return body, false, total
+	}
+	return trimPreviewTextSlice(body[:maxBytes], ct, true), true, total
+}
+
+func decodeSpooledBodyPrefix(path, contentEncoding string, maxBytes int64) ([]byte, bool, int64, int, string) {
+	enc := strings.TrimSpace(contentEncoding)
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil, false, 0, http.StatusNotFound, i18n.TActive(i18n.KeyCoreBodyReadSpoolFail)
+	}
+	defer fh.Close()
+	var fileSize int64
+	if st, serr := fh.Stat(); serr == nil {
+		fileSize = st.Size()
+	}
+	if enc != "" {
+		b, truncated, derr := proxy.DecodeReaderPrefix(fh, enc, maxBytes)
+		if derr == nil {
+			total := int64(len(b))
+			if truncated && fileSize > total {
+				total = fileSize
+			}
+			return b, truncated, total, http.StatusOK, ""
+		}
+		if !errors.Is(derr, proxy.ErrNoContentEncoding) {
+			return nil, false, 0, http.StatusUnprocessableEntity, i18n.TActive(i18n.KeyCoreBodyDecodeFail, "enc", enc)
+		}
+		// 未知/identity 编码回退直接读前 maxBytes 原始字节
+		if _, serr := fh.Seek(0, io.SeekStart); serr != nil {
+			return nil, false, 0, http.StatusNotFound, i18n.TActive(i18n.KeyCoreBodyReadSpoolFail)
+		}
+	}
+	raw, err := io.ReadAll(io.LimitReader(fh, maxBytes+1))
+	if err != nil {
+		return nil, false, 0, http.StatusNotFound, i18n.TActive(i18n.KeyCoreBodyReadSpoolFail)
+	}
+	truncated := int64(len(raw)) > maxBytes
+	if truncated {
+		raw = raw[:maxBytes]
+	}
+	total := fileSize
+	if total <= 0 {
+		total = int64(len(raw))
+	}
+	return raw, truncated, total, http.StatusOK, ""
+}
+
+func decodeRawBodyPrefix(raw []byte, contentEncoding string, maxBytes int64) ([]byte, bool, int64, int, string) {
+	if maxBytes <= 0 {
+		b, st, msg := decodeRawBody(raw, contentEncoding)
+		return b, false, int64(len(b)), st, msg
+	}
+	enc := strings.TrimSpace(contentEncoding)
+	if enc != "" {
+		b, truncated, derr := proxy.DecodeReaderPrefix(bytes.NewReader(raw), enc, maxBytes)
+		if derr == nil {
+			total := int64(len(b))
+			if truncated && int64(len(raw)) > total {
+				total = int64(len(raw))
+			}
+			return b, truncated, total, http.StatusOK, ""
+		}
+		if !errors.Is(derr, proxy.ErrNoContentEncoding) {
+			return nil, false, 0, http.StatusUnprocessableEntity, i18n.TActive(i18n.KeyCoreBodyDecodeFail, "enc", enc)
+		}
+	}
+	total := int64(len(raw))
+	if total > maxBytes {
+		return raw[:maxBytes], true, total, http.StatusOK, ""
+	}
+	return raw, false, total, http.StatusOK, ""
+}
+
 // handleFlowBodyDecoded 下发「按 Content-Encoding 解码后的完整正文」。
 //
 // 默认服务于响应体（响应 spool）；`?side=req` 时服务请求体（ 起优先读
@@ -65,34 +182,71 @@ func (a *Server) handleFlowBodyDecoded(w http.ResponseWriter, r *http.Request, i
 		serveRespSnapshotDecoded(w, r, snap, path, f.URL, f.Path)
 		return
 	}
-	var body []byte
-	if path, ok := a.srv.BodyFilePath(id); ok {
-		b, status, msg := decodeSpooledBody(path, headerValue(f.RespHeaders, "Content-Encoding"))
-		if status != http.StatusOK {
-			writeJSON(w, status, map[string]string{"error": msg})
-			return
-		}
-		body = b
-	} else {
-		b, status, msg, ok := responseMemoryDecodedBytes(f)
-		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]string{
-				"error":  a.tReq(r, i18n.KeyCoreBodyNoResp),
-				"reason": "no_body_file",
-			})
-			return
-		}
-		if status != http.StatusOK {
-			writeJSON(w, status, map[string]string{"error": msg})
-			return
-		}
-		body = b
-	}
+	maxBytes := parsePreviewMaxBytes(r)
 	ct := resolvePreviewContentType(f.RespContentType, headerValue(f.RespHeaders, "Content-Type"), f.URL, f.Path)
+	var (
+		body    []byte
+		preview bool
+		total   int64
+	)
+	if path, ok := a.srv.BodyFilePath(id); ok {
+		if maxBytes > 0 {
+			b, trunc, tot, status, msg := decodeSpooledBodyPrefix(path, headerValue(f.RespHeaders, "Content-Encoding"), maxBytes)
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+			body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+		} else {
+			b, status, msg := decodeSpooledBody(path, headerValue(f.RespHeaders, "Content-Encoding"))
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+			body = b
+		}
+	} else {
+		if maxBytes > 0 && f.RespBodyBase64 != "" {
+			raw, err := base64.StdEncoding.DecodeString(f.RespBodyBase64)
+			if err != nil {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": i18n.TActive(i18n.KeyCoreErrRespBase64Fail)})
+				return
+			}
+			ctLow := strings.ToLower(strings.TrimSpace(ct))
+			if strings.HasPrefix(ctLow, "image/") {
+				body, preview, total = slicePreviewBytes(raw, maxBytes, ct)
+			} else {
+				b, trunc, tot, status, msg := decodeRawBodyPrefix(raw, headerValue(f.RespHeaders, "Content-Encoding"), maxBytes)
+				if status != http.StatusOK {
+					writeJSON(w, status, map[string]string{"error": msg})
+					return
+				}
+				body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+			}
+		} else {
+			b, status, msg, ok := responseMemoryDecodedBytes(f)
+			if !ok {
+				writeJSON(w, http.StatusNotFound, map[string]string{
+					"error":  a.tReq(r, i18n.KeyCoreBodyNoResp),
+					"reason": "no_body_file",
+				})
+				return
+			}
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+			body, preview, total = slicePreviewBytes(b, maxBytes, ct)
+		}
+	}
+	if preview && int64(f.RespBodySize) > total {
+		total = int64(f.RespBodySize)
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	applyPreviewHeaders(w, preview, total)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 }
 
@@ -186,6 +340,10 @@ func responseMemoryDecodedBytes(f *proxy.Flow) ([]byte, int, string, bool) {
 // 用于「没有落盘正文」的会话：导入文件标签、旧历史批次，以及大响应落盘关闭时的
 // 小响应。图片等二进制走 RespBodyBase64 才能逐字节还原，因此优先它。
 func serveRespBodyFromMemory(w http.ResponseWriter, f *proxy.Flow) {
+	serveRespBodyFromMemoryReq(w, nil, f)
+}
+
+func serveRespBodyFromMemoryReq(w http.ResponseWriter, r *http.Request, f *proxy.Flow) {
 	if f == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -205,12 +363,18 @@ func serveRespBodyFromMemory(w http.ResponseWriter, f *proxy.Flow) {
 	if strings.TrimSpace(ct) == "" {
 		ct = headerValue(f.RespHeaders, "Content-Type")
 	}
+	maxBytes := parsePreviewMaxBytes(r)
+	out, preview, total := slicePreviewBytes(raw, maxBytes, ct)
+	if preview && int64(f.RespBodySize) > total {
+		total = int64(f.RespBodySize)
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
-	_, _ = w.Write(raw)
+	applyPreviewHeaders(w, preview, total)
+	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
+	_, _ = w.Write(out)
 }
 
 func resolvePreviewContentType(primary, headerCT, rawURL, rawPath string) string {
@@ -274,14 +438,33 @@ func resolvePreviewContentType(primary, headerCT, rawURL, rawPath string) string
 // 小请求」才回落到内存副本（那时副本本来就是完整的）。
 // 内存回退路径仍可能截断（旧会话/落盘失败），此时用 X-Qing-Body-Truncated 如实告知。
 func (a *Server) handleFlowReqBodyDecoded(w http.ResponseWriter, r *http.Request, f *proxy.Flow) {
+	maxBytes := parsePreviewMaxBytes(r)
 	if path, ok := a.srv.ReqBodyFilePath(f.ID); ok {
 		enc := headerValue(f.ReqHeaders, "Content-Encoding")
-		body, status, msg := decodeSpooledBody(path, enc)
-		if status != http.StatusOK {
-			writeJSON(w, status, map[string]string{"error": msg})
-			return
-		}
 		ct := resolvePreviewContentType("", headerValue(f.ReqHeaders, "Content-Type"), f.URL, f.Path)
+		var (
+			body    []byte
+			preview bool
+			total   int64
+		)
+		if maxBytes > 0 {
+			b, trunc, tot, status, msg := decodeSpooledBodyPrefix(path, enc, maxBytes)
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+			body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+		} else {
+			b, status, msg := decodeSpooledBody(path, enc)
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+			body = b
+		}
+		if preview && int64(f.ReqBodySize) > total {
+			total = int64(f.ReqBodySize)
+		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Content-Disposition", "inline")
 		w.Header().Set("Cache-Control", "no-store")
@@ -294,6 +477,7 @@ func (a *Server) handleFlowReqBodyDecoded(w http.ResponseWriter, r *http.Request
 				w.Header().Set("X-Qing-Body-Total", strconv.Itoa(f.ReqBodySize))
 			}
 		}
+		applyPreviewHeaders(w, preview, total)
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 		return
 	}
@@ -325,26 +509,46 @@ func serveReqBodyFromRaw(w http.ResponseWriter, r *http.Request, f *proxy.Flow, 
 	if fromBase64 {
 		enc = headerValue(f.ReqHeaders, "Content-Encoding")
 	}
-	body, status, msg := decodeRawBody(raw, enc)
-	if status != http.StatusOK {
-		writeJSON(w, status, map[string]string{"error": msg})
-		return
-	}
+	maxBytes := parsePreviewMaxBytes(r)
 	ct := resolvePreviewContentType("", headerValue(f.ReqHeaders, "Content-Type"), f.URL, f.Path)
+	var (
+		body    []byte
+		preview bool
+		total   int64
+	)
+	if maxBytes > 0 {
+		b, trunc, tot, status, msg := decodeRawBodyPrefix(raw, enc, maxBytes)
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": msg})
+			return
+		}
+		body, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+	} else {
+		b, status, msg := decodeRawBody(raw, enc)
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": msg})
+			return
+		}
+		body = b
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Qing-Body-Captured", strconv.Itoa(len(raw)))
-	if total := contentLengthHeader(f.ReqHeaders); total > 0 && int64(len(raw)) < total {
+	if totalLen := contentLengthHeader(f.ReqHeaders); totalLen > 0 && int64(len(raw)) < totalLen {
 		w.Header().Set("X-Qing-Body-Truncated", "1")
-		w.Header().Set("X-Qing-Body-Total", strconv.FormatInt(total, 10))
+		w.Header().Set("X-Qing-Body-Total", strconv.FormatInt(totalLen, 10))
 	} else if f.ReqTruncated {
 		w.Header().Set("X-Qing-Body-Truncated", "1")
-		if total > 0 {
-			w.Header().Set("X-Qing-Body-Total", strconv.FormatInt(total, 10))
+		if totalLen > 0 {
+			w.Header().Set("X-Qing-Body-Total", strconv.FormatInt(totalLen, 10))
 		}
 	}
+	if preview && int64(f.ReqBodySize) > total {
+		total = int64(f.ReqBodySize)
+	}
+	applyPreviewHeaders(w, preview, total)
 	if r != nil {
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 		return

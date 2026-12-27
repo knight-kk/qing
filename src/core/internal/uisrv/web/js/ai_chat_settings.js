@@ -1439,7 +1439,7 @@ function aiApprovalCard(ev, container, convId){
   };
   const settle = function(approved, always){
     if(!markDone(QI18N.t(approved ? 'aih.allowed' : 'aih.denied') + (always ? QI18N.t('aih.always_paren') : ''), false)) return;
-    fetch(CORE + '/api/ai/approve', {
+    coreFetch(CORE + '/api/ai/approve', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({conversationId: targetConvId, requestId: ev.requestId,
@@ -1732,7 +1732,7 @@ async function aiDispatchItem(item){
       else if(host) host.appendChild(warn);
     }
 
-    const resp = await fetch(CORE + '/api/ai/chat', {
+    const resp = await coreFetch(CORE + '/api/ai/chat', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -1843,7 +1843,7 @@ async function aiStopCurrent(reason, convId){
   const ab = rt ? rt.abort : aiS.abort;
   if(ab){ try{ ab.abort(); }catch(e){} }
   try{
-    await fetch(CORE + '/api/ai/stop', {
+    await coreFetch(CORE + '/api/ai/stop', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({conversationId: cid})
@@ -1873,7 +1873,7 @@ async function initAIWindow(){
   let _aiCfgLastSync = 0;
   async function aiReloadConfigFromServer(){
     try{
-      const r = await fetch(CORE + '/api/ai/config', { cache:'no-store', headers: {'Accept': 'application/json'} });
+      const r = await coreFetch(CORE + '/api/ai/config', { cache:'no-store', headers: {'Accept': 'application/json'} });
       if(!r.ok) return;
       const j = await r.json();
       const cfg = (j && j.config) || {};
@@ -2075,14 +2075,14 @@ async function initAIWindow(){
   }
 
   // /api/health 仅用于探测原生对话框能力，不阻塞首帧；/api/ai/config 与侧栏会话列表并发拉取。
-  fetch(CORE + '/api/health', { cache: 'no-store' })
+  coreFetch(CORE + '/api/health', { cache: 'no-store' })
     .then(hr => hr.ok ? hr.json() : null)
     .then(hj => { if(hj) window.__nativeDialogs = !!hj.nativeDialogs; })
     .catch(() => {});
 
   const loadConfigTask = (async () => {
     try{
-      const r = await fetch(CORE + '/api/ai/config', {headers: {'Accept': 'application/json'}});
+      const r = await coreFetch(CORE + '/api/ai/config', {headers: {'Accept': 'application/json'}});
       if(r.ok){
         const j = await r.json();
         const cfg = (j && j.config) || {};

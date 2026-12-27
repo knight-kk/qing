@@ -1,0 +1,113 @@
+{
+  "mobile.cert_guard.act_module_flash": {
+    "desc": "Root 且未装模块时的快捷操作标题"
+  },
+  "mobile.cert_guard.act_module_flash_sub": {
+    "desc": "刷入永久证书模块快捷操作副标题"
+  },
+  "mobile.cert_guard.act_module_hot_add": {
+    "desc": "Root 且模块已安装时的快捷操作标题"
+  },
+  "mobile.cert_guard.act_module_hot_add_sub": {
+    "desc": "热追加/升级模块快捷操作副标题"
+  },
+  "mobile.cert_guard.act_module_upgrade": {
+    "desc": "Root 且模块需升级时的快捷操作标题"
+  },
+  "mobile.cert_guard.act_reboot": {
+    "desc": "证书模块待重启时的快捷操作标题"
+  },
+  "mobile.cert_guard.act_reboot_sub": {
+    "desc": "重启设备使模块生效的操作副标题"
+  },
+  "mobile.cert_guard.act_security_settings": {
+    "desc": "非 Root 设备跳转系统安全设置手动导入 CA 证书的操作标题"
+  },
+  "mobile.cert_guard.act_security_settings_sub": {
+    "desc": "系统安全设置手动导入 CA 证书的操作引导副标题"
+  },
+  "mobile.cert_guard.act_system_direct": {
+    "desc": "Root 直装系统证书快捷操作标题"
+  },
+  "mobile.cert_guard.act_system_direct_sub": {
+    "desc": "Root 直装系统证书快捷操作副标题"
+  },
+  "mobile.cert_guard.act_user_cert": {
+    "desc": "免 Root 或备选安装用户级证书快捷操作标题"
+  },
+  "mobile.cert_guard.act_user_cert_sub": {
+    "desc": "安装用户证书快捷操作副标题"
+  },
+  "mobile.cert_guard.btn_proceed": {
+    "desc": "忽略未安装证书继续开启抓包按钮文案"
+  },
+  "mobile.cert_guard.desc_expired": {
+    "desc": "证书已过期弹窗的说明文案"
+  },
+  "mobile.cert_guard.desc_inactive_mount": {
+    "desc": "证书模块未挂载弹窗的说明文案"
+  },
+  "mobile.cert_guard.desc_missing": {
+    "desc": "未安装用户/系统证书弹窗的说明文案"
+  },
+  "mobile.cert_guard.desc_pending_reboot": {
+    "desc": "证书模块待重启生效弹窗的说明文案"
+  },
+  "mobile.cert_guard.dont_remind": {
+    "desc": "弹窗中的不再提醒复选框文案"
+  },
+  "mobile.cert_guard.exported_hint": {
+    "desc": "导出用户证书后在弹窗内展示的跟进提示"
+  },
+  "mobile.cert_guard.open_cert_page": {
+    "desc": "弹窗中跳转到证书管理 Tab 的次级入口文案"
+  },
+  "mobile.cert_guard.open_cert_page_expired_sub": {
+    "desc": "证书过期时引导前往证书管理页的副标题"
+  },
+  "mobile.cert_guard.open_settings_failed": {
+    "desc": "打开系统安全设置失败时的提示"
+  },
+  "mobile.cert_guard.ready_auto_start": {
+    "desc": "在弹窗中安装证书并复检成功后自动关闭弹窗并开启抓包时的提示"
+  },
+  "mobile.cert_guard.recheck_still_missing": {
+    "desc": "从系统安装页返回后自动复检仍未检测到证书时的提示"
+  },
+  "mobile.cert_guard.recommended_tag": {
+    "desc": "弹窗内推荐安装操作卡片的角标文案"
+  },
+  "mobile.cert_guard.state_expired": {
+    "desc": "证书状态标签：已过期"
+  },
+  "mobile.cert_guard.state_inactive_mount": {
+    "desc": "证书状态标签：模块未挂载"
+  },
+  "mobile.cert_guard.state_not_installed": {
+    "desc": "证书状态标签：未安装"
+  },
+  "mobile.cert_guard.state_pending_reboot": {
+    "desc": "证书状态标签：模块待重启生效"
+  },
+  "mobile.cert_guard.status_system": {
+    "desc": "证书状态摘要行标签：系统级 CA 证书"
+  },
+  "mobile.cert_guard.status_user": {
+    "desc": "证书状态摘要行标签：用户级 CA 证书"
+  },
+  "mobile.cert_guard.target_desktop": {
+    "desc": "协同模式下证书提醒弹窗展示当前配对桌面端名称"
+  },
+  "mobile.cert_guard.title_expired": {
+    "desc": "开启抓包前检测到本机根证书已过期时的弹窗标题"
+  },
+  "mobile.cert_guard.title_inactive_mount": {
+    "desc": "开启抓包前检测到证书模块未挂载时的弹窗标题"
+  },
+  "mobile.cert_guard.title_missing": {
+    "desc": "开启抓包前检测到用户和系统证书均未安装时的弹窗标题"
+  },
+  "mobile.cert_guard.title_pending_reboot": {
+    "desc": "开启抓包前检测到证书模块已刷入但尚未重启生效时的弹窗标题"
+  }
+}

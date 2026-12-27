@@ -48,6 +48,16 @@ jobs:
         with:
           ref: ${{ steps.ver.outputs.tag }}
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Verify i18n catalogs & release translation gate
+        run: |
+          python3 -m pip install opencc==1.4.2
+          python3 scripts/check-i18n.py --release
+
       - name: Verify version consistency & release notes constraints
         run: python3 scripts/release-notes.py --check --tag "${{ steps.ver.outputs.tag }}"
 

@@ -56,6 +56,10 @@ body.hostswin .bodyrow{
 #hostsDlg{
   z-index:calc(var(--z-modal-top) + 5);
   width:min(680px, calc(100vw - 40px));
+  top:var(--qdlg-top-anchor);
+  bottom:auto;
+  margin:0 auto;
+  max-height:calc(100vh - var(--qdlg-top-anchor) - 24px);
 }
 /* 标注见 docs/ui/UI-基础控件与动效规范.md：#hostsDlg 关闭按钮已统一为 .qicon.sm.dlg-x */
 #hostsDlg .rpd-body{gap:12px}

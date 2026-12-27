@@ -11,7 +11,10 @@ package main
 // （WebMessageReceived）做同步的跨窗口 COM/Win32 UI 操作，会与 WebView2 自己的
 // 消息泵互等 —— 轻则脚本不执行，重则关窗卡死。
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // ---------- 子窗创建串行队列 ----------
 //
@@ -263,4 +266,145 @@ func (s *closeConfirmState) timeout(hwnd uintptr) bool {
 	}
 	delete(s.pending, hwnd)
 	return true
+}
+
+// ---------- 主窗口关闭前落盘状态机 ----------
+//
+// 分段超时与脱困阀门：
+// · 未收到 JS 握手回执（winCloseAck）说明渲染进程已挂死或脚本未响应，1.5s 快速放行；
+// · 收到 ACK 说明前端正在执行历史落盘，保留 20s 写盘保护窗口；
+// · 重复点击关闭时提供即时脱困：未 ACK 且超过防抖窗口直接强退，已 ACK 且多次催关时强退；
+// · WebView2 宿主空壳（!webviewAlive）无论处于哪一阶段均立即放行，零等待退出。
+
+const (
+	mainCloseAckTimeout         = 1500 * time.Millisecond
+	mainCloseSaveTimeout        = 20 * time.Second
+	mainCloseRepeatNoAckMinAge  = 300 * time.Millisecond
+	mainCloseRepeatSavingMinAge = 1500 * time.Millisecond
+	mainCloseRepeatSavingCount  = 3
+)
+
+type mainCloseAction int
+
+const (
+	mainCloseProceed mainCloseAction = iota
+	mainCloseStartWait
+	mainCloseIgnoreRepeat
+)
+
+type mainCloseState struct {
+	mu           sync.Mutex
+	waiting      bool
+	acked        bool
+	done         bool
+	gen          uint64
+	startedAt    time.Time
+	repeatClicks int
+}
+
+func newMainCloseState() *mainCloseState {
+	return &mainCloseState{}
+}
+
+func (s *mainCloseState) onClose(now time.Time, webviewAlive bool) (mainCloseAction, uint64, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done {
+		s.done = false
+		s.waiting = false
+		s.acked = false
+		s.repeatClicks = 0
+		return mainCloseProceed, s.gen, ""
+	}
+	if !webviewAlive {
+		// 递增代次使本轮已挂起的定时器自动失效，避免误伤后续状态。
+		s.gen++
+		s.waiting = false
+		s.acked = false
+		s.done = false
+		s.repeatClicks = 0
+		return mainCloseProceed, s.gen, "webview-dead"
+	}
+	if s.waiting {
+		s.repeatClicks++
+		elapsed := now.Sub(s.startedAt)
+		if !s.acked && elapsed >= mainCloseRepeatNoAckMinAge {
+			s.gen++
+			s.waiting = false
+			s.acked = false
+			s.done = false
+			s.repeatClicks = 0
+			return mainCloseProceed, s.gen, "force-repeat-no-ack"
+		}
+		if s.acked && elapsed >= mainCloseRepeatSavingMinAge && s.repeatClicks >= mainCloseRepeatSavingCount {
+			s.gen++
+			s.waiting = false
+			s.acked = false
+			s.done = false
+			s.repeatClicks = 0
+			return mainCloseProceed, s.gen, "force-repeat-saving"
+		}
+		return mainCloseIgnoreRepeat, s.gen, ""
+	}
+	s.gen++
+	s.waiting = true
+	s.acked = false
+	s.done = false
+	s.startedAt = now
+	s.repeatClicks = 0
+	return mainCloseStartWait, s.gen, ""
+}
+
+func (s *mainCloseState) ack() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.waiting || s.done || s.acked {
+		return false
+	}
+	s.acked = true
+	return true
+}
+
+func (s *mainCloseState) finish() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.waiting || s.done {
+		return false
+	}
+	s.done = true
+	s.waiting = false
+	s.acked = false
+	s.repeatClicks = 0
+	return true
+}
+
+func (s *mainCloseState) expireAck(gen uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen != gen || !s.waiting || s.done || s.acked {
+		return false
+	}
+	s.done = true
+	s.waiting = false
+	s.repeatClicks = 0
+	return true
+}
+
+func (s *mainCloseState) expireSave(gen uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen != gen || !s.waiting || s.done {
+		return false
+	}
+	s.done = true
+	s.waiting = false
+	s.acked = false
+	s.repeatClicks = 0
+	return true
+}
+
+func (s *mainCloseState) stillWaiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting && !s.done
 }

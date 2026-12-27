@@ -1,0 +1,5 @@
+{
+  "mobile.common.action_failed_detail": {
+    "desc": "移动端通用操作失败带原始原因"
+  }
+}

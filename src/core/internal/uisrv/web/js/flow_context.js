@@ -457,8 +457,8 @@ function flowSubSpec(mode, cap){
   }
   if(mode === 'export'){
     return [
-      { label:'HAR', attr:{'data-ex':'har'}, always:true, env:function(c){ return c.env.coreOnline; }, why:QI18N.t('fx.core_offline_export') },
-      { label:QI18N.t('fx.flow_archive'), attr:{'data-ex':'flow'}, always:true, env:function(c){ return c.env.coreOnline; }, why:QI18N.t('fx.core_offline_export') },
+      { label:'HAR', attr:{'data-ex':'har'}, always:true },
+      { label:QI18N.t('fx.flow_archive'), attr:{'data-ex':'flow'}, always:true },
       { label: isMulti ? QI18N.t('fx.batch_json_body') : QI18N.t('fx.single_json_body'), attr:{'data-ex':'one'}, always:true },
     ];
   }
@@ -553,10 +553,8 @@ function flowMenuSpec(cap){
     { label: (cap && !cap.isMulti && cap.flow && cap.flow.isWebSocket && !cap.flow.replayable) ? QI18N.t('rws.open_ws_in_wb') : QI18N.t('fx.edit'), attr:{'data-flowact':'replayedit'}, sc:(window.QSC ? QSC.getTextPlain('flow.editResend') : 'Ctrl+Shift+Enter'),
       when:function(c){ return c.isMulti ? !!(c.flows && c.flows.length) : !!(c.flow && (c.flow.replayable || c.flow.isWebSocket)); },
       disabled: isMulti,
-      env:function(c){ return c.env.coreOnline; },
-      why: isMulti ? singleWhy : QI18N.t('fx.core_offline_resend') },
-    { label:QI18N.t('fa.resend'), attr:{'data-flowact':'replay'}, sub:true, when:function(c){ return !!(c.flow && c.flow.replayable); },
-      env:function(c){ return c.env.coreOnline; }, why:QI18N.t('fx.core_offline_resend') },
+      why: isMulti ? singleWhy : '' },
+    { label:QI18N.t('fa.resend'), attr:{'data-flowact':'replay'}, sub:true, when:function(c){ return !!(c.flow && c.flow.replayable); } },
     { label:QI18N.t('fx.replay_grpc'), attr:{'data-flowact':'replaygrpc'},
       when:function(c){ return !c.isMulti && !!(c.flow && c.flow.isGrpc); } },
     { label:QI18N.t('fx.send_proto_lab'), attr:{'data-flowact':'protolab'},
@@ -1390,7 +1388,7 @@ async function setFlowRead(on){
     });
     if(!r.ok){ toast(QI18N.t('fx.mark_failed_http', { status: r.status })); return; }
     if(!v) persistBatchRead();
-  }catch(e){ toast(QI18N.t('fx.mark_failed_msg', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fx.mark_failed_msg', { msg: coreErrText(e) }), e); }
 }
 
 // curFlow 取当前右键（= 选中）的那条会话。菜单里的动作几乎都要它，收敛成一个入口。

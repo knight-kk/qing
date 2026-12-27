@@ -471,3 +471,49 @@ func TestPublish_ExplicitUnreadAndClearRemark(t *testing.T) {
 		t.Errorf("显式清空备注被 publish 复活了：%q", got.Remark)
 	}
 }
+
+func TestSummary_DerivesHeaderAndCookieCounts(t *testing.T) {
+	// 首条 Cookie 超过 512 字节且含空白/空段，验证计数按未截断首条口径计算，且不混入第二条 Cookie。
+	longPad := strings.Repeat("v", 520)
+	f := &Flow{
+		ID: "cnt-1",
+		ReqHeaders: [][2]string{
+			{"Host", "example.com"},
+			{"Cookie", "a=1; ; b=" + longPad + " ; c=3;"},
+			{"Cookie", "ignored=2"},
+			{"Content-Type", "application/json"},
+		},
+		RespHeaders: [][2]string{
+			{"Server", "nginx"},
+			{"Content-Type", "application/json"},
+			{"grpc-status", "0"},
+			{"grpc-message", "ok"},
+			{"Set-Cookie", "sid=1; Path=/"},
+			{"set-cookie", "theme=light; Path=/"},
+			{"X-Extra", "1"},
+		},
+	}
+
+	sum := f.Summary()
+	if sum.ReqHeaders != nil || sum.RespHeaders != nil {
+		t.Fatalf("Summary 仍应剥离头切片")
+	}
+	if sum.ReqHeaderCount != 4 || sum.RespHeaderCount != 7 {
+		t.Fatalf("头计数错误：req=%d resp=%d，期望 4/7", sum.ReqHeaderCount, sum.RespHeaderCount)
+	}
+	if sum.ReqCookieCount != 3 {
+		t.Fatalf("Cookie 计数错误：got=%d，期望 3（首条未截断且忽略空段与第二条头）", sum.ReqCookieCount)
+	}
+	if sum.RespSetCookieCount != 2 {
+		t.Fatalf("Set-Cookie 计数错误：got=%d，期望 2（早退回归会导致漏计）", sum.RespSetCookieCount)
+	}
+
+	arch := f.ArchiveSummary()
+	if len(arch.ReqHeaders) != 4 || len(arch.RespHeaders) != 7 {
+		t.Fatalf("ArchiveSummary 应保留头切片")
+	}
+	if arch.ReqHeaderCount != 4 || arch.RespHeaderCount != 7 || arch.ReqCookieCount != 3 || arch.RespSetCookieCount != 2 {
+		t.Fatalf("ArchiveSummary 计数不一致：%d/%d/%d/%d",
+			arch.ReqHeaderCount, arch.RespHeaderCount, arch.ReqCookieCount, arch.RespSetCookieCount)
+	}
+}

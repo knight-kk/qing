@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api.dart';
 import '../core/native_bridge.dart';
 import '../core/rewrite_helpers.dart';
+import '../widgets/cert_progress_overlay.dart';
+import '../widgets/qing_ui_kit.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
 import '../widgets/confirm_dialog.dart';
@@ -62,10 +65,10 @@ class _RewritePageState extends State<RewritePage> {
       _loadError = null;
     });
     try {
-      final cfg = await widget.ctrl.rulesApi.fetchRewriteConfigOrNull();
+      final cfg = await widget.ctrl.rulesApi.fetchRewriteConfigChecked();
       final list = await widget.ctrl.rulesApi.fetchRewriteRulesOrNull();
       if (!mounted) return;
-      if (cfg == null || list == null) {
+      if (list == null) {
         setState(() {
           _loading = false;
           _loaded = false;
@@ -128,14 +131,16 @@ class _RewritePageState extends State<RewritePage> {
       _snack(LocaleController.currentL10n.rewriteNotLoadedCancelled);
       return false;
     }
-    final ok = await widget.ctrl.rulesApi.saveRewriteConfig(
-      enabled: _cfg.enabled,
-      folders: _cfg.folders,
-    );
-    if (!ok && mounted) {
-      _snack(LocaleController.currentL10n.rewriteSaveCfgFail);
+    try {
+      await widget.ctrl.rulesApi.saveRewriteConfigChecked(
+        enabled: _cfg.enabled,
+        folders: _cfg.folders,
+      );
+      return true;
+    } catch (e) {
+      if (mounted) showQingErrorToast(context, e);
+      return false;
     }
-    return ok;
   }
 
   Future<bool> _persistRules() async {
@@ -163,26 +168,66 @@ class _RewritePageState extends State<RewritePage> {
 
   Future<void> _exportRules({Set<String>? onlyIds, String? fileName}) async {
     if (!_loaded) return;
-    final jsonStr = exportRewriteConfigJson(
-      enabled: _cfg.enabled,
-      folders: _cfg.folders,
-      rules: _rules,
-      selectedRuleIds: onlyIds,
-    );
-    final count = onlyIds != null && onlyIds.isNotEmpty
-        ? _rules.where((r) => onlyIds.contains(r.id)).length
-        : _rules.length;
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final outName = fileName ?? 'qing-rewrite.config';
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: outName,
-      content: jsonStr,
-      share: true,
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.25,
+      detail: outName,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.90,
     );
-    if (!mounted) return;
-    if (res['ok'] == true) {
-      _snack(LocaleController.currentL10n.rewriteExportedCountName(count, outName));
-    } else {
-      _snack(LocaleController.currentL10n.captureListExportFailErr('${res['error'] ?? LocaleController.currentL10n.historyUnknownError}'));
+    try {
+      final jsonStr = exportRewriteConfigJson(
+        enabled: _cfg.enabled,
+        folders: _cfg.folders,
+        rules: _rules,
+        selectedRuleIds: onlyIds,
+      );
+      final count = onlyIds != null && onlyIds.isNotEmpty
+          ? _rules.where((r) => onlyIds.contains(r.id)).length
+          : _rules.length;
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.70,
+        detail: outName,
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: outName,
+        content: jsonStr,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.rewriteExportedCountName(count, outName);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_rewrite_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_rewrite_exception',
+        ),
+      );
     }
   }
 
@@ -196,34 +241,84 @@ class _RewritePageState extends State<RewritePage> {
       }
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final content = (picked['content'] as String?) ?? '';
-    final outcome = importRewriteConfigJson(
-      rawText: content,
-      existingFolders: _cfg.folders,
-      existingRules: _rules,
+    final name = (picked['name'] as String?) ?? 'qing-rewrite.config';
+    CertProgressController.instance.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.22,
+      detail: name,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.60,
     );
-    if (!outcome.ok) {
-      _snack(LocaleController.currentL10n.commonImportFailedErr(outcome.error ?? LocaleController.currentL10n.breakpointFileFmtUnsupported));
-      return;
-    }
-    final prevFolders = List<String>.from(_cfg.folders);
-    final prevRules = _rules.map((e) => e.deepCopy()).toList();
-    setState(() {
-      _cfg.folders = outcome.folders;
-      _rules = outcome.rules;
-    });
-    final okCfg = await _persistConfig();
-    final okRules = await _persistRules();
-    if (!okCfg || !okRules) {
-      if (mounted) {
-        setState(() {
-          _cfg.folders = prevFolders;
-          _rules = prevRules;
-        });
+    try {
+      final outcome = importRewriteConfigJson(
+        rawText: content,
+        existingFolders: _cfg.folders,
+        existingRules: _rules,
+      );
+      if (!outcome.ok) {
+        final err = outcome.error ?? l10n.breakpointFileFmtUnsupported;
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(err),
+            detail: err,
+            code: 'import_rewrite_parse_failed',
+          ),
+        );
+        return;
       }
-      return;
+      final prevFolders = List<String>.from(_cfg.folders);
+      final prevRules = _rules.map((e) => e.deepCopy()).toList();
+      setState(() {
+        _cfg.folders = outcome.folders;
+        _rules = outcome.rules;
+      });
+      CertProgressController.instance.advanceStage(
+        stage: 'save_rules',
+        progress: 0.68,
+        detail: name,
+        rampMax: 0.94,
+      );
+      final okCfg = await _persistConfig();
+      final okRules = await _persistRules();
+      if (!okCfg || !okRules) {
+        if (mounted) {
+          setState(() {
+            _cfg.folders = prevFolders;
+            _rules = prevRules;
+          });
+        }
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(l10n.historyUnknownError),
+            code: 'import_rewrite_save_failed',
+          ),
+        );
+        return;
+      }
+      final msg = l10n.rewriteImportedCount(outcome.importedCount);
+      CertProgressController.instance.finish(ok: true, message: msg);
+      if (mounted) _snack(msg);
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.commonImportFailedErr('$e'),
+          detail: '$e',
+          code: 'import_rewrite_exception',
+        ),
+      );
     }
-    _snack(LocaleController.currentL10n.rewriteImportedCount(outcome.importedCount));
   }
 
   // ---- 单条与批量操作 ----

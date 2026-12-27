@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/andybalholm/brotli"
 
@@ -155,4 +157,80 @@ func TestBodyDecodedMemoryFallbackAndRange(t *testing.T) {
 	if ct := resolvePreviewContentType("", "", "https://example.com/doc/test.pdf?v=1", "/doc/test.pdf?v=1"); ct != "application/pdf" {
 		t.Fatalf("MIME 后缀兜底错误：%q", ct)
 	}
+}
+
+func TestBodyDecoded_MaxBytesStreamingPrefixAndUTF8(t *testing.T) {
+	// 构造含中文多字节字符的 200KB 文本，验证无压缩 / gzip / br 均按 maxBytes 流式截断且保持合法 UTF-8。
+	payload := []byte(strings.Repeat("中文JSON内容1234567890", 12000))
+
+	t.Run("spooled-plain-utf8-boundary", func(t *testing.T) {
+		// 选一个刻意落在 3 字节中文字符中间的截断点（1001 字节）
+		p := writeTemp(t, payload)
+		b, trunc, tot, st, msg := decodeSpooledBodyPrefix(p, "", 1001)
+		if st != http.StatusOK || msg != "" || !trunc || tot != int64(len(payload)) {
+			t.Fatalf("plain prefix failed: st=%d msg=%q trunc=%v tot=%d", st, msg, trunc, tot)
+		}
+		trimmed := trimPreviewTextSlice(b, "application/json; charset=utf-8", trunc)
+		if !utf8.Valid(trimmed) {
+			t.Fatalf("trimmed UTF-8 should be valid")
+		}
+		if len(trimmed) > 1001 || len(trimmed) < 998 {
+			t.Fatalf("unexpected trimmed len=%d", len(trimmed))
+		}
+	})
+
+	t.Run("spooled-gzip-prefix", func(t *testing.T) {
+		p := writeTemp(t, gz(t, payload))
+		b, trunc, _, st, msg := decodeSpooledBodyPrefix(p, "gzip", 4096)
+		if st != http.StatusOK || msg != "" || !trunc || len(b) != 4096 {
+			t.Fatalf("gzip prefix failed: st=%d msg=%q trunc=%v len=%d", st, msg, trunc, len(b))
+		}
+		if !bytes.Equal(b, payload[:4096]) {
+			t.Fatalf("gzip prefix mismatch")
+		}
+	})
+
+	t.Run("spooled-br-prefix", func(t *testing.T) {
+		p := writeTemp(t, br(t, payload))
+		b, trunc, _, st, msg := decodeSpooledBodyPrefix(p, "br", 4096)
+		if st != http.StatusOK || msg != "" || !trunc || len(b) != 4096 {
+			t.Fatalf("br prefix failed: st=%d msg=%q trunc=%v len=%d", st, msg, trunc, len(b))
+		}
+		if !bytes.Equal(b, payload[:4096]) {
+			t.Fatalf("br prefix mismatch")
+		}
+	})
+
+	t.Run("http-endpoint-preview-and-no-preview", func(t *testing.T) {
+		srv := newTestServerWithProxy(t)
+		big := strings.Repeat("你好世界abc", 2000)
+		f := seedBodyFlow(t, srv, "application/json; charset=utf-8", big)
+
+		// 截断请求
+		req := httptest.NewRequest(http.MethodGet, "/api/flow/"+f.ID+"/body/decoded?maxBytes=500", nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview status = %d (body=%s)", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("X-Qing-Body-Preview") != "1" {
+			t.Fatalf("missing X-Qing-Body-Preview header")
+		}
+		if !utf8.Valid(rec.Body.Bytes()) || len(rec.Body.Bytes()) > 500 || len(rec.Body.Bytes()) < 495 {
+			t.Fatalf("invalid UTF-8 preview body len=%d", len(rec.Body.Bytes()))
+		}
+
+		// 未超限请求不应标 preview
+		reqFull := httptest.NewRequest(http.MethodGet, "/api/flow/"+f.ID+"/body/decoded?maxBytes=1000000", nil)
+		reqFull.RemoteAddr = "127.0.0.1:1234"
+		recFull := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(recFull, reqFull)
+		if recFull.Code != http.StatusOK || recFull.Header().Get("X-Qing-Body-Preview") != "" {
+			t.Fatalf("non-truncated request should not set preview header: code=%d hdr=%q", recFull.Code, recFull.Header().Get("X-Qing-Body-Preview"))
+		}
+		if recFull.Body.String() != big {
+			t.Fatalf("non-truncated body mismatch")
+		}
+	})
 }

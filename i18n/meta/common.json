@@ -65,6 +65,9 @@
   "common.copy": {
     "legacy": true
   },
+  "common.copy_detail": {
+    "desc": "错误提示上的复制诊断详情按钮"
+  },
   "common.copy_failed": {
     "legacy": true
   },
@@ -106,6 +109,13 @@
       "flutter"
     ],
     "ref": "mobile/lib/pages/rewrite_page.dart:1099"
+  },
+  "common.empty": {
+    "desc": "规则文件夹名称为空时的校验错误提示",
+    "dynamic": true,
+    "platforms": [
+      "web"
+    ]
   },
   "common.enabled": {
     "legacy": true,
@@ -188,6 +198,13 @@
       "flutter"
     ],
     "ref": "mobile/lib/core/native_bridge.dart:849"
+  },
+  "common.not_found": {
+    "desc": "规则文件夹重命名或移动时目标不存在的校验错误提示",
+    "dynamic": true,
+    "platforms": [
+      "web"
+    ]
   },
   "common.not_started": {
     "legacy": true,

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"qing/core/internal/appver"
 	"qing/core/internal/i18n"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,10 @@ const (
 )
 
 var updateDownloadHeaderTimeout = 12 * time.Second
+var updateDownloadProbeTimeout = 2 * time.Second
+var updateDownloadStallTimeout = 10 * time.Second
+
+var errDownloadStalled = errors.New("download stalled without progress")
 
 // updateDownloadsDirFunc 返回桌面端安装包默认保存目录，允许单测注入临时目录。
 var updateDownloadsDirFunc = defaultDownloadsDir
@@ -407,6 +412,8 @@ func (a *Server) runUpdateDownload(
 	partPath := finalPath + ".part"
 	var lastErr string
 
+	candidates = rankMirrorCandidates(ctx, cli, candidates)
+
 	for idx, cand := range candidates {
 		if ctx.Err() != nil {
 			_ = os.Remove(partPath)
@@ -476,6 +483,82 @@ func (a *Server) runUpdateDownload(
 	_ = os.Remove(partPath)
 	msg := i18n.T(loc, i18n.KeyCoreUpdDlAllFailed, "err", lastErr)
 	a.setDownloadTerminal(seq, "error", msg, officialURL)
+}
+
+// rankMirrorCandidates 对连续的公益镜像候选组在短窗口内并发探活，按响应耗时升序重排，
+// 健康节点优先、超时或异常节点后置保留兜底；其余源（cnb/custom/github）顺序不变。
+func rankMirrorCandidates(parentCtx context.Context, cli *http.Client, candidates []updateDownloadCandidate) []updateDownloadCandidate {
+	out := append([]updateDownloadCandidate(nil), candidates...)
+	for i := 0; i < len(out); {
+		if out[i].SourceID != "mirror" {
+			i++
+			continue
+		}
+		j := i
+		for j < len(out) && out[j].SourceID == "mirror" {
+			j++
+		}
+		if j-i >= 2 {
+			ranked := probeMirrorGroup(parentCtx, cli, out[i:j])
+			copy(out[i:j], ranked)
+		}
+		i = j
+	}
+	return out
+}
+
+func probeMirrorGroup(parentCtx context.Context, cli *http.Client, group []updateDownloadCandidate) []updateDownloadCandidate {
+	type probeResult struct {
+		idx     int
+		cand    updateDownloadCandidate
+		healthy bool
+		elapsed time.Duration
+	}
+	probeCtx, cancel := context.WithTimeout(parentCtx, updateDownloadProbeTimeout)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	results := make([]probeResult, len(group))
+	for i, c := range group {
+		results[i] = probeResult{idx: i, cand: c}
+		wg.Add(1)
+		go func(idx int, cand updateDownloadCandidate) {
+			defer wg.Done()
+			req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, cand.URL, nil)
+			if err != nil {
+				return
+			}
+			req.Header.Set("User-Agent", "qing/"+appver.Current())
+			req.Header.Set("Range", "bytes=0-0")
+			t0 := time.Now()
+			resp, err := cli.Do(req)
+			if err != nil {
+				return
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent {
+				results[idx].healthy = true
+				results[idx].elapsed = time.Since(t0)
+			}
+		}(i, c)
+	}
+	wg.Wait()
+
+	sort.SliceStable(results, func(a, b int) bool {
+		if results[a].healthy != results[b].healthy {
+			return results[a].healthy
+		}
+		if results[a].healthy && results[a].elapsed != results[b].elapsed {
+			return results[a].elapsed < results[b].elapsed
+		}
+		return results[a].idx < results[b].idx
+	})
+
+	ranked := make([]updateDownloadCandidate, len(group))
+	for i, r := range results {
+		ranked[i] = r.cand
+	}
+	return ranked
 }
 
 func (a *Server) setDownloadTerminal(seq uint64, state, errMsg, officialURL string) {
@@ -555,6 +638,13 @@ func (a *Server) downloadOneCandidate(
 	startAt := time.Now()
 	lastTick := startAt
 
+	// 下载中仅对无字节进展的停滞窗口做熔断，避免弱网慢速下载被固定总超时误杀。
+	stallTimer := time.AfterFunc(updateDownloadStallTimeout, func() {
+		cancelReq(errDownloadStalled)
+		_ = resp.Body.Close()
+	})
+	defer stallTimer.Stop()
+
 	a.updState.mu.Lock()
 	if a.updState.runSeq == seq {
 		a.updState.status.State = "downloading"
@@ -568,6 +658,7 @@ func (a *Server) downloadOneCandidate(
 		}
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			stallTimer.Reset(updateDownloadStallTimeout)
 			written += int64(n)
 			if written > updateDownloadMaxSize {
 				return "", written, errors.New("download exceeded max size limit")
@@ -600,6 +691,9 @@ func (a *Server) downloadOneCandidate(
 			break
 		}
 		if rerr != nil {
+			if ctx.Err() == nil && errors.Is(context.Cause(reqCtx), errDownloadStalled) {
+				return "", written, fmt.Errorf("download stalled (%s without data): %w", updateDownloadStallTimeout, errDownloadStalled)
+			}
 			return "", written, rerr
 		}
 	}

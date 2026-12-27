@@ -19,6 +19,7 @@
   "android.cert_err_root_install": "Root インストールに失敗しました (exit={p1}): {p2}",
   "android.cert_err_unsupported_module_action": "未対応のモジュール操作: {p1}",
   "android.cert_msg_deleted_count": "{p1} 件の証明書を削除し即時反映しました",
+  "android.cert_msg_deleted_partial": "{p1}/{p2} 件の証明書を削除しました（{p3} 件失敗）",
   "android.cert_msg_desktop_ca_appended": "デスクトップルート CA をモジュールへ自動追加しました（再起動不要、ローカル CA と共存）",
   "android.cert_msg_desktop_ca_exists": "このデスクトップルート CA は既にモジュールで有効です（{p1}）",
   "android.cert_msg_module_cleaned": "無効な古い証明書を削除し、現在の CA を書き込みました（再起動不要）",

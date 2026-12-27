@@ -246,7 +246,7 @@ function bindAddRule(){
     }
     // （多实例）：PUT /api/rules 是全量数组 ⇒ 先取最新全量（别的窗口可能刚存过别的规则）
     try{
-      const rr = await fetch(CORE + '/api/rules', { cache: 'no-store' });
+      const rr = await coreFetch(CORE + '/api/rules', { cache: 'no-store' });
       if(rr.ok){ const rd = await rr.json(); if(Array.isArray(rd)){ state.rules = rd; state.rulesLoaded = true; } }
     }catch(e){}
     const rulesBackup = JSON.parse(JSON.stringify(state.rules || []));
@@ -517,7 +517,7 @@ function bindQuickBar(){
 let _spmCfg = null; // 菜单打开时缓存的代理配置
 async function spmFetchCfg(){
   try{
-    const r = await fetch(CORE + '/api/proxy/config');
+    const r = await coreFetch(CORE + '/api/proxy/config');
     if(r.ok) return await r.json();
   }catch(e){}
   return null;
@@ -531,7 +531,7 @@ async function spmPost(body){
     const d = await r.json();
     if(d && d.ok && d.config){ _spmCfg = d.config; spmRepaint(); return d.config; }
     if(d && d.error) toast(d.error);
-  }catch(e){ toast(QI18N.t('fcp.set_fail', { msg: coreErrText(e) })); }
+  }catch(e){ toastError(QI18N.t('fcp.set_fail', { msg: coreErrText(e) }), e); }
   _spmCfg = await spmFetchCfg(); spmRepaint();
   return null;
 }

@@ -430,7 +430,7 @@ async function rwLoadConfig(opts){
   rwEnsureConfigSync();
   if(state.coreOnline || (opts && opts.force)){
     try{
-      const r = await fetch(CORE + '/api/rewrite/config', {cache:'no-store'});
+      const r = await coreFetch(CORE + '/api/rewrite/config', {cache:'no-store'});
       if(r.ok){
         const d = await r.json();
         state.rwEnabled = d.enabled !== false;
@@ -455,7 +455,7 @@ async function rwSaveConfig(){
     return false;
   }
   try{
-    const r = await fetch(CORE + '/api/rewrite/config', {
+    const r = await coreFetch(CORE + '/api/rewrite/config', {
       method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ enabled: !!state.rwEnabled, folders: state.rwFolders }),
     });
@@ -475,8 +475,8 @@ async function rwReloadAll(opts){
   rwEnsureState();
   rwEnsureConfigSync();
   const [rr, cr] = await Promise.all([
-    fetch(CORE + '/api/rules', {cache:'no-store'}).catch(()=>null),
-    fetch(CORE + '/api/rewrite/config', {cache:'no-store'}).catch(()=>null),
+    coreFetch(CORE + '/api/rules', {cache:'no-store'}).catch(()=>null),
+    coreFetch(CORE + '/api/rewrite/config', {cache:'no-store'}).catch(()=>null),
   ]);
   if(rr && rr.ok){
     try{
@@ -1498,7 +1498,6 @@ document.addEventListener('contextmenu', (e) => {
 // 万一某个窗口的规则还没载入成功（coreOnline 已 true 但 state.rules 仍是空数组），
 // 也绝不拿空数组去覆盖磁盘。
 async function syncRules(){
-  if(!state.coreOnline){ toast(QI18N.t('rl.save_not_ready')); return false; }
   if(!state.rulesLoaded){
     // 规则尚未从内核成功载入 → 拒绝写回；
     // 但**必须让调用方知道没保存**：否则界面显示「已改」而内核没动。
@@ -1507,7 +1506,7 @@ async function syncRules(){
     return false;
   }
   try{
-    const r = await fetch(CORE + '/api/rules', {
+    const r = await coreFetch(CORE + '/api/rules', {
       method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(state.rules)
     });

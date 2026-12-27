@@ -449,12 +449,66 @@ function renderRespSetCookie(f){
   });
   return `<div class="det-scroll">${renderHeaderTable(rows)}</div>`;
 }
-// 提醒页签：按严重度排序渲染紧凑语义卡片列表（单侧过滤，支持单条/全部复制与快捷跳转）
-function renderConsoleTab(f, side){
+// 提醒页签：筛选状态按当前会话隔离，切换会话自动重置为全部
+const _qalFilterState = { flowId: '', req: 'all', resp: 'all', all: 'all' };
+
+function getQalFilter(side){
+  const normSide = (side === 'req' || side === 'resp') ? side : 'all';
+  return _qalFilterState[normSide] || 'all';
+}
+
+function setQalFilter(side, lvl){
+  const normSide = (side === 'req' || side === 'resp') ? side : 'all';
+  _qalFilterState[normSide] = (lvl === 'err' || lvl === 'warn' || lvl === 'info') ? lvl : 'all';
+}
+
+function qalVisibleItems(f, side){
   const normSide = (side === 'req' || side === 'resp') ? side : 'all';
   const items = (typeof flowAlertsBySide === 'function')
     ? flowAlertsBySide(f, normSide)
     : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []);
+  const fid = String((f && f.id) || '');
+  if(_qalFilterState.flowId !== fid){
+    _qalFilterState.flowId = fid;
+    _qalFilterState.req = 'all';
+    _qalFilterState.resp = 'all';
+    _qalFilterState.all = 'all';
+  }
+  const activeLvl = getQalFilter(normSide);
+  const indexed = items.map((item, origIdx) => ({ item, origIdx }));
+  if(activeLvl === 'all') return { items, activeLvl: 'all', visible: indexed };
+  const filtered = indexed.filter(x => x.item.level === activeLvl);
+  if(!filtered.length){
+    _qalFilterState[normSide] = 'all';
+    return { items, activeLvl: 'all', visible: indexed };
+  }
+  return { items, activeLvl, visible: filtered };
+}
+
+// 纯文本单次扫描高亮导航路径与 IP，其余分段统一转义防止注入
+function formatAlertMsgHtml(raw){
+  const text = String(raw == null ? '' : raw);
+  const re = /「([^」]*→[^」]*)」|((?:\d{1,3}\.){3}(?:\d{1,3}|x\.x)(?:\/\d{1,2}|:\d{1,5})?)/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while((m = re.exec(text)) !== null){
+    if(m.index > last) out += esc(text.slice(last, m.index));
+    if(m[1] != null){
+      out += `<span class="qal-path">${esc(m[1])}</span>`;
+    } else if(m[2] != null){
+      out += `<code class="qal-code">${esc(m[2])}</code>`;
+    }
+    last = re.lastIndex;
+  }
+  if(last < text.length) out += esc(text.slice(last));
+  return out;
+}
+
+// 提醒页签：按严重度排序渲染克制中性语义卡片列表（单侧过滤、多级筛选芯片与快捷跳转）
+function renderConsoleTab(f, side){
+  const normSide = (side === 'req' || side === 'resp') ? side : 'all';
+  const { items, activeLvl, visible } = qalVisibleItems(f, normSide);
   if(!items.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
 
   let nErr = 0, nWarn = 0, nInfo = 0;
@@ -463,14 +517,26 @@ function renderConsoleTab(f, side){
     else if(items[i].level === 'warn') nWarn++;
     else nInfo++;
   }
-  const statParts = [];
-  if(nErr) statParts.push(`<span class="qal-stat err">${esc(QI18N.t('al.lvl_err'))} ${nErr}</span>`);
-  if(nWarn) statParts.push(`<span class="qal-stat warn">${esc(QI18N.t('al.lvl_warn'))} ${nWarn}</span>`);
-  if(nInfo) statParts.push(`<span class="qal-stat info">${esc(QI18N.t('al.lvl_info'))} ${nInfo}</span>`);
-  const summaryHtml = `<span class="qal-total">${esc(QI18N.t('al.head_total', { n: items.length }))}</span>` +
-    (statParts.length ? `<span class="qal-sep">·</span>${statParts.join('<span class="qal-sep">·</span>')}` : '');
+  const kindCount = (nErr ? 1 : 0) + (nWarn ? 1 : 0) + (nInfo ? 1 : 0);
+  let summaryHtml = '';
+  if(kindCount >= 2){
+    const chip = (lvl, label, count) =>
+      `<button type="button" class="qal-chip lvl-${lvl}${activeLvl === lvl ? ' is-active' : ''}" data-qal-filter="${esc(normSide)}:${lvl}" aria-pressed="${activeLvl === lvl ? 'true' : 'false'}">${esc(label)} <span class="qal-chip-num">${count}</span></button>`;
+    const chips = [chip('all', QI18N.t('al.filter_all'), items.length)];
+    if(nErr) chips.push(chip('err', QI18N.t('al.lvl_err'), nErr));
+    if(nWarn) chips.push(chip('warn', QI18N.t('al.lvl_warn'), nWarn));
+    if(nInfo) chips.push(chip('info', QI18N.t('al.lvl_info'), nInfo));
+    summaryHtml = chips.join('');
+  } else {
+    const statParts = [];
+    if(nErr) statParts.push(`<span class="qal-stat err">${esc(QI18N.t('al.lvl_err'))} ${nErr}</span>`);
+    if(nWarn) statParts.push(`<span class="qal-stat warn">${esc(QI18N.t('al.lvl_warn'))} ${nWarn}</span>`);
+    if(nInfo) statParts.push(`<span class="qal-stat info">${esc(QI18N.t('al.lvl_info'))} ${nInfo}</span>`);
+    summaryHtml = `<span class="qal-total">${esc(QI18N.t('al.head_total', { n: items.length }))}</span>` +
+      (statParts.length ? `<span class="qal-sep">·</span>${statParts.join('<span class="qal-sep">·</span>')}` : '');
+  }
 
-  const iconByLvl = { err: 'ic_state_error', warn: 'ic_warning', info: 'ic_editor_event' };
+  const iconByLvl = { err: 'ic_state_error', warn: 'ic_warning', info: 'ic_state_info' };
   const lvlKey = { err: 'al.lvl_err', warn: 'al.lvl_warn', info: 'al.lvl_info' };
   const catKey = {
     proxy: 'al.cat_proxy',
@@ -489,36 +555,40 @@ function renderConsoleTab(f, side){
     scripts: { icon: 'ic_capture_script', key: 'al.act_scripts' }
   };
 
-  const cards = items.map(function(it, idx){
+  const cards = visible.map(function(entry){
+    const it = entry.item;
+    const origIdx = entry.origIdx;
     const lvl = it.level === 'err' ? 'err' : (it.level === 'info' ? 'info' : 'warn');
     const ico = qSvg(iconByLvl[lvl], 'qal-ico-svg');
     const lvlLabel = QI18N.t(lvlKey[lvl]);
     const catLabel = QI18N.t(catKey[it.category] || 'al.cat_other');
+    const titleText = QI18N.t('al.card_title', { cat: catLabel, lvl: lvlLabel });
     let actHtml = '';
     const am = it.action && actMeta[it.action];
     if(am){
-      actHtml = `<div class="qal-foot"><button type="button" class="btn sm qal-act-btn" data-qal-act="${esc(it.action)}">${qSvg(am.icon, 'qal-act-ico')}<span>${esc(QI18N.t(am.key))}</span></button></div>`;
+      actHtml = `<div class="qal-foot"><button type="button" class="btn sm qal-act-btn" data-qal-act="${esc(it.action)}">${qSvg(am.icon, 'qal-act-ico')}<span>${esc(QI18N.t(am.key))}</span><span class="qal-act-arrow" aria-hidden="true">→</span></button></div>`;
     }
     return `<article class="qal-card lvl-${lvl}">` +
-      `<span class="qal-ico" aria-hidden="true">${ico}</span>` +
-      `<div class="qal-main">` +
-        `<div class="qal-meta">` +
-          `<span class="qal-lvl">${esc(lvlLabel)}</span>` +
-          `<span class="qal-cat">${esc(catLabel)}</span>` +
+      `<div class="qal-card-head">` +
+        `<div class="qal-head-left">` +
+          `<span class="qal-ico" aria-hidden="true">${ico}</span>` +
+          `<span class="qal-title">${esc(titleText)}</span>` +
         `</div>` +
-        `<div class="qal-msg">${esc(it.raw)}</div>` +
-        actHtml +
+        `<button type="button" class="qicon sm qal-copy-btn" data-qal-copy="${esc(normSide)}:${origIdx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy')}</button>` +
       `</div>` +
-      `<button type="button" class="tb qal-copy-btn" data-qal-copy="${esc(normSide)}:${idx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy')}</button>` +
+      `<div class="qal-msg">${formatAlertMsgHtml(it.raw)}</div>` +
+      actHtml +
     `</article>`;
   }).join('');
+
+  const copyAllHtml = visible.length > 1
+    ? `<button type="button" class="btn sm ghost qal-copy-all-btn" data-qal-copy-all="${esc(normSide)}">${qSvg('ic_action_copy')}<span>${esc(QI18N.t('al.copy_all'))}</span></button>`
+    : '';
 
   return `<div class="qal-root">` +
     `<div class="qal-head">` +
       `<div class="qal-summary">${summaryHtml}</div>` +
-      `<div class="qal-head-tools">` +
-        `<button type="button" class="btn sm ghost" data-qal-copy-all="${esc(normSide)}">${esc(QI18N.t('al.copy_all'))}</button>` +
-      `</div>` +
+      (copyAllHtml ? `<div class="qal-head-tools">${copyAllHtml}</div>` : '') +
     `</div>` +
     `<div class="qal-scroll"><div class="qal-list">${cards}</div></div>` +
   `</div>`;
@@ -639,7 +709,8 @@ function isBinaryReqBody(f){
   const cls = classifyBody(f.reqBody || '', sample, ct, f.url);
   return cls.kind === 'binary';
 }
-// 详情请求始终携带 ?lite=1，后端按 0B 严格全剥离正文与断点快照正文，统一经 /body/decoded 按需拉取。
+// 详情请求始终携带 ?lite=1：后端对 ≤64KB 内存 UTF-8 文本直接内联，
+// 对 >64KB、图片/二进制、历史批次与断点快照剥离，统一经 /body/decoded（支持 ?maxBytes= 预览）按需拉取。
 const REQ_LITE_MIN = 0;
 function bodyLiteWanted(f){
   return !!f;
@@ -672,8 +743,10 @@ function detBodyCachePut(f, side, entry){
   if(!k || !entry) return;
   const sz = _detBodyEntrySize(entry);
   if(sz > DET_BODY_CACHE_MAX_BYTES) return;
-  if(_detBodyCache.has(k)){
-    _detBodyCacheBytes -= _detBodyEntrySize(_detBodyCache.get(k));
+  const existing = _detBodyCache.get(k);
+  if(existing && !existing.preview && entry.preview) return;
+  if(existing){
+    _detBodyCacheBytes -= _detBodyEntrySize(existing);
     _detBodyCache.delete(k);
   }
   entry.size = sz;
@@ -693,10 +766,11 @@ function detBodyCacheClear(){
 }
 function _applyBodyCacheEntry(f, side, entry){
   if(!f || !entry) return false;
+  const isPreview = !!entry.preview;
   if(side === 'req'){
     const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
     const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && (looksLikeImageBytes(entry.bytes.subarray(0, 16)) || !!binReasonFromBytes(entry.bytes)));
-    if(entry.bytes instanceof Uint8Array) f._reqBytes = entry.bytes;
+    if(!isPreview && entry.bytes instanceof Uint8Array) f._reqBytes = entry.bytes;
     if(entry.text != null){
       f.reqBody = entry.text;
     } else if(!isMp && !isBin && entry.bytes instanceof Uint8Array){
@@ -705,9 +779,17 @@ function _applyBodyCacheEntry(f, side, entry){
       entry.isBin = false;
       entry.isMp = false;
     }
-    if(!f.reqBodySize && entry.bytes) f.reqBodySize = entry.bytes.byteLength;
+    if(!isPreview && !f.reqBodySize && entry.bytes) f.reqBodySize = entry.bytes.byteLength;
     entry.rawOnly = false;
-    f._reqBodyLoaded = true;
+    if(isPreview){
+      f._reqBodyPreview = true;
+      f._reqBodyPreviewTotal = Number(entry.previewTotal || f.reqBodySize || 0);
+      f._reqBodyLoaded = false;
+    } else {
+      f._reqBodyPreview = false;
+      f._reqBodyLoaded = true;
+      f._largeReqRawLoaded = true;
+    }
     f._reqBodyLoadErr = '';
     f._planReq = null; f._qdPlanReq = null; f._mpPartsReq = null;
     return true;
@@ -715,7 +797,7 @@ function _applyBodyCacheEntry(f, side, entry){
   if(side === 'resp'){
     const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
     const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && !!binReasonFromBytes(entry.bytes));
-    if(entry.bytes instanceof Uint8Array){
+    if(!isPreview && entry.bytes instanceof Uint8Array){
       f._respBytes = entry.bytes;
       f._respBytesLoaded = true;
     }
@@ -727,9 +809,18 @@ function _applyBodyCacheEntry(f, side, entry){
       entry.isBin = false;
       entry.isMp = isMp;
     }
-    if(!f.respBodySize && entry.bytes) f.respBodySize = entry.bytes.byteLength;
+    if(!isPreview && !f.respBodySize && entry.bytes) f.respBodySize = entry.bytes.byteLength;
     entry.rawOnly = false;
-    f._respBodyLoaded = true;
+    if(isPreview){
+      f._respBodyPreview = true;
+      f._respBodyPreviewTotal = Number(entry.previewTotal || f.respBodySize || f.respSize || 0);
+      f._respBodyLoaded = false;
+    } else {
+      f._respBodyPreview = false;
+      f._respBodyLoaded = true;
+      f._largeBodyLoaded = true;
+      f._largeRawLoaded = true;
+    }
     f._respBodyLoadErr = '';
     f._planResp = null; f._qdPlanResp = null;
     return true;
@@ -770,12 +861,44 @@ function detHydrateCachedBody(f){
   return f;
 }
 
-// ---------- 按会话中断在途正文拉取（AbortController） ----------
+// ---------- 按会话中断在途正文拉取（AbortController + 120ms 快速连切停稳保护） ----------
+const BODY_SETTLE_DEBOUNCE_MS = 120;
 const _bodyFetchCtls = { req: null, resp: null, orig: null, draft: null };
 const _bodyInFlight = { req: null, resp: null, orig: null, draft: null };
+const _bodySettleTimers = { req: null, resp: null };
+
+function _cancelBodySettle(side, keepFlowKey){
+  const rec = _bodySettleTimers[side];
+  if(!rec) return;
+  if(keepFlowKey && rec.flowKey === keepFlowKey) return;
+  clearTimeout(rec.timer);
+  _bodySettleTimers[side] = null;
+  if(typeof rec.resolve === 'function') rec.resolve(false);
+}
+
+function _waitBodySettle(side, fk, signal){
+  return new Promise(resolve => {
+    _cancelBodySettle(side, '');
+    if(signal && signal.aborted){ resolve(false); return; }
+    const onAbort = () => {
+      _cancelBodySettle(side, '');
+    };
+    if(signal) signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      if(signal) signal.removeEventListener('abort', onAbort);
+      if(_bodySettleTimers[side] && _bodySettleTimers[side].timer === timer){
+        _bodySettleTimers[side] = null;
+      }
+      resolve(!(signal && signal.aborted));
+    }, BODY_SETTLE_DEBOUNCE_MS);
+    _bodySettleTimers[side] = { flowKey: fk, timer, resolve };
+  });
+}
 
 function abortDetailBodyFetches(keepFlowKey){
   const keep = keepFlowKey ? String(keepFlowKey) : '';
+  _cancelBodySettle('req', keep);
+  _cancelBodySettle('resp', keep);
   ['req', 'resp', 'orig', 'draft'].forEach(side => {
     const rec = _bodyFetchCtls[side];
     if(rec && rec.flowKey !== keep){
@@ -789,6 +912,12 @@ function _isAbortErr(e){
   return !!(e && (e.name === 'AbortError' || e.code === 20));
 }
 
+function isReqBodyPreview(f){
+  return !!(f && f._reqBodyPreview && !f._reqBodyLoaded);
+}
+function isRespBodyPreview(f){
+  return !!(f && f._respBodyPreview && !f._respBodyLoaded);
+}
 function isReqBodyLite(f){
   if(!f || f._reqBodyLoaded) return false;
   if(typeof f.reqBodyLite === 'boolean') return f.reqBodyLite;
@@ -800,42 +929,54 @@ function isRespBodyLite(f){
   return !!(f.bodyLite && !f.respBody && !f._respBytes && !f.respBodyBase64 && Number(f.respBodySize || 0) > 0);
 }
 
-// 把被 ?lite=1 剥离的请求体按需拉回来；原始字节直接以 Uint8Array 存入 _reqBytes 并写入 16MB LRU。
+// 把被 ?lite=1 剥离的请求体按需拉回来；支持 ?maxBytes= 首段预览与快速连切 120ms 停稳防抖。
 async function ensureReqBodyRaw(f, opts){
   opts = opts || {};
-  if(!f || !isReqBodyLite(f)) return f;
+  const wantPreview = !!opts.preview && !opts.full;
+  const wantFull = !!opts.full;
+  if(!f) return f;
+  if(!isReqBodyLite(f) && !wantFull) return f;
   if(!opts.force){
     const hit = detBodyCacheGet(f, 'req');
-    if(hit){
+    if(hit && (!wantFull || !hit.preview)){
       _applyBodyCacheEntry(f, 'req', hit);
       if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'req');
       return f;
     }
   }
   const fk = flowRefKey(f.id, flowSource(f));
-  if(_bodyInFlight.req && _bodyInFlight.req.flowKey === fk && !opts.force){
+  if(_bodyInFlight.req && _bodyInFlight.req.flowKey === fk && !opts.force && (!wantFull || !_bodyInFlight.req.preview)){
     return _bodyInFlight.req.promise.then(() => {
       const hit = detBodyCacheGet(f, 'req');
-      if(hit) _applyBodyCacheEntry(f, 'req', hit);
+      if(hit && (!wantFull || !hit.preview)) _applyBodyCacheEntry(f, 'req', hit);
       return f;
     });
   }
-  if(f._reqBodyPromise && !opts.force) return f._reqBodyPromise;
+  if(f._reqBodyPromise && !opts.force && !wantFull) return f._reqBodyPromise;
   if(_bodyFetchCtls.req){ try{ _bodyFetchCtls.req.ctl.abort(); }catch(_e){} _bodyFetchCtls.req = null; }
   const ctl = new AbortController();
   _bodyFetchCtls.req = { flowKey: fk, ctl };
   f._reqBodyLoading = true;
   f._reqBodyLoadErr = '';
+  const needSettle = !!opts.settle && !opts.force && !opts.immediate && !!window._detRapidSwitch;
+  const maxBytes = wantPreview ? (Number(opts.maxBytes) || (typeof LARGE_PREVIEW_BYTES === 'number' ? LARGE_PREVIEW_BYTES : 65536)) : 0;
   const p = (async () => {
     try{
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req', { signal: ctl.signal });
+      if(needSettle){
+        const ok = await _waitBodySettle('req', fk, ctl.signal);
+        if(!ok || ctl.signal.aborted) return f;
+      }
+      const url = flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req' + (maxBytes > 0 ? ('&maxBytes=' + maxBytes) : '');
+      const r = await coreFetch(url, { signal: ctl.signal });
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
+      const isPrev = maxBytes > 0 && r.headers.get('X-Qing-Body-Preview') === '1';
+      const prevTotal = Number(r.headers.get('X-Qing-Body-Total') || f.reqBodySize || buf.byteLength);
       const ct = String(r.headers.get('Content-Type') || f.reqContentType || headerVal(f.reqHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
       const isBin = BINARY_CT_RE.test(ct) || looksLikeImageBytes(buf.subarray(0, 16)) || !!binReasonFromBytes(buf);
       const txt = (!isMp && !isBin) ? new TextDecoder('utf-8').decode(buf) : null;
-      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp };
+      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
       detBodyCachePut(f, 'req', entry);
       _applyBodyCacheEntry(f, 'req', entry);
       return f;
@@ -852,48 +993,59 @@ async function ensureReqBodyRaw(f, opts){
     }
   })();
   f._reqBodyPromise = p;
-  _bodyInFlight.req = { flowKey: fk, promise: p };
+  _bodyInFlight.req = { flowKey: fk, promise: p, preview: wantPreview };
   return p;
 }
 
-// 把被 ?lite=1 剥离的响应体按需拉回来；原始字节直接存 _respBytes（Uint8Array）并写入 16MB LRU。
+// 把被 ?lite=1 剥离的响应体按需拉回来；支持 ?maxBytes= 首段预览与快速连切 120ms 停稳防抖。
 async function ensureRespBodyLoaded(f, opts){
   opts = opts || {};
   if(!f) return f;
   const needBytes = !!opts.needBytes;
-  if(!isRespBodyLite(f) && (!needBytes || f._respBytes || f.respBodyBase64 || f._respBytesLoaded)) return f;
+  const wantPreview = !!opts.preview && !opts.full && !needBytes;
+  const wantFull = !!opts.full;
+  if(!isRespBodyLite(f) && !wantFull && (!needBytes || f._respBytes || f.respBodyBase64 || f._respBytesLoaded)) return f;
   if(!opts.force){
     const hit = detBodyCacheGet(f, 'resp');
-    if(hit){
+    if(hit && (!wantFull || !hit.preview) && (!needBytes || !hit.preview)){
       _applyBodyCacheEntry(f, 'resp', hit);
       if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'resp');
       return f;
     }
   }
   const fk = flowRefKey(f.id, flowSource(f));
-  if(_bodyInFlight.resp && _bodyInFlight.resp.flowKey === fk && !opts.force){
+  if(_bodyInFlight.resp && _bodyInFlight.resp.flowKey === fk && !opts.force && (!wantFull || !_bodyInFlight.resp.preview)){
     return _bodyInFlight.resp.promise.then(() => {
       const hit = detBodyCacheGet(f, 'resp');
-      if(hit) _applyBodyCacheEntry(f, 'resp', hit);
+      if(hit && (!wantFull || !hit.preview)) _applyBodyCacheEntry(f, 'resp', hit);
       return f;
     });
   }
-  if(f._respBodyPromise && !opts.force) return f._respBodyPromise;
+  if(f._respBodyPromise && !opts.force && !wantFull) return f._respBodyPromise;
   if(_bodyFetchCtls.resp){ try{ _bodyFetchCtls.resp.ctl.abort(); }catch(_e){} _bodyFetchCtls.resp = null; }
   const ctl = new AbortController();
   _bodyFetchCtls.resp = { flowKey: fk, ctl };
   f._respBodyLoading = true;
   f._respBodyLoadErr = '';
+  const needSettle = !!opts.settle && !opts.force && !opts.immediate && !!window._detRapidSwitch;
+  const maxBytes = wantPreview ? (Number(opts.maxBytes) || (typeof LARGE_PREVIEW_BYTES === 'number' ? LARGE_PREVIEW_BYTES : 65536)) : 0;
   const p = (async () => {
     try{
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded', { signal: ctl.signal });
+      if(needSettle){
+        const ok = await _waitBodySettle('resp', fk, ctl.signal);
+        if(!ok || ctl.signal.aborted) return f;
+      }
+      const url = flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (maxBytes > 0 ? ('?maxBytes=' + maxBytes) : '');
+      const r = await coreFetch(url, { signal: ctl.signal });
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
+      const isPrev = maxBytes > 0 && r.headers.get('X-Qing-Body-Preview') === '1';
+      const prevTotal = Number(r.headers.get('X-Qing-Body-Total') || f.respBodySize || f.respSize || buf.byteLength);
       const ct = String(r.headers.get('Content-Type') || f.respContentType || headerVal(f.respHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
       const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf);
       const txt = !isBin ? new TextDecoder('utf-8').decode(buf) : null;
-      const entry = { bytes: (needBytes || isMp || isBin) ? buf : buf, text: txt, size: buf.byteLength, ct, isBin, isMp };
+      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
       detBodyCachePut(f, 'resp', entry);
       _applyBodyCacheEntry(f, 'resp', entry);
       return f;
@@ -910,7 +1062,7 @@ async function ensureRespBodyLoaded(f, opts){
     }
   })();
   f._respBodyPromise = p;
-  _bodyInFlight.resp = { flowKey: fk, promise: p };
+  _bodyInFlight.resp = { flowKey: fk, promise: p, preview: wantPreview };
   return p;
 }
 
@@ -935,7 +1087,7 @@ async function ensureSnapshotBodyLoaded(f, mode, opts){
   snap._bodyLoadErr = '';
   const p = (async () => {
     try{
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=' + side, { signal: ctl.signal });
+      const r = await coreFetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=' + side, { signal: ctl.signal });
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
       const ct = String(r.headers.get('Content-Type') || snap.contentType || headerVal(snap.headers, 'content-type') || '').toLowerCase();
@@ -1006,7 +1158,7 @@ function _runSinglePrefetch(f, fk, queue){
   const ctl = new AbortController();
   _prefetchCtl = ctl;
   const url = flowApiBase(cur.id, flowSource(cur)) + '/body/decoded' + (side === 'req' ? '?side=req' : '');
-  fetch(url, { signal: ctl.signal, priority: 'low' })
+  coreFetch(url, { signal: ctl.signal, priority: 'low' })
     .then(r => r.ok ? r.arrayBuffer().then(ab => ({ buf: new Uint8Array(ab), ct: String(r.headers.get('Content-Type') || '').toLowerCase() })) : null)
     .then(res => {
       if(!res || ctl.signal.aborted) return;

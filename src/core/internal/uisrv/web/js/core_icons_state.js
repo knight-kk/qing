@@ -97,6 +97,7 @@ const HOSTS_WIN_PAGE = location.pathname.replace(/\/+$/, '') === '/hostswin';
 const TOOL_WIN_KEYS = {
   '/terminal':     'terminal',
   '/codec':        'codec',
+  '/tool':         'tool',
   '/devtools':     'devtools',
   '/ipquery':      'ipquery',
   '/curlopt':      'curlopt',
@@ -194,6 +195,8 @@ const state = {
   listTab: 'flows',       // j版：会话区子标签 flows | history
   filter: { host:'', method:'', status:'', keyword:'' },
   coreOnline: false,
+  lastCoreProbeError: '',
+  lastCoreProbeDiagnostic: null,
   // 响应区多视图状态（本轮 UI 优化）
   respSub: 'body',        // body | headers | raw（保留兼容）
   respView: '',           // 由 respSubViewPrefs 按类别决定默认子视图
@@ -269,6 +272,116 @@ const state = {
 };
 
 // ---------- 统一请求层（主窗与各子窗共用） ----------
+// 敏感字段脱敏：写入剪贴板或诊断对象前剔除令牌/Cookie/密码等凭据，避免外泄。
+const _CORE_SENSITIVE_KEY_RE = /^(authorization|proxy-authorization|x-qing-collab-token|cookie|set-cookie|token|access_?token|refresh_?token|api_?key|secret|password|passwd)$/i;
+function _sanitizeDiagPath(p){
+  const s = String(p || '');
+  return s.replace(/([?&](?:token|access_token|refresh_token|api_?key|key|secret|password)=)[^&#]*/gi, '$1***');
+}
+function _sanitizeDiagValue(val, depth){
+  if(depth > 4) return '[depth-limit]';
+  if(val == null) return val;
+  if(typeof val === 'string'){
+    return val
+      .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1***')
+      .replace(/((?:token|api_?key|secret|password)\s*[=:]\s*["']?)[^\s"',;}]+/gi, '$1***');
+  }
+  if(Array.isArray(val)) return val.map(v => _sanitizeDiagValue(v, depth + 1));
+  if(typeof val === 'object'){
+    const out = {};
+    for(const k of Object.keys(val)){
+      out[k] = _CORE_SENSITIVE_KEY_RE.test(k) ? '***' : _sanitizeDiagValue(val[k], depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
+function _coreCompactDetail(text, maxLen){
+  const cap = maxLen || 150;
+  const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if(!s) return '';
+  return s.length > cap ? s.slice(0, cap) + '…' : s;
+}
+function _coreReqPath(path){
+  const raw = String(path || '');
+  const base = (typeof CORE === 'string') ? CORE : '';
+  let p = raw;
+  if(base && p.startsWith(base)) p = p.slice(base.length);
+  return _sanitizeDiagPath(p || raw);
+}
+function _coreCatLabel(category, status, timeoutMs){
+  switch(category){
+    case 'http':
+      return t('err.cat_http', { status: status || 0 });
+    case 'timeout': {
+      const sec = timeoutMs ? Math.max(1, Math.round(timeoutMs / 1000)) : 0;
+      return sec ? t('err.cat_timeout_sec', { sec: sec }) : t('err.cat_timeout');
+    }
+    case 'aborted':
+      return t('err.cat_aborted');
+    case 'decode':
+      return t('err.cat_decode');
+    case 'unconfigured':
+      return t('err.cat_unconfigured');
+    case 'transport':
+    default:
+      return t('err.cat_transport');
+  }
+}
+function makeCoreError(info){
+  const o = info && typeof info === 'object' ? info : {};
+  const category = o.category || 'transport';
+  const status = typeof o.status === 'number' ? o.status : 0;
+  const method = String(o.method || 'GET').toUpperCase();
+  const path = _coreReqPath(o.path || '');
+  const target = o.target || t('err.target_local_core');
+  const rawDetail = String(o.rawDetail != null ? o.rawDetail : (o.detail != null ? o.detail : '')).trim();
+  const detail = _coreCompactDetail(o.detail != null ? o.detail : rawDetail, 150);
+  const timeoutMs = o.timeoutMs || 0;
+  const catLabel = _coreCatLabel(category, status, timeoutMs);
+  const msg = detail
+    ? t('err.summary_with_detail', { category: catLabel, detail: detail })
+    : (path ? t('err.summary_with_detail', { category: catLabel, detail: method + ' ' + path }) : catLabel);
+  const e = new Error(msg);
+  e.name = 'CoreApiError';
+  e.isCoreError = true;
+  e.isAborted = category === 'aborted';
+  // 兼容既有字段判断，但不据此覆盖成静态「内核未连接」文案。
+  e.isNetworkError = (category === 'transport' || category === 'timeout');
+  e.category = category;
+  e.status = status;
+  e.method = method;
+  e.path = path;
+  e.target = target;
+  e.detail = detail;
+  e.rawDetail = rawDetail;
+  e.timeoutMs = timeoutMs;
+  if(o.cause !== undefined) e.cause = o.cause;
+  const causeText = o.cause
+    ? (o.cause && (o.cause.name || o.cause.message)
+      ? ((o.cause.name ? o.cause.name + ': ' : '') + (o.cause.message || '')).trim()
+      : String(o.cause))
+    : '';
+  e.diagnostic = _sanitizeDiagValue({
+    category: category,
+    target: target,
+    method: method,
+    path: path,
+    status: status || undefined,
+    timeoutMs: timeoutMs || undefined,
+    detail: rawDetail || detail || undefined,
+    cause: causeText || undefined,
+    timestamp: new Date().toISOString(),
+    appVersion: (typeof window !== 'undefined' && (window.QING_VERSION || (window.__qingMeta && window.__qingMeta.version))) || '',
+  }, 0);
+  return e;
+}
+function isAbortErr(e){
+  if(!e) return false;
+  if(e.isAborted || e.category === 'aborted') return true;
+  return e.name === 'AbortError' || (e.cause && e.cause.name === 'AbortError');
+}
+
 // 写请求必须自带 Content-Type: application/json —— 内核 csrfGuard 只认这个头，
 // 而浏览器不会替无 body 或字符串 body 的 fetch 自动补，漏一次就是 415。
 // /qing/* 是手机端推送通道，不走浏览器写接口，故豁免。
@@ -277,6 +390,8 @@ function coreFetch(path, opts){
   const url = /^https?:/i.test(path) ? path : (base + path);
   const o = Object.assign({}, opts || {});
   const method = String(o.method || 'GET').toUpperCase();
+  const timeoutMs = (typeof o.timeoutMs === 'number' && o.timeoutMs > 0) ? o.timeoutMs : 0;
+  delete o.timeoutMs;
   const isWrite = method === 'POST' || method === 'PUT' || method === 'DELETE' || method === 'PATCH';
   const isForm = (typeof FormData !== 'undefined') && (o.body instanceof FormData);
   if(isWrite && !isForm && !/\/qing\//.test(path)){
@@ -287,45 +402,177 @@ function coreFetch(path, opts){
     }
     o.headers = h;
   }
-  // fetch 只在网络层失败（连接拒绝 / DNS / 断网）时抛 TypeError。
-  // 归一化成带 isNetworkError 的 Error，上层才能把「内核未连接」与业务错误分开提示。
-  return fetch(url, o).catch(err => {
-    const e = new Error(t('common.core_offline'));
-    e.isNetworkError = true;
-    e.cause = err;
-    throw e;
+  let timeoutCtrl = null;
+  let timeoutTimer = null;
+  let timedOut = false;
+  if(timeoutMs > 0 && !o.signal){
+    if(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'){
+      o.signal = AbortSignal.timeout(timeoutMs);
+    } else if(typeof AbortController !== 'undefined'){
+      timeoutCtrl = new AbortController();
+      o.signal = timeoutCtrl.signal;
+      timeoutTimer = setTimeout(() => { timedOut = true; timeoutCtrl.abort(); }, timeoutMs);
+    }
+  }
+  // 保留 fetch 原始异常与请求上下文，区分超时 / 主动取消 / 传输失败，不再覆盖成静态「内核未连接」。
+  return fetch(url, o).then(
+    res => {
+      if(timeoutTimer) clearTimeout(timeoutTimer);
+      return res;
+    },
+    err => {
+      if(timeoutTimer) clearTimeout(timeoutTimer);
+      const cleanPath = _coreReqPath(path);
+      const errName = (err && err.name) ? String(err.name) : '';
+      const errMsg = (err && err.message) ? String(err.message) : String(err);
+      const rawCause = errName && errMsg.indexOf(errName) < 0 ? (errName + ': ' + errMsg) : errMsg;
+      if(timedOut || errName === 'TimeoutError'){
+        throw makeCoreError({
+          category: 'timeout',
+          method: method,
+          path: cleanPath,
+          timeoutMs: timeoutMs,
+          detail: method + ' ' + cleanPath,
+          rawDetail: rawCause || (method + ' ' + cleanPath),
+          cause: err,
+        });
+      }
+      if(errName === 'AbortError'){
+        throw makeCoreError({
+          category: 'aborted',
+          method: method,
+          path: cleanPath,
+          detail: rawCause,
+          rawDetail: rawCause,
+          cause: err,
+        });
+      }
+      throw makeCoreError({
+        category: 'transport',
+        method: method,
+        path: cleanPath,
+        detail: rawCause + ' [' + method + ' ' + cleanPath + ']',
+        rawDetail: rawCause + ' [' + method + ' ' + cleanPath + ']',
+        cause: err,
+      });
+    }
+  );
+}
+
+// 从非 2xx 响应体提取人类可读错误摘要与完整原文（兼容 JSON error/message/msg 与 text/plain）。
+async function coreReadError(res, method, path){
+  const m = String(method || 'GET').toUpperCase();
+  const cleanPath = _coreReqPath(path || (res && res.url) || '');
+  let rawText = '';
+  try{ rawText = await res.text(); }catch(e){}
+  const trimmed = String(rawText || '').trim();
+  let detail = '';
+  if(trimmed){
+    try{
+      const parsed = JSON.parse(trimmed);
+      if(parsed && typeof parsed === 'object'){
+        const cand = parsed.error || parsed.message || parsed.msg || parsed.detail;
+        if(typeof cand === 'string' && cand.trim()) detail = cand.trim();
+      }
+    }catch(e){}
+    if(!detail) detail = trimmed;
+  }
+  if(!detail && res && res.statusText) detail = String(res.statusText).trim();
+  return makeCoreError({
+    category: 'http',
+    status: res ? res.status : 0,
+    method: m,
+    path: cleanPath,
+    detail: detail,
+    rawDetail: trimmed || detail,
   });
 }
 
-// coreRequestJson 解析 JSON 响应：
-// - 网络级失败 → 抛 isNetworkError（文案「内核未连接」）；
-// - HTTP 非 2xx → 抛带 status 的 Error，消息优先取后端的 error/message。
-//   这类是业务错误，绝不能标成 isNetworkError —— 否则界面会谎报「内核未连接」。
+// coreRequestJson 解析 JSON 响应：非 2xx 抛 http 类 CoreApiError，JSON 解析失败抛 decode 类。
 async function coreRequestJson(path, opts){
+  const method = String((opts && opts.method) || 'GET').toUpperCase();
   const r = await coreFetch(path, opts);
-  // 先一次性读取文本，避免先 r.json() 消费掉流后再 r.text() 抛 body stream already read。
   let rawText = '';
   try{ rawText = await r.text(); }catch(e){}
-  let parsed = null;
-  if(rawText){
-    try{ parsed = JSON.parse(rawText); }catch(e){}
-  }
   if(!r.ok){
+    const trimmed = String(rawText || '').trim();
     let detail = '';
-    if(parsed && typeof parsed === 'object') detail = parsed.error || parsed.message || '';
-    if(!detail) detail = String(rawText || '').trim().slice(0, 200);
-    const err = new Error(detail || ('HTTP ' + r.status));
-    err.status = r.status;
-    throw err;
+    if(trimmed){
+      try{
+        const p = JSON.parse(trimmed);
+        if(p && typeof p === 'object'){
+          const cand = p.error || p.message || p.msg || p.detail;
+          if(typeof cand === 'string' && cand.trim()) detail = cand.trim();
+        }
+      }catch(e){}
+      if(!detail) detail = trimmed;
+    }
+    if(!detail && r.statusText) detail = String(r.statusText).trim();
+    throw makeCoreError({
+      category: 'http',
+      status: r.status,
+      method: method,
+      path: path,
+      detail: detail,
+      rawDetail: trimmed || detail,
+    });
   }
-  return parsed;
+  if(r.status === 204 || !rawText) return null;
+  try{
+    return JSON.parse(rawText);
+  }catch(err){
+    throw makeCoreError({
+      category: 'decode',
+      status: r.status,
+      method: method,
+      path: path,
+      detail: String(rawText).trim().slice(0, 120),
+      rawDetail: String(rawText).trim().slice(0, 2000),
+      cause: err,
+    });
+  }
 }
 
-// coreErrText 把 catch 到的异常转成一句用户可读文案。
+async function coreRequestText(path, opts){
+  const method = String((opts && opts.method) || 'GET').toUpperCase();
+  const r = await coreFetch(path, opts);
+  if(!r.ok) throw await coreReadError(r, method, path);
+  return await r.text();
+}
+
+async function coreRequestOk(path, opts){
+  const method = String((opts && opts.method) || 'GET').toUpperCase();
+  const r = await coreFetch(path, opts);
+  if(!r.ok) throw await coreReadError(r, method, path);
+  return r;
+}
+
+// coreErrText 把 catch 到的异常转成一句准确、带原始摘要的用户可读文案。
 function coreErrText(e){
-  if(e && e.isNetworkError) return t('common.core_offline');
-  if(e && e.message) return e.message;
+  if(!e) return '';
+  if(e.isCoreError) return e.message || _coreCatLabel(e.category, e.status, e.timeoutMs);
+  if(isAbortErr(e)) return t('err.cat_aborted');
+  if(e && e.name === 'TimeoutError') return t('err.cat_timeout');
+  if(e && typeof e.message === 'string' && e.message) return e.message;
   return String(e);
+}
+
+// coreErrDiagnostic 生成脱敏后的 RFC 9457 风格 Pretty JSON 诊断信息（供「复制详情」按钮使用）。
+function coreErrDiagnostic(e){
+  if(e && e.diagnostic){
+    return JSON.stringify(e.diagnostic, null, 2);
+  }
+  const msg = coreErrText(e);
+  const causeText = (e && e.stack) ? String(e.stack).split('\n').slice(0, 4).join('\n') : (e ? String(e) : '');
+  const diag = _sanitizeDiagValue({
+    category: (e && e.category) || (isAbortErr(e) ? 'aborted' : 'unknown'),
+    target: (e && e.target) || t('err.target_local_core'),
+    detail: msg || undefined,
+    cause: (causeText && causeText !== msg) ? causeText : undefined,
+    timestamp: new Date().toISOString(),
+    appVersion: (typeof window !== 'undefined' && (window.QING_VERSION || (window.__qingMeta && window.__qingMeta.version))) || '',
+  }, 0);
+  return JSON.stringify(diag, null, 2);
 }
 
 // ensureCoreOnline 轻量健康探测（2s 节流、失败静默）。
@@ -378,14 +625,12 @@ function ensureCoreOnline(){
   _coreHealthAt = now;
   _coreHealthReq = (async () => {
     try{
-      const opt = { cache:'no-store' };
       // 内核假死（进程在但 accept 不返回）时不能把子窗启动卡住，2s 上限。
-      if(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'){
-        opt.signal = AbortSignal.timeout(2000);
-      }
-      const r = await fetch(CORE + '/api/health', opt);
+      const r = await coreFetch('/api/health', { cache: 'no-store', timeoutMs: 2000 });
       state.coreOnline = !!r.ok;
       if(r.ok){
+        state.lastCoreProbeError = '';
+        state.lastCoreProbeDiagnostic = null;
         // 独立子窗借此同步原生文件对话框能力，避免在桌面壳子窗内误判为无原生对话框。
         const hj = await r.json().catch(() => null);
         if(hj && hj.os && window.QPLAT) QPLAT.setOS(hj.os);
@@ -398,9 +643,15 @@ function ensureCoreOnline(){
             if(typeof setAiSyncNativeDirButtons === 'function') setAiSyncNativeDirButtons();
           }
         }
+      } else {
+        const he = await coreReadError(r, 'GET', '/api/health');
+        state.lastCoreProbeError = coreErrText(he);
+        state.lastCoreProbeDiagnostic = he.diagnostic || null;
       }
     }catch(e){
       state.coreOnline = false;
+      state.lastCoreProbeError = coreErrText(e);
+      state.lastCoreProbeDiagnostic = (e && e.diagnostic) ? e.diagnostic : null;
     }finally{
       _coreHealthReq = null;
     }

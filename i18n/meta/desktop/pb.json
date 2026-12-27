@@ -11,11 +11,17 @@
   "desktop.pb.create_rule": {
     "desc": "Create binding rule from selected message button"
   },
+  "desktop.pb.descs_empty": {
+    "desc": "Protobuf 工具 Schema 源页中描述符集列表为空时的引导文案"
+  },
   "desktop.pb.drop_hint": {
     "desc": "Drag and drop zone hint for proto and descriptor files"
   },
   "desktop.pb.drop_imported": {
     "desc": "Toast after dropping proto or descriptor files"
+  },
+  "desktop.pb.drop_sub": {
+    "desc": "Protobuf 工具本地文件拖拽上传区次级说明文案"
   },
   "desktop.pb.drop_unsupported": {
     "desc": "Toast when unsupported file type is dropped"
@@ -64,6 +70,9 @@
   },
   "desktop.pb.inline_descs": {
     "desc": "Section title for imported binary descriptor sets"
+  },
+  "desktop.pb.inline_empty": {
+    "desc": "Protobuf 工具内联源码标签页左侧文件列表为空时的引导文案"
   },
   "desktop.pb.inline_new": {
     "desc": "新建内联 proto 按钮"

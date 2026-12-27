@@ -15,6 +15,10 @@ import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -34,23 +38,29 @@ object UpdateManager {
 
     private const val SCHEME_HTTPS = "https://"
     private const val HOST_JSDELIVR_FASTLY = "fastly.jsdelivr.net"
+    private const val HOST_JSDELIVR_GCORE = "gcore.jsdelivr.net"
     private const val HOST_JSDELIVR_CDN = "cdn.jsdelivr.net"
     private const val HOST_CNB = "cnb.cool"
     private const val HOST_PAGES = "$REPO_OWNER.github.io"
     private const val HOST_GITHUB_RAW = "raw.githubusercontent.com"
     private const val HOST_GITHUB_API = "api.github.com"
-    private const val HOST_MIRROR_1 = "ghfast.top"
-    private const val HOST_MIRROR_2 = "gh-proxy.com"
-    private const val HOST_MIRROR_3 = "ghproxy.net"
+    private const val HOST_MIRROR_1 = "gh-proxy.org"
+    private const val HOST_MIRROR_2 = "edgeone.gh-proxy.org"
+    private const val HOST_MIRROR_3 = "cdn.gh-proxy.org"
+    private const val HOST_MIRROR_4 = "hk.gh-proxy.org"
+    private const val HOST_MIRROR_5 = "gh-proxy.com"
 
     private const val PER_SOURCE_TIMEOUT_MS = 4_000
+    private const val MIRROR_PROBE_TIMEOUT_MS = 2_000L
     private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 10_000
-    private const val DOWNLOAD_READ_TIMEOUT_MS = 15_000
+    private const val DOWNLOAD_READ_TIMEOUT_MS = 10_000
     private const val UPDATE_CHECK_MAX_BYTES = 2 * 1024 * 1024
     private const val DOWNLOAD_MAX_BYTES = 256L * 1024 * 1024
 
     private val urlJsDelivrFastly =
         "$SCHEME_HTTPS$HOST_JSDELIVR_FASTLY/gh/$REPO_OWNER/$REPO_NAME@$META_BRANCH/$META_FILE"
+    private val urlJsDelivrGcore =
+        "$SCHEME_HTTPS$HOST_JSDELIVR_GCORE/gh/$REPO_OWNER/$REPO_NAME@$META_BRANCH/$META_FILE"
     private val urlJsDelivrCdn =
         "$SCHEME_HTTPS$HOST_JSDELIVR_CDN/gh/$REPO_OWNER/$REPO_NAME@$META_BRANCH/$META_FILE"
     private val urlCnbMeta =
@@ -66,6 +76,8 @@ object UpdateManager {
         "$SCHEME_HTTPS$HOST_MIRROR_1/",
         "$SCHEME_HTTPS$HOST_MIRROR_2/",
         "$SCHEME_HTTPS$HOST_MIRROR_3/",
+        "$SCHEME_HTTPS$HOST_MIRROR_4/",
+        "$SCHEME_HTTPS$HOST_MIRROR_5/",
     )
 
     private val sha256Regex = Regex("^[0-9a-f]{64}$")
@@ -260,34 +272,156 @@ object UpdateManager {
         return SafeProxyResolution(Proxy.NO_PROXY, "direct")
     }
 
-    private fun buildMetaSources(sourceMode: String, customMirror: String, proxyMode: String): List<MetaSource> {
-        val fastly = MetaSource("jsdelivr_fastly", urlJsDelivrFastly)
-        val cdn = MetaSource("jsdelivr_cdn", urlJsDelivrCdn)
+    private data class MetaFetchResult(
+        val sourceId: String = "",
+        val statusCode: Int = 0,
+        val payload: Map<String, Any>? = null,
+        val rateLimited: Boolean = false,
+        val error: String = "",
+    )
+
+    private fun buildMetaWaves(sourceMode: String, customMirror: String, proxyMode: String): List<List<MetaSource>> {
         val cnb = MetaSource("cnb", urlCnbMeta)
+        val cdn = MetaSource("jsdelivr_cdn", urlJsDelivrCdn)
+        val gcore = MetaSource("jsdelivr_gcore", urlJsDelivrGcore)
+        val fastly = MetaSource("jsdelivr_fastly", urlJsDelivrFastly)
         val pages = MetaSource("pages", urlPagesMeta)
         val ghRaw = MetaSource("github_raw", urlGitHubRawMeta)
         val ghApi = MetaSource("github_api", urlGitHubApiLatest, isGitHubApi = true)
 
+        val cnPrimary = listOf(cnb, cdn, gcore, fastly)
+        val mirrorFallback = defaultMirrors.take(2).map { MetaSource("mirror", it + urlGitHubRawMeta) }
+        val cnSecondary = mirrorFallback + listOf(pages, ghRaw, ghApi)
+
         return when (sourceMode) {
-            "github" -> listOf(ghRaw, ghApi)
-            "cn" -> listOf(fastly, cdn, cnb, pages, ghRaw, ghApi)
+            "github" -> listOf(listOf(ghRaw, ghApi))
+            "cn" -> listOf(cnPrimary, cnSecondary)
             "custom" -> {
-                val list = ArrayList<MetaSource>(7)
+                val waves = ArrayList<List<MetaSource>>(3)
                 val norm = normalizeCustomMirror(customMirror)
                 if (!norm.isNullOrEmpty()) {
-                    list.add(MetaSource("custom", norm + urlGitHubRawMeta))
+                    waves.add(listOf(MetaSource("custom", norm + urlGitHubRawMeta)))
                 }
-                list.addAll(listOf(fastly, cdn, cnb, pages, ghRaw, ghApi))
-                list
+                waves.add(cnPrimary)
+                waves.add(listOf(ghRaw, ghApi))
+                waves
             }
             else -> {
                 if (proxyMode == "upstream" || proxyMode == "system") {
-                    listOf(ghRaw, ghApi, fastly, cdn, cnb, pages)
+                    listOf(listOf(ghRaw, ghApi), cnPrimary)
                 } else {
-                    listOf(fastly, cdn, cnb, pages, ghRaw, ghApi)
+                    listOf(cnPrimary, cnSecondary)
                 }
             }
         }
+    }
+
+    private fun fetchMetaSource(
+        appCtx: Context,
+        proxy: Proxy,
+        src: MetaSource,
+        currentVersion: String,
+    ): MetaFetchResult {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(src.url).openConnection(proxy) as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = PER_SOURCE_TIMEOUT_MS
+                readTimeout = PER_SOURCE_TIMEOUT_MS
+                instanceFollowRedirects = true
+                useCaches = false
+                setRequestProperty("User-Agent", "qing-android/$currentVersion")
+                if (src.isGitHubApi) {
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                } else {
+                    setRequestProperty("Accept", "application/json")
+                }
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
+                return MetaFetchResult(
+                    sourceId = src.id,
+                    rateLimited = true,
+                    error = QingLocaleHelper.getString(appCtx, R.string.main_err_github_rate_limit),
+                )
+            }
+            if (code != HttpURLConnection.HTTP_OK) {
+                return MetaFetchResult(sourceId = src.id, error = "HTTP $code")
+            }
+            val bytes = conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > UPDATE_CHECK_MAX_BYTES) {
+                        throw IllegalStateException(
+                            QingLocaleHelper.getString(appCtx, R.string.main_err_github_too_large),
+                        )
+                    }
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            val obj = JSONObject(String(bytes, Charsets.UTF_8))
+            val normalizedPayload = normalizeReleasePayload(obj)
+            if (normalizedPayload == null) {
+                MetaFetchResult(
+                    sourceId = src.id,
+                    error = QingLocaleHelper.getString(appCtx, R.string.main_err_github_no_release),
+                )
+            } else {
+                MetaFetchResult(
+                    sourceId = src.id,
+                    statusCode = code,
+                    payload = normalizedPayload,
+                )
+            }
+        } catch (e: Exception) {
+            MetaFetchResult(
+                sourceId = src.id,
+                error = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+            )
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun fetchMetaWave(
+        appCtx: Context,
+        proxy: Proxy,
+        wave: List<MetaSource>,
+        currentVersion: String,
+    ): MetaFetchResult {
+        if (wave.isEmpty()) return MetaFetchResult()
+        if (wave.size == 1) {
+            return fetchMetaSource(appCtx, proxy, wave[0], currentVersion)
+        }
+        val pool = Executors.newFixedThreadPool(wave.size)
+        val completion = ExecutorCompletionService<MetaFetchResult>(pool)
+        var lastError = ""
+        var sawRateLimit = false
+        try {
+            for (src in wave) {
+                completion.submit(Callable { fetchMetaSource(appCtx, proxy, src, currentVersion) })
+            }
+            repeat(wave.size) {
+                val res = completion.take().get()
+                if (res.payload != null) {
+                    return res
+                }
+                if (res.rateLimited) sawRateLimit = true
+                if (res.error.isNotBlank()) lastError = res.error
+            }
+        } catch (e: Exception) {
+            lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        } finally {
+            pool.shutdownNow()
+        }
+        return MetaFetchResult(rateLimited = sawRateLimit, error = lastError)
     }
 
     fun checkLatestRelease(
@@ -308,75 +442,27 @@ object UpdateManager {
         }
 
         val proxyRes = resolveSafeProxy(appCtx)
-        val sources = buildMetaSources(sourceMode, customMirror, proxyRes.mode)
+        val waves = buildMetaWaves(sourceMode, customMirror, proxyRes.mode)
         var lastError = ""
         var sawRateLimit = false
 
-        for (src in sources) {
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(src.url).openConnection(proxyRes.proxy) as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = PER_SOURCE_TIMEOUT_MS
-                    readTimeout = PER_SOURCE_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    useCaches = false
-                    setRequestProperty("User-Agent", "qing-android/$currentVersion")
-                    if (src.isGitHubApi) {
-                        setRequestProperty("Accept", "application/vnd.github+json")
-                        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    } else {
-                        setRequestProperty("Accept", "application/json")
-                    }
-                }
-                val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
-                    sawRateLimit = true
-                    lastError = QingLocaleHelper.getString(appCtx, R.string.main_err_github_rate_limit)
-                    continue
-                }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    lastError = "HTTP $code"
-                    continue
-                }
-                val bytes = conn.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > UPDATE_CHECK_MAX_BYTES) {
-                            throw IllegalStateException(
-                                QingLocaleHelper.getString(appCtx, R.string.main_err_github_too_large),
-                            )
-                        }
-                        out.write(buf, 0, n)
-                    }
-                    out.toByteArray()
-                }
-                val obj = JSONObject(String(bytes, Charsets.UTF_8))
-                val normalizedPayload = normalizeReleasePayload(obj)
-                if (normalizedPayload == null) {
-                    lastError = QingLocaleHelper.getString(appCtx, R.string.main_err_github_no_release)
-                    continue
-                }
+        for (wave in waves) {
+            val res = fetchMetaWave(appCtx, proxyRes.proxy, wave, currentVersion)
+            val payload = res.payload
+            if (payload != null) {
                 return mapOf(
                     "ok" to true,
-                    "statusCode" to code,
+                    "statusCode" to res.statusCode,
                     "usedUpstreamProxy" to (proxyRes.mode == "upstream"),
                     "proxyMode" to proxyRes.mode,
                     "sourceMode" to sourceMode,
                     "customMirror" to customMirror,
-                    "hitSource" to src.id,
-                    "payload" to normalizedPayload,
+                    "hitSource" to res.sourceId,
+                    "payload" to payload,
                 )
-            } catch (e: Exception) {
-                lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            } finally {
-                conn?.disconnect()
             }
+            if (res.rateLimited) sawRateLimit = true
+            if (res.error.isNotBlank()) lastError = res.error
         }
 
         val errMsg = if (sawRateLimit) {
@@ -680,6 +766,88 @@ object UpdateManager {
         return ""
     }
 
+    private fun rankMirrorCandidates(
+        proxy: Proxy,
+        candidates: List<DownloadCandidate>,
+    ): List<DownloadCandidate> {
+        val out = candidates.toMutableList()
+        var i = 0
+        while (i < out.size) {
+            if (out[i].sourceId != "mirror") {
+                i++
+                continue
+            }
+            var j = i
+            while (j < out.size && out[j].sourceId == "mirror") {
+                j++
+            }
+            if (j - i >= 2) {
+                val ranked = probeMirrorGroup(proxy, out.subList(i, j).toList())
+                for (k in ranked.indices) {
+                    out[i + k] = ranked[k]
+                }
+            }
+            i = j
+        }
+        return out
+    }
+
+    private fun probeMirrorGroup(
+        proxy: Proxy,
+        group: List<DownloadCandidate>,
+    ): List<DownloadCandidate> {
+        data class ProbeResult(
+            val idx: Int,
+            val cand: DownloadCandidate,
+            val healthy: Boolean,
+            val elapsedMs: Long,
+        )
+
+        val pool = Executors.newFixedThreadPool(group.size)
+        val results = MutableList(group.size) { idx -> ProbeResult(idx, group[idx], false, Long.MAX_VALUE) }
+        try {
+            val futures = group.mapIndexed { idx, cand ->
+                pool.submit(Callable {
+                    var conn: HttpURLConnection? = null
+                    try {
+                        val t0 = System.nanoTime()
+                        conn = (URL(cand.url).openConnection(proxy) as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = MIRROR_PROBE_TIMEOUT_MS.toInt()
+                            readTimeout = MIRROR_PROBE_TIMEOUT_MS.toInt()
+                            instanceFollowRedirects = true
+                            useCaches = false
+                            setRequestProperty("User-Agent", "qing-android")
+                            setRequestProperty("Range", "bytes=0-0")
+                        }
+                        val code = conn.responseCode
+                        val ok = code == HttpURLConnection.HTTP_OK || code == HttpURLConnection.HTTP_PARTIAL
+                        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                        ProbeResult(idx, cand, ok, if (ok) elapsedMs else Long.MAX_VALUE)
+                    } catch (_: Exception) {
+                        ProbeResult(idx, cand, false, Long.MAX_VALUE)
+                    } finally {
+                        conn?.disconnect()
+                    }
+                })
+            }
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MIRROR_PROBE_TIMEOUT_MS)
+            for ((idx, f) in futures.withIndex()) {
+                val remainNs = (deadlineNs - System.nanoTime()).coerceAtLeast(1L)
+                try {
+                    results[idx] = f.get(remainNs, TimeUnit.NANOSECONDS)
+                } catch (_: Exception) {
+                    // 超时保持默认不健康状态并后置兜底
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        return results
+            .sortedWith(compareByDescending<ProbeResult> { it.healthy }.thenBy { it.elapsedMs }.thenBy { it.idx })
+            .map { it.cand }
+    }
+
     /**
      * 在后台线程执行 APK 下载 + SHA256 强制校验，并通过 [onProgress] 回传状态快照。
      */
@@ -769,7 +937,10 @@ object UpdateManager {
 
         cleanupOldUpdates(appCtx)
 
-        val candidates = buildDownloadCandidates(githubUrl, cnUrls, mirrors, sourceMode, customMirror, proxyRes.mode)
+        val candidates = rankMirrorCandidates(
+            proxyRes.proxy,
+            buildDownloadCandidates(githubUrl, cnUrls, mirrors, sourceMode, customMirror, proxyRes.mode),
+        )
         if (candidates.isEmpty()) {
             val err = mapOf(
                 "ok" to false,

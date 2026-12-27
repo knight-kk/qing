@@ -227,9 +227,9 @@ body.rewritewin #drawer .bpbar #btnCloseDrawer{
   .thfoot .sp{flex:1}
   /* ：必须高于 .bpmenu（10050，行/顶栏菜单）、低于 .qsel-pop（10060，下拉浮层），
      否则菜单会压在模态遮罩上继续可点（复核 GAP-2）。 */
-  .thdlgmask{position:fixed;inset:0;background:var(--mask-modal);display:none;align-items:center;justify-content:center;z-index:calc(var(--z-modal-top) + 5)}
+  .thdlgmask{position:fixed;inset:0;background:var(--mask-modal);display:none;align-items:flex-start;justify-content:center;padding-top:var(--qdlg-top-anchor);box-sizing:border-box;z-index:calc(var(--z-modal-top) + 5)}
   .thdlgmask.show{display:flex}
-  .thdlg{width:660px;max-width:calc(100vw - 40px);display:flex;flex-direction:column;max-height:calc(100vh - 60px)}
+  .thdlg{width:660px;max-width:calc(100vw - 40px);display:flex;flex-direction:column;max-height:calc(100vh - var(--qdlg-top-anchor) - 24px)}
   .thdlg-h{display:flex;align-items:center;padding:10px 14px;font-size:var(--fs-2);font-weight:600;color:var(--fg);flex:0 0 auto}
   /* 标注见 docs/ui/UI-基础控件与动效规范.md：关闭按钮统一使用 .qicon.sm.dlg-x */
   .thdlg-b{padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto}

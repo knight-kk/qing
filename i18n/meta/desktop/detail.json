@@ -17,6 +17,12 @@
   "desktop.detail.export_tip": {
     "desc": "导出提示"
   },
+  "desktop.detail.find_hex_invalid": {
+    "desc": "Hex 字节查找输入格式不合法时的错误提示"
+  },
+  "desktop.detail.find_hex_tip": {
+    "desc": "详情/REST/WS Hex 视图查找栏中 Hex 模式按钮悬停提示"
+  },
   "desktop.detail.find_tip": {
     "desc": "查找提示"
   },

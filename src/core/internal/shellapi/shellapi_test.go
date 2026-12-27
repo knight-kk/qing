@@ -35,6 +35,7 @@ var windowsBindSet = []string{
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	"openTerminalWindow",
 	"openCodecWindow",
+	"openToolPageWindow",
 	"openDevToolsWindow",
 	"openIPQueryWindow",
 	"openCurlOptWindow",
@@ -92,13 +93,14 @@ var windowsSpecBaseline = map[string]Spec{
 	"openMcpWindow":            {Path: "/mcpwin", GeomKey: "mcp-window", DefaultW: 1160, DefaultH: 760},
 	"openThrottleWindow":       {Path: "/throttlewin", GeomKey: "throttle-window", DefaultW: 1160, DefaultH: 760},
 	"openHostsWindow":          {Path: "/hostswin", GeomKey: "hosts-window", DefaultW: 1160, DefaultH: 760},
-	"openQRWindow":             {Path: "/qr", GeomKey: "qr-window", DefaultW: 720, DefaultH: 560},
+	"openQRWindow":             {Path: "/qr", GeomKey: "qr-window", DefaultW: 860, DefaultH: 600},
 	"openSSLWindow":            {Path: "/ssl", GeomKey: "ssl-window", DefaultW: 1160, DefaultH: 760},
 	"openSSLAutoBypassWindow":  {Path: "/ssl-autobypass", GeomKey: "ssl-autobypass-window", DefaultW: 1160, DefaultH: 760},
 	"openAIWindow":             {Path: "/ai", GeomKey: "ai-window", DefaultW: 1160, DefaultH: 760},
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	"openTerminalWindow":     {Path: "/terminal", GeomKey: "terminal-window", DefaultW: 1160, DefaultH: 760},
-	"openCodecWindow":        {Path: "/codec", GeomKey: "codec-window", DefaultW: 1160, DefaultH: 760},
+	"openCodecWindow":        {Path: "/codec", GeomKey: "codec-window", DefaultW: 980, DefaultH: 680},
+	"openToolPageWindow":     {Path: "/tool", GeomKey: "tool-<id>", DefaultW: 980, DefaultH: 680, MultiInstance: true, DestroyOnClose: true},
 	"openDevToolsWindow":     {Path: "/devtools", GeomKey: "devtools-window", DefaultW: 1160, DefaultH: 760},
 	"openIPQueryWindow":      {Path: "/ipquery", GeomKey: "ipquery-window", DefaultW: 1160, DefaultH: 760},
 	"openCurlOptWindow":      {Path: "/curlopt", GeomKey: "curlopt-window", DefaultW: 720, DefaultH: 560},
@@ -163,8 +165,17 @@ func TestSpecFieldsMatchWindowsSource(t *testing.T) {
 			t.Errorf("%s 默认尺寸 = %d×%d，want %d×%d", name, s.DefaultW, s.DefaultH, want.DefaultW, want.DefaultH)
 		}
 		wantMinW, wantMinH := MinChildStandardW, MinChildStandardH
-		if want.DefaultW == DefaultChildCompactW && want.DefaultH == DefaultChildCompactH {
+		switch {
+		case want.DefaultW == DefaultChildCompactW && want.DefaultH == DefaultChildCompactH:
 			wantMinW, wantMinH = MinChildCompactW, MinChildCompactH
+		case want.DefaultW == DefaultChildToolLightW && want.DefaultH == DefaultChildToolLightH:
+			wantMinW, wantMinH = MinChildToolLightW, MinChildToolLightH
+		case want.DefaultW == DefaultChildToolRichW && want.DefaultH == DefaultChildToolRichH:
+			if name == "openToolPageWindow" {
+				wantMinW, wantMinH = MinChildToolLightW, MinChildToolLightH
+			} else {
+				wantMinW, wantMinH = MinChildToolRichW, MinChildToolRichH
+			}
 		}
 		if s.MinW != wantMinW || s.MinH != wantMinH {
 			t.Errorf("%s MinW×MinH = %d×%d，want %d×%d", name, s.MinW, s.MinH, wantMinW, wantMinH)
@@ -186,8 +197,8 @@ func TestSpecFieldsMatchWindowsSource(t *testing.T) {
 		t.Errorf("未知窗口 MinSize = %d×%d，want 常规档 %d×%d", w, h, MinChildStandardW, MinChildStandardH)
 	}
 	// 部分构造 Spec（未填 MinW/MinH）按 Name 查表回退。
-	if w, h := (Spec{Name: "openQRWindow"}).MinSize(); w != MinChildCompactW || h != MinChildCompactH {
-		t.Errorf("部分构造 openQRWindow Spec.MinSize = %d×%d，want %d×%d", w, h, MinChildCompactW, MinChildCompactH)
+	if w, h := (Spec{Name: "openQRWindow"}).MinSize(); w != MinChildToolLightW || h != MinChildToolLightH {
+		t.Errorf("部分构造 openQRWindow Spec.MinSize = %d×%d，want %d×%d", w, h, MinChildToolLightW, MinChildToolLightH)
 	}
 }
 
@@ -237,6 +248,7 @@ var windowsTitleBaseline = map[string]string{
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 的 SetTitle 一致。
 	"openTerminalWindow":     "代理终端 — qing",
 	"openCodecWindow":        "工具箱",
+	"openToolPageWindow":     "工具 — qing",
 	"openDevToolsWindow":     "开发小工具 — qing",
 	"openIPQueryWindow":      "IP 查询 — qing",
 	"openCurlOptWindow":      "cURL 选项 — qing",
@@ -278,11 +290,11 @@ func TestMultiInstanceAndDestroyOnCloseExactlyEditors(t *testing.T) {
 			destroy = append(destroy, s.Name)
 		}
 	}
-	want := []string{"openRewriteEditWindow", "openBreakpointEditWindow"}
-	if len(multi) != len(want) || multi[0] != want[0] || multi[1] != want[1] {
+	want := []string{"openRewriteEditWindow", "openBreakpointEditWindow", "openToolPageWindow"}
+	if len(multi) != len(want) || multi[0] != want[0] || multi[1] != want[1] || multi[2] != want[2] {
 		t.Errorf("MultiInstance 集合 = %v，want %v", multi, want)
 	}
-	if len(destroy) != len(want) || destroy[0] != want[0] || destroy[1] != want[1] {
+	if len(destroy) != len(want) || destroy[0] != want[0] || destroy[1] != want[1] || destroy[2] != want[2] {
 		t.Errorf("DestroyOnClose 集合 = %v，want %v", destroy, want)
 	}
 	for _, s := range Specs {
@@ -312,17 +324,30 @@ func TestDefaultSizesPositive(t *testing.T) {
 	}
 }
 
-// TestSpecsUnifiedDefaultSizeTiers 锁定双档统一默认尺寸：
-// 紧凑档（720×560）仅含 openQRWindow、openCurlOptWindow；其余全部为常规档（1160×760）。
+// TestSpecsUnifiedDefaultSizeTiers 锁定统一默认尺寸档位：
+// 紧凑档（720×560）仅含 openCurlOptWindow；
+// 轻量工具档（860×600）含 openQRWindow；
+// 富工作台工具档（980×680）含 openCodecWindow、openToolPageWindow；
+// 其余全部为常规档（1160×760）。
 func TestSpecsUnifiedDefaultSizeTiers(t *testing.T) {
 	compact := map[string]bool{
-		"openQRWindow":      true,
 		"openCurlOptWindow": true,
+	}
+	toolLight := map[string]bool{
+		"openQRWindow": true,
+	}
+	toolRich := map[string]bool{
+		"openCodecWindow":    true,
+		"openToolPageWindow": true,
 	}
 	for _, s := range Specs {
 		wantW, wantH := DefaultChildStandardW, DefaultChildStandardH
 		if compact[s.Name] {
 			wantW, wantH = DefaultChildCompactW, DefaultChildCompactH
+		} else if toolLight[s.Name] {
+			wantW, wantH = DefaultChildToolLightW, DefaultChildToolLightH
+		} else if toolRich[s.Name] {
+			wantW, wantH = DefaultChildToolRichW, DefaultChildToolRichH
 		}
 		if s.DefaultW != wantW || s.DefaultH != wantH {
 			t.Errorf("%s 默认尺寸 = %d×%d，want %d×%d", s.Name, s.DefaultW, s.DefaultH, wantW, wantH)

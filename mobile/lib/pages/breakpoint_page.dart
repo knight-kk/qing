@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/code_generator.dart';
 import '../core/kernel_api.dart';
 import '../core/kernel_api_ext.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
@@ -97,16 +99,8 @@ class _BreakpointPageState extends State<BreakpointPage>
       _loadError = null;
     });
     try {
-      final st = await widget.ctrl.rulesApi.fetchBreakpointsOrNull();
+      final st = await widget.ctrl.rulesApi.fetchBreakpointsChecked();
       if (!mounted) return;
-      if (st == null) {
-        setState(() {
-          _loading = false;
-          _loaded = false;
-          _loadError = LocaleController.currentL10n.breakpointLoadErrLock;
-        });
-        return;
-      }
       List<PendingBreakpointItem> pend = const [];
       int timeoutSec = 0;
       try {
@@ -179,25 +173,65 @@ class _BreakpointPageState extends State<BreakpointPage>
 
   Future<void> _exportRules({Set<String>? onlyIds}) async {
     if (!_loaded) return;
-    final jsonStr = exportBreakpointsConfigJson(
-      folders: _store.folders,
-      items: _store.items,
-      selectedIds: onlyIds,
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
+    CertProgressController.instance.start(
+      opType: 'export_data',
+      stage: 'fetch_data',
+      progress: 0.24,
+      detail: 'qing-breakpoints.config',
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.90,
     );
-    final count = onlyIds != null && onlyIds.isNotEmpty
-        ? _store.items.where((r) => onlyIds.contains(r.id)).length
-        : _store.items.length;
-    final res = await NativeBridge.exportAndShareFile(
-      fileName: 'qing-breakpoints.config',
-      content: jsonStr,
-      share: true,
-    );
-    if (!mounted) return;
-    _snack(
-      res['ok'] == true
-          ? LocaleController.currentL10n.breakpointExportedCount(count)
-          : LocaleController.currentL10n.captureListExportFailErr('${res['error'] ?? LocaleController.currentL10n.historyUnknownError}'),
-    );
+    try {
+      final jsonStr = exportBreakpointsConfigJson(
+        folders: _store.folders,
+        items: _store.items,
+        selectedIds: onlyIds,
+      );
+      final count = onlyIds != null && onlyIds.isNotEmpty
+          ? _store.items.where((r) => onlyIds.contains(r.id)).length
+          : _store.items.length;
+      CertProgressController.instance.advanceStage(
+        stage: 'write_file',
+        progress: 0.72,
+        detail: 'qing-breakpoints.config',
+        rampMax: 0.94,
+      );
+      final res = await NativeBridge.exportAndShareFile(
+        fileName: 'qing-breakpoints.config',
+        content: jsonStr,
+        share: true,
+      );
+      if (res['ok'] == true) {
+        final msg = l10n.breakpointExportedCount(count);
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _snack(msg);
+      } else {
+        final err = '${res['error'] ?? l10n.historyUnknownError}';
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.captureListExportFailErr(err),
+            detail: err,
+            code: 'export_breakpoint_failed',
+          ),
+        );
+      }
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.captureListExportFailErr('$e'),
+          detail: '$e',
+          code: 'export_breakpoint_exception',
+        ),
+      );
+    }
   }
 
   Future<void> _importRules() async {
@@ -210,31 +244,83 @@ class _BreakpointPageState extends State<BreakpointPage>
       }
       return;
     }
+    if (!CertProgressController.instance.guardBusy(context)) return;
+    final l10n = LocaleController.currentL10n;
     final content = (picked['content'] as String?) ?? '';
-    final out = importBreakpointsConfigJson(
-      rawText: content,
-      existingFolders: _store.folders,
-      existingItems: _store.items,
+    final name = (picked['name'] as String?) ?? 'qing-breakpoints.config';
+    CertProgressController.instance.start(
+      opType: 'import_data',
+      stage: 'parse_file',
+      progress: 0.22,
+      detail: name,
+      listenProgressStream: false,
+      revealDelay: const Duration(milliseconds: 200),
+      enableSimulatedRamp: true,
+      rampMax: 0.62,
     );
-    if (!out.ok) {
-      _snack(LocaleController.currentL10n.commonImportFailedErr(out.error ?? LocaleController.currentL10n.breakpointFileFmtUnsupported));
-      return;
-    }
-    final prevFolders = List<String>.from(_store.folders);
-    final prevItems = List<BreakpointRule>.from(_store.items);
-    setState(() {
-      _store.folders = out.folders;
-      _store.items = out.items;
-    });
-    final ok = await _saveStore();
-    if (!ok && mounted) {
+    try {
+      final out = importBreakpointsConfigJson(
+        rawText: content,
+        existingFolders: _store.folders,
+        existingItems: _store.items,
+      );
+      if (!out.ok) {
+        final err = out.error ?? l10n.breakpointFileFmtUnsupported;
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(err),
+            detail: err,
+            code: 'import_breakpoint_parse_failed',
+          ),
+        );
+        return;
+      }
+      final prevFolders = List<String>.from(_store.folders);
+      final prevItems = List<BreakpointRule>.from(_store.items);
       setState(() {
-        _store.folders = prevFolders;
-        _store.items = prevItems;
+        _store.folders = out.folders;
+        _store.items = out.items;
       });
-      return;
+      CertProgressController.instance.advanceStage(
+        stage: 'save_rules',
+        progress: 0.70,
+        detail: name,
+        rampMax: 0.94,
+      );
+      final ok = await _saveStore();
+      if (!ok) {
+        if (mounted) {
+          setState(() {
+            _store.folders = prevFolders;
+            _store.items = prevItems;
+          });
+        }
+        CertProgressController.instance.finish(
+          ok: false,
+          error: buildTaskErrorInfo(
+            l10n,
+            title: l10n.commonImportFailedErr(l10n.historyUnknownError),
+            code: 'import_breakpoint_save_failed',
+          ),
+        );
+        return;
+      }
+      final msg = l10n.breakpointImportedCount(out.importedCount);
+      CertProgressController.instance.finish(ok: true, message: msg);
+      if (mounted) _snack(msg);
+    } catch (e) {
+      CertProgressController.instance.finish(
+        ok: false,
+        error: buildTaskErrorInfo(
+          l10n,
+          title: l10n.commonImportFailedErr('$e'),
+          detail: '$e',
+          code: 'import_breakpoint_exception',
+        ),
+      );
     }
-    _snack(LocaleController.currentL10n.breakpointImportedCount(out.importedCount));
   }
 
   // ---- 规则单项 / 批量管理 ----

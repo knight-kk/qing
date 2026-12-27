@@ -175,6 +175,8 @@
   "desktop.qsc.no_token_settings": "現在の環境ではアクセストークン設定を開けません",
   "desktop.qsc.no_url": "このセッションには URL がありません",
   "desktop.qsc.pick_one_flow": "先にセッションを選択してください",
+  "desktop.qsc.scope_flow_list_only": "このショートカットはセッション一覧タブでのみ使用できます",
+  "desktop.qsc.scope_live_only": "このショートカットはライブキャプチャタブでのみ使用できます",
   "desktop.qsc.single_flow_only": "単一セッションのみ対応しています",
   "desktop.qsc.single_remark_ph": "このセッションにメモを入力（空欄でクリア）",
   "desktop.qsc.tools_grpc": "gRPC クライアントを開く",

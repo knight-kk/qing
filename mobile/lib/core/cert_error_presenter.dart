@@ -1,12 +1,13 @@
 import '../l10n/generated/app_localizations.dart';
 
-/// 证书刷入 / 热更新 / 拉取桌面端 CA 的结构化错误展示模型。
+/// 证书刷入 / 热更新 / 移除 / 系统直装及通用后台长任务的结构化错误展示模型。
 class CertErrorInfo {
   final String code;
   final String title;
   final String hint;
   final String detail;
   final bool isManualFallback;
+  final bool isPartial;
 
   const CertErrorInfo({
     required this.code,
@@ -14,7 +15,10 @@ class CertErrorInfo {
     required this.hint,
     this.detail = '',
     this.isManualFallback = false,
+    this.isPartial = false,
   });
+
+  bool get isWarning => isManualFallback || isPartial;
 
   String toClipboardText(AppLocalizations l10n) {
     final parts = <String>[
@@ -27,7 +31,27 @@ class CertErrorInfo {
   }
 }
 
-/// 将原生返回的结构化字段（errorCode / exitCode / savedPath / errorDetail / error）
+/// 构建通用非证书长任务（历史删除/清空、存储迁移、导入/导出等）的错误或部分失败信息。
+CertErrorInfo buildTaskErrorInfo(
+  AppLocalizations l10n, {
+  required String title,
+  String? hint,
+  String detail = '',
+  String code = 'task_failed',
+  bool isPartial = false,
+}) {
+  return CertErrorInfo(
+    code: code,
+    title: title,
+    hint: (hint != null && hint.trim().isNotEmpty)
+        ? hint.trim()
+        : l10n.certTaskGenericFailHint,
+    detail: detail.trim(),
+    isPartial: isPartial,
+  );
+}
+
+/// 将原生返回的结构化字段（errorCode / exitCode / savedPath / partialFailure / errorDetail / error）
 /// 映射为当前语言的「简明原因 + 解决建议 + 原始错误详情」。
 CertErrorInfo resolveCertError(
   AppLocalizations l10n,
@@ -37,18 +61,27 @@ CertErrorInfo resolveCertError(
   final rawCode = ((res['errorCode'] as String?) ?? '').trim();
   final manualFallback =
       res['manualFallback'] == true || rawCode == 'module_no_cli';
+  final partialFailure =
+      res['partialFailure'] == true || rawCode == 'delete_partial';
   final savedPath = ((res['savedPath'] as String?) ?? '').trim();
   final rawDetail = ((res['errorDetail'] as String?) ?? '').trim();
   final rawError = ((res['error'] as String?) ?? '').trim();
   final exitCode = (res['exitCode'] as num?)?.toInt();
+  final removedCount = (res['removed'] as num?)?.toInt() ?? 0;
+  final failedCount = (res['failedCount'] as num?)?.toInt() ?? 0;
 
   final code = manualFallback
       ? 'module_no_cli'
-      : (rawCode.isNotEmpty
-          ? rawCode
-          : (fallbackOpType == 'flash'
-              ? 'module_flash_failed'
-              : 'hot_update_failed'));
+      : partialFailure
+          ? 'delete_partial'
+          : (rawCode.isNotEmpty
+              ? rawCode
+              : switch (fallbackOpType) {
+                  'flash' => 'module_flash_failed',
+                  'delete_cert' || 'clean_stale' => 'delete_failed',
+                  'system_install' => 'system_install_failed',
+                  _ => 'hot_update_failed',
+                });
 
   final (title, hint) = switch (code) {
     'module_no_cli' => (
@@ -56,6 +89,26 @@ CertErrorInfo resolveCertError(
         l10n.certErrManualHint(
           savedPath.isNotEmpty ? savedPath : 'Download/qing-cert-module.zip',
         ),
+      ),
+    'delete_partial' => (
+        l10n.certErrReasonDeletePartial(removedCount, failedCount),
+        l10n.certErrHintDeletePartial,
+      ),
+    'delete_protected' => (
+        l10n.certErrReasonDeleteProtected,
+        l10n.certErrHintDeleteProtected,
+      ),
+    'delete_empty' => (
+        l10n.certErrReasonDeleteEmpty,
+        l10n.certErrHintDeleteEmpty,
+      ),
+    'delete_failed' => (
+        l10n.certErrReasonDeleteFailed,
+        l10n.certErrHintDeleteFailed,
+      ),
+    'system_install_failed' => (
+        l10n.certErrReasonSysInstallFailed,
+        l10n.certErrHintSysInstallFailed,
       ),
     'root_not_found' => (
         l10n.certErrReasonRootNotFound,
@@ -177,9 +230,21 @@ CertErrorInfo resolveCertError(
         l10n.certErrReasonHotScriptError,
         l10n.certErrHintHotScriptError,
       ),
-    _ => fallbackOpType == 'flash'
-        ? (l10n.certErrReasonModFlashFailed, l10n.certErrHintModFlashFailed)
-        : (l10n.certErrReasonHotFailed, l10n.certErrHintHotFailed),
+    _ => switch (fallbackOpType) {
+        'flash' => (
+            l10n.certErrReasonModFlashFailed,
+            l10n.certErrHintModFlashFailed,
+          ),
+        'delete_cert' || 'clean_stale' => (
+            l10n.certErrReasonDeleteFailed,
+            l10n.certErrHintDeleteFailed,
+          ),
+        'system_install' => (
+            l10n.certErrReasonSysInstallFailed,
+            l10n.certErrHintSysInstallFailed,
+          ),
+        _ => (l10n.certErrReasonHotFailed, l10n.certErrHintHotFailed),
+      },
   };
 
   final detailLines = <String>[];
@@ -197,5 +262,6 @@ CertErrorInfo resolveCertError(
     hint: hint,
     detail: detailLines.join('\n'),
     isManualFallback: manualFallback,
+    isPartial: partialFailure,
   );
 }

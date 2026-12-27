@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestCreateQueueSerializesExecution(t *testing.T) {
@@ -226,5 +227,126 @@ func TestCloseDeferCancelFromPromptingAllowsNextClose(t *testing.T) {
 	}
 	if !s.timeout(hwnd) {
 		t.Fatal("重新进入 pending 且未回电时，超时仍应兜底放行")
+	}
+}
+
+func TestMainCloseNormalAckAndFinish(t *testing.T) {
+	s := newMainCloseState()
+	t0 := time.Unix(1000, 0)
+
+	act, gen, reason := s.onClose(t0, true)
+	if act != mainCloseStartWait || reason != "" {
+		t.Fatalf("首次关闭应进入等待，实得 act=%v reason=%q", act, reason)
+	}
+	if !s.stillWaiting() {
+		t.Fatal("等待期间 stillWaiting 应为 true")
+	}
+	if !s.ack() {
+		t.Fatal("首次 ack 应成功")
+	}
+	if s.ack() {
+		t.Fatal("重复 ack 应返回 false")
+	}
+	if s.expireAck(gen) {
+		t.Fatal("已收到 ACK 后，expireAck 不得误中断保存")
+	}
+	if !s.finish() {
+		t.Fatal("finish 应返回 true")
+	}
+	if s.stillWaiting() {
+		t.Fatal("finish 后 stillWaiting 应为 false")
+	}
+	act2, _, reason2 := s.onClose(t0.Add(20*time.Millisecond), true)
+	if act2 != mainCloseProceed || reason2 != "" {
+		t.Fatalf("finish 后再次 WM_CLOSE 应正常放行，实得 act=%v reason=%q", act2, reason2)
+	}
+}
+
+func TestMainCloseWebViewDeadImmediate(t *testing.T) {
+	s := newMainCloseState()
+	t0 := time.Unix(1000, 0)
+
+	act, _, reason := s.onClose(t0, false)
+	if act != mainCloseProceed || reason != "webview-dead" {
+		t.Fatalf("空壳首次关闭应立刻放行，实得 act=%v reason=%q", act, reason)
+	}
+
+	actWait, gen, _ := s.onClose(t0.Add(time.Second), true)
+	if actWait != mainCloseStartWait {
+		t.Fatalf("存活时应进入等待，实得 act=%v", actWait)
+	}
+	actDead, _, reasonDead := s.onClose(t0.Add(1100*time.Millisecond), false)
+	if actDead != mainCloseProceed || reasonDead != "webview-dead" {
+		t.Fatalf("等待中发现空壳应立刻放行，实得 act=%v reason=%q", actDead, reasonDead)
+	}
+	if s.expireAck(gen) || s.expireSave(gen) {
+		t.Fatal("空壳强退后旧代次定时器不得再触发")
+	}
+}
+
+func TestMainCloseNoAckTimeoutFastFallback(t *testing.T) {
+	s := newMainCloseState()
+	t0 := time.Unix(1000, 0)
+
+	act, gen, _ := s.onClose(t0, true)
+	if act != mainCloseStartWait {
+		t.Fatalf("首次关闭应进入等待，实得 act=%v", act)
+	}
+	if !s.expireAck(gen) {
+		t.Fatal("未收到 ACK 时 expireAck 应提前放行")
+	}
+	if s.expireSave(gen) {
+		t.Fatal("expireAck 放行后 expireSave 不得重复触发")
+	}
+	act2, _, _ := s.onClose(t0.Add(mainCloseAckTimeout), true)
+	if act2 != mainCloseProceed {
+		t.Fatalf("超时后的 WM_CLOSE 应放行，实得 act=%v", act2)
+	}
+}
+
+func TestMainCloseRepeatClickEscapeValve(t *testing.T) {
+	s := newMainCloseState()
+	t0 := time.Unix(1000, 0)
+
+	// 未 ACK 场景：<300ms 防抖忽略，>=300ms 直接强退。
+	s.onClose(t0, true)
+	if act, _, _ := s.onClose(t0.Add(100*time.Millisecond), true); act != mainCloseIgnoreRepeat {
+		t.Fatalf("防抖窗口内重复关闭应忽略，实得 act=%v", act)
+	}
+	if act, _, reason := s.onClose(t0.Add(mainCloseRepeatNoAckMinAge), true); act != mainCloseProceed || reason != "force-repeat-no-ack" {
+		t.Fatalf("未 ACK 且超过防抖窗口再点关闭应强退，实得 act=%v reason=%q", act, reason)
+	}
+
+	// 已 ACK 场景：前两次或 <1.5s 忽略，>=1.5s 且累计 3 次重复点击强退。
+	s.onClose(t0.Add(time.Second), true)
+	s.ack()
+	if act, _, _ := s.onClose(t0.Add(1200*time.Millisecond), true); act != mainCloseIgnoreRepeat {
+		t.Fatalf("第 1 次重复点击应忽略，实得 act=%v", act)
+	}
+	if act, _, _ := s.onClose(t0.Add(3000*time.Millisecond), true); act != mainCloseIgnoreRepeat {
+		t.Fatalf("第 2 次重复点击应忽略，实得 act=%v", act)
+	}
+	if act, _, reason := s.onClose(t0.Add(3100*time.Millisecond), true); act != mainCloseProceed || reason != "force-repeat-saving" {
+		t.Fatalf("已 ACK 且 >=1.5s 第 3 次重复点击应强退，实得 act=%v reason=%q", act, reason)
+	}
+}
+
+func TestMainCloseStaleTimerIgnored(t *testing.T) {
+	s := newMainCloseState()
+	t0 := time.Unix(1000, 0)
+
+	_, gen1, _ := s.onClose(t0, true)
+	s.finish()
+	s.onClose(t0.Add(50*time.Millisecond), true) // 消费 done，放行第一轮
+
+	_, gen2, _ := s.onClose(t0.Add(time.Second), true)
+	if gen1 == gen2 {
+		t.Fatal("新一轮关闭应递增 gen")
+	}
+	if s.expireAck(gen1) || s.expireSave(gen1) {
+		t.Fatal("上一轮的 gen 不得触发第二轮超时")
+	}
+	if !s.stillWaiting() {
+		t.Fatal("第二轮等待状态不应被旧定时器破坏")
 	}
 }

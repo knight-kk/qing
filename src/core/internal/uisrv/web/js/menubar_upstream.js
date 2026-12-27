@@ -34,7 +34,6 @@ const CODEC_SUB = {
   view: [
     { id:'json_fmt', get t(){ return t('codec.json_fmt'); } }, { id:'json_esc', get t(){ return t('codec.json_esc'); } },
     { id:'json_unesc', get t(){ return t('codec.json_unesc'); } }, { id:'xml_fmt', get t(){ return t('codec.xml_fmt'); } },
-    { id:'url_params', get t(){ return t('codec.url_params'); } }, { id:'ts', get t(){ return t('codec.timestamp'); } },
   ],
 };
 
@@ -83,9 +82,9 @@ const MENU_DEFS = {
     { get t(){ return t('menu.tools.decrypt'); }, get alias(){ return t('menu.tools.decrypt'); }, sub:CODEC_SUB.decrypt, onSub:(id)=>openCodec('decrypt', id) },
     { get t(){ return t('menu.tools.view'); }, get alias(){ return t('menu.tools.view'); }, sub:CODEC_SUB.view, onSub:(id)=>openCodec('view', id) },
     { sep:true },
-    { scId:'tools.timestamp', get t(){ return t('menu.tools.ts'); }, act:()=>openToolWindow('devtools', 'ts') },
-    { scId:'tools.uuid', t:'UUID', act:()=>openToolWindow('devtools', 'uuid') },
-    { scId:'tools.regex', get t(){ return t('menu.tools.regex'); }, act:()=>openToolWindow('devtools', 'regex') },
+    { scId:'tools.timestamp', get t(){ return t('menu.tools.ts'); }, act:()=>QTOOLS.openToolPage('timestamp') },
+    { scId:'tools.uuid', t:'UUID', act:()=>QTOOLS.openToolPage('uuid') },
+    { scId:'tools.regex', get t(){ return t('menu.tools.regex'); }, act:()=>QTOOLS.openToolPage('regex') },
     { scId:'tools.qrcode', get t(){ return t('menu.tools.qr'); }, act:()=>openQRWindow() },
     { scId:'tools.ipquery', get t(){ return t('menu.tools.ipquery'); }, act:()=>openToolWindow('ipquery') },
   ]},
@@ -248,9 +247,30 @@ function openNativeWin(bindName, label){
 //
 // 意图通过 localStorage 交接（与 devtools 的 tab 意图同一套机制）：
 // 窗口打开后 initCodecWindow 读 'qing.tool.tab.codec'，格式 'op:algo'。
+// openCodec 将原 7 组工具菜单精准分发到对应独立工具窗并携带初始方向/算法预设。
 function openCodec(op, algo){
-  const tab = (algo ? (op + ':' + algo) : op);
-  return openToolWindow('codec', tab);
+  if(!window.QTOOLS || typeof QTOOLS.openToolPage !== 'function'){
+    const tab = (algo ? (op + ':' + algo) : op);
+    return openToolWindow('codec', tab);
+  }
+  if(op === 'decode' || op === 'encode'){
+    if(algo === 'jwt') return QTOOLS.openToolPage('jwt');
+    if(algo === 'qrcode') return QTOOLS.openToolPage('qr', { mode: 'decode' });
+    return QTOOLS.openToolPage(algo || 'base64', { dir: op });
+  }
+  if(op === 'hash') return QTOOLS.openToolPage('hash', { algo: algo || '' });
+  if(op === 'hmac') return QTOOLS.openToolPage('hmac', { algo: algo || '' });
+  if(op === 'encrypt' || op === 'decrypt'){
+    return QTOOLS.openToolPage('cipher', { dir: op, algo: algo || 'aes' });
+  }
+  if(op === 'view'){
+    if(algo === 'json_fmt') return QTOOLS.openToolPage('json', { act: 'fmt' });
+    if(algo === 'json_esc') return QTOOLS.openToolPage('json', { act: 'esc' });
+    if(algo === 'json_unesc') return QTOOLS.openToolPage('json', { act: 'unesc' });
+    if(algo === 'xml_fmt') return QTOOLS.openToolPage('xml');
+    if(algo === 'ts') return QTOOLS.openToolPage('timestamp');
+  }
+  return QTOOLS.openToolPage('base64');
 }
 
 function openToolWindow(kind, tab){
@@ -603,6 +623,35 @@ function commandPaletteItems(){
       // 「编解码」是分组名，而条目叫「解码」「编码」，搜「编解码」0 命中；
       // 同理搜「base64」「sha256」也搜不到（那些是二级里的算法名）。
       // 这里补一层 aliases：二级项的中文名 + 父项自带的 alias 都进搜索域。
+      // 工具菜单下的静态分组（解码/编码/Hash/HMAC/加密/解密/视图）直接展开为具体子项，
+      // 让命令面板搜索 jwt / sha256 / aes 等可直接打开对应独立工具页。
+      if(key === 'tools' && Array.isArray(it.sub) && typeof it.onSub === 'function'){
+        it.sub.forEach(s => {
+          if(!s || s.sep || !s.id || !s.t) return;
+          const subAliases = [];
+          const pushAlias = (v) => {
+            const val = String(v || '').trim();
+            if(val && subAliases.indexOf(val) < 0) subAliases.push(val);
+          };
+          pushAlias(s.id);
+          pushAlias(it.t);
+          if(it.alias) pushAlias(it.alias);
+          const subDis = !!(it.disabled || s.dis);
+          const subWhy = s.why || it.why || '';
+          out.push({
+            label: def.label + ' › ' + it.t + ' › ' + s.t,
+            key: '',
+            aliases: subAliases,
+            disabled: subDis,
+            why: subWhy,
+            run: () => {
+              if(subDis){ toast(subWhy || t('io.unsupported_version')); return; }
+              it.onSub(s.id);
+            },
+          });
+        });
+        return;
+      }
       const aliases = [];
       if(Array.isArray(it.sub)){
         it.sub.forEach(s => {
@@ -840,7 +889,7 @@ function switchToolRail(which){
 let _menuCfg = null;
 function toggleCapturingFresh(){
   const cached = menuCfg().capturing;
-  return fetch(CORE + '/api/proxy/config', { cache:'no-store' })
+  return coreFetch(CORE + '/api/proxy/config', { cache:'no-store' })
     .then(r => r.ok ? r.json() : null)
     .then(j => {
       const cur = (j && typeof j.capturing === 'boolean') ? j.capturing : !!cached;
@@ -941,7 +990,12 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
         const algo = idx >= 0 ? s.slice(idx + 1) : '';
         return openCodec(op, algo);
       }
-      case 'tools.devtools': return openToolWindow('devtools', arg);
+      case 'tools.devtools': {
+        if(arg === 'ts') return QTOOLS.openToolPage('timestamp');
+        if(arg === 'uuid') return QTOOLS.openToolPage('uuid');
+        if(arg === 'regex') return QTOOLS.openToolPage('regex');
+        return openToolWindow('devtools', arg);
+      }
       case 'debug.run': return toggleCapturingFresh();
       case 'debug.rule': {
         const s = String(arg || '');
@@ -994,7 +1048,7 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
 
 function menuCfg(){ return _menuCfg || {}; }
 function menuCfgRefresh(){
-  return fetch(CORE + '/api/proxy/config', { cache:'no-store' })
+  return coreFetch(CORE + '/api/proxy/config', { cache:'no-store' })
     .then(r => r.ok ? r.json() : null)
     .then(j => {
       if(!j) return null;
@@ -1034,7 +1088,7 @@ function ruleEngineEnabled(kind){
   return false;
 }
 function refreshDebugRuleDots(){
-  const fetchJson = (url) => fetch(CORE + url, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const fetchJson = (url) => coreFetch(CORE + url, { cache:'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   return Promise.all([
     fetchJson('/api/interceptors').then(j => {
       if(!j || !j.config) return;
@@ -1073,7 +1127,7 @@ async function ruleSubItems(kind){
   const folderKinds = { mirror:true, script:true, rewrite:true, breakpoint:true, gateway:true };
   try{
     if(kind === 'gateway'){
-      const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/gateway', { cache:'no-store' });
       if(r.ok){
         const j = await r.json();
         enabled = !!j.enabled;
@@ -1081,7 +1135,7 @@ async function ruleSubItems(kind){
         rules = (j.gateways || []);
       }
     }else if(kind === 'mirror' || kind === 'script'){
-      const r = await fetch(CORE + '/api/interceptors', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/interceptors', { cache:'no-store' });
       if(r.ok){
         const j = await r.json();
         const cfg = j.config || {};
@@ -1091,8 +1145,8 @@ async function ruleSubItems(kind){
       }
     }else if(kind === 'rewrite'){
       const [r, cr] = await Promise.all([
-        fetch(CORE + '/api/rules', { cache:'no-store' }).catch(() => null),
-        fetch(CORE + '/api/rewrite/config', { cache:'no-store' }).catch(() => null),
+        coreFetch(CORE + '/api/rules', { cache:'no-store' }).catch(() => null),
+        coreFetch(CORE + '/api/rewrite/config', { cache:'no-store' }).catch(() => null),
       ]);
       if(r && r.ok){ const j = await r.json(); rules = Array.isArray(j) ? j : []; }
       try{
@@ -1105,7 +1159,7 @@ async function ruleSubItems(kind){
         }
       }catch(e){ enabled = rules.length > 0; }
     }else if(kind === 'breakpoint'){
-      const r = await fetch(CORE + '/api/breakpoints', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/breakpoints', { cache:'no-store' });
       if(r.ok){
         const j = await r.json();
         enabled = !!j.enabled;
@@ -1113,7 +1167,7 @@ async function ruleSubItems(kind){
         rules = (j.items || []);
       }
     }else if(kind === 'throttle'){
-      const r = await fetch(CORE + '/api/throttle', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/throttle', { cache:'no-store' });
       if(r.ok){
         const j = await r.json();
         enabled = !!j.enabled;
@@ -1121,14 +1175,14 @@ async function ruleSubItems(kind){
         activeIndex = (typeof j.index === 'number') ? j.index : -1;
       }
     }else if(kind === 'hosts'){
-      const r = await fetch(CORE + '/api/hosts', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/hosts', { cache:'no-store' });
       if(r.ok){
         const j = await r.json();
         enabled = !!j.enabled;
         rules = Array.isArray(j.profiles) ? j.profiles : [];
       }
     }else if(kind === 'reverseproxy'){
-      const r = await fetch(CORE + '/api/reverseproxy', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/reverseproxy', { cache:'no-store' });
       if(r.ok){ const j = await r.json(); enabled = !!j.enabled; rules = (j.rules || []); }
     }
   }catch(e){ /* 内核未连接时按空清单渲染 */ }
@@ -1247,20 +1301,20 @@ async function toggleRuleItem(kind, id){
   };
   try{
     if(kind === 'gateway'){
-      const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/gateway', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const target = findTarget(j.gateways);
       if(!target) return;
       target.enabled = !target.enabled;
-      const pr = await fetch(CORE + '/api/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       notifyRuleMenuChanged();
       toast(t(target.enabled ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(target, 0) }));
       return;
     }
     if(kind === 'mirror' || kind === 'script'){
-      const r = await fetch(CORE + '/api/interceptors', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/interceptors', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const allRules = Array.isArray(j.rules) ? j.rules : [];
@@ -1268,20 +1322,20 @@ async function toggleRuleItem(kind, id){
       const target = isRuleId ? findTarget(allRules) : findTarget(kindRules);
       if(!target) return;
       target.enabled = (target.enabled === false);
-      const pr = await fetch(CORE + '/api/interceptors', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ rules: allRules }) });
+      const pr = await coreFetch(CORE + '/api/interceptors', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ rules: allRules }) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       notifyRuleMenuChanged();
       toast(t(target.enabled ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(target, 0) }));
       return;
     }
     if(kind === 'rewrite'){
-      const r = await fetch(CORE + '/api/rules', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/rules', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const rules = await r.json();
       const target = findTarget(rules);
       if(!target) return;
       target.enabled = (target.enabled === false);
-      const pr = await fetch(CORE + '/api/rules', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(rules) });
+      const pr = await coreFetch(CORE + '/api/rules', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(rules) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       if(typeof state === 'object' && state && Array.isArray(state.rules)){
         state.rules = rules;
@@ -1292,13 +1346,13 @@ async function toggleRuleItem(kind, id){
       return;
     }
     if(kind === 'breakpoint'){
-      const r = await fetch(CORE + '/api/breakpoints', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/breakpoints', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const target = findTarget(j.items);
       if(!target) return;
       target.enabled = (target.enabled === false);
-      const pr = await fetch(CORE + '/api/breakpoints', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/breakpoints', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       if(typeof state === 'object' && state && state.bp){
         state.bp.items = j.items;
@@ -1308,40 +1362,40 @@ async function toggleRuleItem(kind, id){
       return;
     }
     if(kind === 'throttle'){
-      const r = await fetch(CORE + '/api/throttle', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/throttle', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const profiles = Array.isArray(j.profiles) ? j.profiles : [];
       if(targetIdx < 0 || targetIdx >= profiles.length) return;
       const want = j.index !== targetIdx;
       j.index = want ? targetIdx : -1;
-      const pr = await fetch(CORE + '/api/throttle', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/throttle', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       notifyRuleMenuChanged();
       toast(t(want ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(profiles[targetIdx], targetIdx) }));
       return;
     }
     if(kind === 'hosts'){
-      const r = await fetch(CORE + '/api/hosts', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/hosts', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const target = findTarget(j.profiles);
       if(!target) return;
       target.enabled = (target.enabled === false);
-      const pr = await fetch(CORE + '/api/hosts', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/hosts', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       notifyRuleMenuChanged();
       toast(t(target.enabled ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(target, 0) }));
       return;
     }
     if(kind === 'reverseproxy'){
-      const r = await fetch(CORE + '/api/reverseproxy', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/reverseproxy', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const target = findTarget(j.rules);
       if(!target) return;
       target.enabled = (target.enabled === false);
-      const pr = await fetch(CORE + '/api/reverseproxy', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/reverseproxy', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       notifyRuleMenuChanged();
       toast(t(target.enabled ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(target, 0) }));
@@ -1406,11 +1460,11 @@ function openRuleWindow(kind){
 async function toggleRuleEngine(kind){
   try{
     if(kind === 'gateway'){
-      const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/gateway', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       j.enabled = !j.enabled;
-      const pr = await fetch(CORE + '/api/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok){ toast(t('io.switch_failed_msg', { msg: 'HTTP ' + pr.status })); return; }
       state.gwQuickOn = !!j.enabled;
       _ruleEnabledCache.gateway = !!j.enabled;
@@ -1421,13 +1475,13 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'mirror' || kind === 'script'){
-      const r = await fetch(CORE + '/api/interceptors', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/interceptors', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const cfg = j.config || {};
       const field = kind === 'mirror' ? 'mirrorEnabled' : 'scriptEnabled';
       cfg[field] = !cfg[field];
-      const pr = await fetch(CORE + '/api/interceptors', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ config: cfg }) });
+      const pr = await coreFetch(CORE + '/api/interceptors', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ config: cfg }) });
       if(!pr.ok){ toast(t('io.switch_failed_msg', { msg: 'HTTP ' + pr.status })); return; }
       _ruleEnabledCache[kind] = !!cfg[field];
       try{
@@ -1451,11 +1505,11 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'breakpoint'){
-      const r = await fetch(CORE + '/api/breakpoints', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/breakpoints', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       j.enabled = !j.enabled;
-      const pr = await fetch(CORE + '/api/breakpoints', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/breakpoints', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok){ toast(t('io.switch_failed_msg', { msg: 'HTTP ' + pr.status })); return; }
       try{
         state.bp = state.bp || {};
@@ -1473,11 +1527,11 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'throttle'){
-      const r = await fetch(CORE + '/api/throttle', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/throttle', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       j.enabled = !j.enabled;
-      const pr = await fetch(CORE + '/api/throttle', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/throttle', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok){ toast(t('io.switch_failed_msg', { msg: 'HTTP ' + pr.status })); return; }
       try{
         state.thEnabled = !!j.enabled;
@@ -1494,11 +1548,11 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'hosts'){
-      const r = await fetch(CORE + '/api/hosts', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/hosts', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       j.enabled = !j.enabled;
-      const pr = await fetch(CORE + '/api/hosts', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/hosts', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok){
         let em = 'HTTP ' + pr.status;
         try{ const ej = await pr.json(); if(ej && (ej.error || ej.message)) em = ej.error || ej.message; }catch(e){}
@@ -1511,11 +1565,11 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'reverseproxy'){
-      const r = await fetch(CORE + '/api/reverseproxy', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/reverseproxy', { cache:'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       j.enabled = !j.enabled;
-      const pr = await fetch(CORE + '/api/reverseproxy', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
+      const pr = await coreFetch(CORE + '/api/reverseproxy', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
       const d = await pr.json();
       if(d && d.ok === false){ toast(d.error || t('io.switch_failed')); return; }
@@ -1528,11 +1582,11 @@ async function toggleRuleEngine(kind){
       return;
     }
     if(kind === 'rewrite'){
-      const cr = await fetch(CORE + '/api/rewrite/config', { cache:'no-store' });
+      const cr = await coreFetch(CORE + '/api/rewrite/config', { cache:'no-store' });
       if(!cr.ok) throw new Error('HTTP ' + cr.status);
       const cj = await cr.json();
       const next = !(cj && cj.enabled);
-      const pr = await fetch(CORE + '/api/rewrite/config', {
+      const pr = await coreFetch(CORE + '/api/rewrite/config', {
         method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ enabled: next }),
       });

@@ -5,6 +5,15 @@
       "web"
     ]
   },
+  "desktop.rw.direct_local_tip": {
+    "desc": "重写规则列表「直出」徽章在关闭后台转发时的提示"
+  },
+  "desktop.rw.direct_tag": {
+    "desc": "重写规则列表与摘要中的直接响应短标签"
+  },
+  "desktop.rw.direct_up_tip": {
+    "desc": "重写规则列表「直出」徽章在开启后台转发时的提示"
+  },
   "desktop.rw.exclude_prefix": {
     "desc": "Group 3A-1: 排除 {v}",
     "platforms": [

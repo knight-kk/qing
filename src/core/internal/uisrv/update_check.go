@@ -47,13 +47,16 @@ var systemProxySnapshotFunc = func() (bool, string) {
 
 // updateMetaSource 描述单条可探测的更新元数据源。
 type updateMetaSource struct {
-	ID         string // jsdelivr_fastly | jsdelivr_cdn | cnb | pages | github_raw | github_api | custom
+	ID         string // jsdelivr_cdn | jsdelivr_gcore | jsdelivr_fastly | cnb | mirror | pages | github_raw | github_api | custom
 	URL        string
 	IsGitHubAP bool
 }
 
-// updateMetaSourcesOverride 允许单测替换整组多源探测清单。
+// updateMetaSourcesOverride 允许单测替换整组多源探测清单（保留顺序探测语义）。
 var updateMetaSourcesOverride func(mode, customMirror, proxyMode string) []updateMetaSource
+
+// updateMetaWavesOverride 允许单测替换并发波次探测清单。
+var updateMetaWavesOverride func(mode, customMirror, proxyMode string) [][]updateMetaSource
 
 // updateAssetInfo 是前端展示用的单个 Release 产物摘要。
 type updateAssetInfo struct {
@@ -279,46 +282,82 @@ func (a *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// buildUpdateMetaSources 按当前代理状态与线路偏好构造顺序探测源列表。
-func buildUpdateMetaSources(mode, customMirror, proxyMode string) []updateMetaSource {
+// buildUpdateMetaWaves 按当前代理状态与线路偏好构造分波次并发探测清单。
+func buildUpdateMetaWaves(mode, customMirror, proxyMode string) [][]updateMetaSource {
+	if updateMetaWavesOverride != nil {
+		return updateMetaWavesOverride(mode, customMirror, proxyMode)
+	}
 	if updateMetaSourcesOverride != nil {
-		return updateMetaSourcesOverride(mode, customMirror, proxyMode)
+		// 兼容既有单测对顺序回退和首源命中次数的断言。
+		flat := updateMetaSourcesOverride(mode, customMirror, proxyMode)
+		waves := make([][]updateMetaSource, 0, len(flat))
+		for _, s := range flat {
+			waves = append(waves, []updateMetaSource{s})
+		}
+		return waves
 	}
 	// 兼容既有单测：当 updateCheckEndpoint 被覆写为本地 mock 地址时仅请求该端点。
 	if updateCheckEndpoint != appver.LatestReleaseAPIURL() {
-		return []updateMetaSource{
-			{ID: "github_api", URL: updateCheckEndpoint, IsGitHubAP: true},
+		return [][]updateMetaSource{
+			{{ID: "github_api", URL: updateCheckEndpoint, IsGitHubAP: true}},
 		}
 	}
 
-	fastly := updateMetaSource{ID: "jsdelivr_fastly", URL: appver.FastlyJsDelivrManifestURL()}
-	cdn := updateMetaSource{ID: "jsdelivr_cdn", URL: appver.CDNJsDelivrManifestURL()}
 	cnb := updateMetaSource{ID: "cnb", URL: appver.CNBManifestURL()}
+	cdn := updateMetaSource{ID: "jsdelivr_cdn", URL: appver.CDNJsDelivrManifestURL()}
+	gcore := updateMetaSource{ID: "jsdelivr_gcore", URL: appver.GcoreJsDelivrManifestURL()}
+	fastly := updateMetaSource{ID: "jsdelivr_fastly", URL: appver.FastlyJsDelivrManifestURL()}
 	pages := updateMetaSource{ID: "pages", URL: appver.PagesManifestURL()}
 	ghRaw := updateMetaSource{ID: "github_raw", URL: appver.GitHubRawManifestURL()}
 	ghAPI := updateMetaSource{ID: "github_api", URL: appver.LatestReleaseAPIURL(), IsGitHubAP: true}
 
+	cnPrimary := []updateMetaSource{cnb, cdn, gcore, fastly}
+	var mirrorFallback []updateMetaSource
+	for i, prefix := range appver.DefaultMirrors() {
+		if i >= 2 {
+			break
+		}
+		mirrorFallback = append(mirrorFallback, updateMetaSource{
+			ID:  "mirror",
+			URL: prefix + appver.GitHubRawManifestURL(),
+		})
+	}
+	cnSecondary := append(append([]updateMetaSource(nil), mirrorFallback...), pages, ghRaw, ghAPI)
+
 	switch mode {
 	case updateSourceGitHub:
-		return []updateMetaSource{ghRaw, ghAPI}
+		return [][]updateMetaSource{{ghRaw, ghAPI}}
 	case updateSourceCN:
-		return []updateMetaSource{fastly, cdn, cnb, pages, ghRaw, ghAPI}
+		return [][]updateMetaSource{cnPrimary, cnSecondary}
 	case updateSourceCustom:
-		var list []updateMetaSource
+		var waves [][]updateMetaSource
 		if norm, err := normalizeCustomMirrorPrefix(customMirror); err == nil && norm != "" {
-			list = append(list, updateMetaSource{
+			waves = append(waves, []updateMetaSource{{
 				ID:  "custom",
 				URL: norm + appver.GitHubRawManifestURL(),
-			})
+			}})
 		}
-		list = append(list, fastly, cdn, cnb, pages, ghRaw, ghAPI)
-		return list
+		waves = append(waves, cnPrimary, []updateMetaSource{ghRaw, ghAPI})
+		return waves
 	default: // auto
 		if proxyMode == updateProxyUpstream || proxyMode == updateProxySystem {
-			return []updateMetaSource{ghRaw, ghAPI, fastly, cdn, cnb, pages}
+			return [][]updateMetaSource{{ghRaw, ghAPI}, cnPrimary}
 		}
-		return []updateMetaSource{fastly, cdn, cnb, pages, ghRaw, ghAPI}
+		return [][]updateMetaSource{cnPrimary, cnSecondary}
 	}
+}
+
+// buildUpdateMetaSources 按当前代理状态与线路偏好构造扁平探测源列表。
+func buildUpdateMetaSources(mode, customMirror, proxyMode string) []updateMetaSource {
+	if updateMetaSourcesOverride != nil {
+		return updateMetaSourcesOverride(mode, customMirror, proxyMode)
+	}
+	waves := buildUpdateMetaWaves(mode, customMirror, proxyMode)
+	var out []updateMetaSource
+	for _, w := range waves {
+		out = append(out, w...)
+	}
+	return out
 }
 
 // handleUpdateCheck 按代理感知 + 多源短超时顺序探测获取最新正式版并与当前版本比对。
@@ -364,7 +403,11 @@ func (a *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		NativeReveal:      currentRevealHook() != nil,
 	}
 
-	sources := buildUpdateMetaSources(sourceMode, customMirror, proxyMode)
+	waves := buildUpdateMetaWaves(sourceMode, customMirror, proxyMode)
+	totalSources := 0
+	for _, w := range waves {
+		totalSources += len(w)
+	}
 	totalCtx, totalCancel := context.WithTimeout(r.Context(), updateCheckTotalTimeout)
 	defer totalCancel()
 
@@ -375,14 +418,14 @@ func (a *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		rateLimited bool
 	)
 
-	for _, src := range sources {
+	for _, wave := range waves {
 		if totalCtx.Err() != nil {
 			break
 		}
-		p, rl, errMsg := a.fetchUpdateSource(totalCtx, r, cli, src, curVer)
+		p, srcID, rl, errMsg := a.fetchUpdateWave(totalCtx, r, cli, wave, curVer)
 		if p != nil {
 			parsed = p
-			hitSource = src.ID
+			hitSource = srcID
 			break
 		}
 		if rl {
@@ -395,7 +438,7 @@ func (a *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 
 	if parsed == nil {
 		resp.RateLimited = rateLimited
-		if len(sources) == 1 && lastErrMsg != "" {
+		if totalSources == 1 && lastErrMsg != "" {
 			resp.Error = lastErrMsg
 		} else if rateLimited {
 			resp.Error = a.tReq(r, i18n.KeyCoreUpdRateLimited)
@@ -443,6 +486,64 @@ func (a *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 
 	a.updState.storeSnapshot(resp)
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *Server) fetchUpdateWave(
+	parentCtx context.Context,
+	r *http.Request,
+	cli *http.Client,
+	wave []updateMetaSource,
+	curVer string,
+) (parsed *parsedReleaseData, hitSource string, rateLimited bool, errMsg string) {
+	if len(wave) == 0 {
+		return nil, "", false, ""
+	}
+	if len(wave) == 1 {
+		p, rl, em := a.fetchUpdateSource(parentCtx, r, cli, wave[0], curVer)
+		if p != nil {
+			return p, wave[0].ID, false, ""
+		}
+		return nil, "", rl, em
+	}
+
+	type waveResult struct {
+		srcID       string
+		parsed      *parsedReleaseData
+		rateLimited bool
+		errMsg      string
+	}
+	waveCtx, waveCancel := context.WithCancel(parentCtx)
+	defer waveCancel()
+
+	// 使用容量等于源数的缓冲通道，确保胜出取消后其余 goroutine 不会阻塞泄漏。
+	resCh := make(chan waveResult, len(wave))
+	for _, src := range wave {
+		s := src
+		go func() {
+			p, rl, em := a.fetchUpdateSource(waveCtx, r, cli, s, curVer)
+			resCh <- waveResult{
+				srcID:       s.ID,
+				parsed:      p,
+				rateLimited: rl,
+				errMsg:      em,
+			}
+		}()
+	}
+
+	for i := 0; i < len(wave); i++ {
+		res := <-resCh
+		if res.parsed != nil {
+			waveCancel()
+			return res.parsed, res.srcID, false, ""
+		}
+		if res.rateLimited {
+			rateLimited = true
+		}
+		if res.errMsg != "" {
+			errMsg = res.errMsg
+		}
+	}
+	return nil, "", rateLimited, errMsg
 }
 
 func (a *Server) fetchUpdateSource(

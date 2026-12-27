@@ -13,6 +13,9 @@
 // 更稳：新前端入口粒度下漏挂载不应表现为静默丢消息）。
 // ============================================================
 
+import { ApiError } from '../api/http';
+import { t as tr } from '../i18n.svelte';
+
 export interface ToastAction {
   label: string;
   onClick: () => void;
@@ -143,4 +146,52 @@ export function toast(msg: string, opts?: ToastOptions): void {
   }
   t.classList.add('show');
   arm(t, ms);
+}
+
+/** 统一错误提示：保留分类 + 原始摘要，并附「复制详情」按钮输出脱敏后的 RFC 9457 诊断 JSON */
+export function toastError(errOrPrefix: unknown, err?: unknown, opts?: { ms?: number; showAborted?: boolean }): void {
+  const hasSeparate = typeof errOrPrefix === 'string' && err !== undefined;
+  const actual = hasSeparate ? err : errOrPrefix;
+  if (!opts?.showAborted && actual instanceof DOMException && actual.name === 'AbortError') return;
+  if (!opts?.showAborted && actual instanceof ApiError && actual.category === 'aborted') return;
+  const errText =
+    actual instanceof ApiError
+      ? actual.toDisplaySummary()
+      : actual instanceof Error
+        ? actual.message
+        : String(actual ?? '');
+  const text = hasSeparate
+    ? (errText && errOrPrefix.includes(errText)
+        ? errOrPrefix
+        : tr('err.action_failed_with_reason', { action: errOrPrefix, reason: errText }))
+    : errText;
+  const diag =
+    actual instanceof ApiError
+      ? actual.toDiagnosticJson()
+      : JSON.stringify(
+          {
+            category: 'unknown',
+            target: tr('err.target_local_core'),
+            detail: errText,
+            timestamp: new Date().toISOString(),
+          },
+          null,
+          2,
+        );
+  toast(text, {
+    ms: opts?.ms ?? 5000,
+    act: {
+      label: tr('common.copy_detail'),
+      onClick: () => {
+        if (!navigator.clipboard?.writeText) {
+          toast(tr('common.copy_failed'));
+          return;
+        }
+        navigator.clipboard.writeText(diag).then(
+          () => toast(tr('common.copied')),
+          () => toast(tr('common.copy_failed')),
+        );
+      },
+    },
+  });
 }

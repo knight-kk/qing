@@ -99,7 +99,7 @@ function bindSettingsDrawer(){
       // 读取自动解密当前状态（与 TUN / 粘性 / 实际生效路径并行等待，带短超时兜底防卡死）
       _subTasks.push((async ()=>{
         try{
-          const ad = await fetch(CORE+'/api/autodecrypt');
+          const ad = await coreFetch(CORE+'/api/autodecrypt');
           if(ad.ok){
             const aj = await ad.json();
             $('#setAutoDecrypt').checked = !!aj.autoDecrypt;
@@ -117,7 +117,7 @@ function bindSettingsDrawer(){
       if(typeof refreshStoragePathEffective === 'function') _subTasks.push(Promise.resolve().then(() => refreshStoragePathEffective()));
       await Promise.race([Promise.allSettled(_subTasks), new Promise(r => setTimeout(r, 220))]);
     }catch(e){
-      toast(t('settings.read_failed', { msg: coreErrText(e) }));
+      toastError(t('settings.read_failed', { msg: coreErrText(e) }), e);
     }
   };
   const close=()=>{
@@ -268,7 +268,7 @@ function bindSettingsDrawer(){
   // 。开关类不会校验失败，不动，避免把用户的浏览状态跳掉。
   async function refillSettingsFromCore(){
     try{
-      const r = await fetch(CORE+'/api/proxy/config', {cache:'no-store'});
+      const r = await coreFetch(CORE+'/api/proxy/config', {cache:'no-store'});
       const cfg = await r.json();
       const setV = (id, v)=>{ const el = document.getElementById(id); if(el) el.value = (v == null ? '' : String(v)); };
       setV('setUpstreamCA', cfg.upstreamCaFile || '');
@@ -387,7 +387,7 @@ function bindSettingsDrawer(){
             if(typeof toast === 'function') toast(t(running ? 'tun.stopped' : 'tun.started'));
           }
         }catch(e){
-          if(typeof toast === 'function') toast(t('tun.op_failed', { msg: coreErrText(e) }));
+          if(typeof toast === 'function') toastError(t('tun.op_failed', { msg: coreErrText(e) }), e);
         } finally {
           btnToggle.disabled = false;
           refreshTunPanel();
@@ -406,7 +406,7 @@ function bindSettingsDrawer(){
               if(typeof toast === 'function') toast(t(d && d.recovered ? 'tun.recovered' : 'tun.recover_none'));
             }
           }catch(e){
-            if(typeof toast === 'function') toast(t('tun.op_failed', { msg: coreErrText(e) }));
+            if(typeof toast === 'function') toastError(t('tun.op_failed', { msg: coreErrText(e) }), e);
           } finally {
             btnRecover.disabled = false;
             refreshTunPanel();
@@ -424,7 +424,7 @@ function bindSettingsDrawer(){
           if(cidrEl) payload.bypassCidrs = splitCSV(cidrEl.value);
           if(dnsEl) payload.dnsUpstream = String(dnsEl.value || '').trim();
           try{
-            const r = await fetch(CORE + '/api/tun/config', {
+            const r = await coreFetch(CORE + '/api/tun/config', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
@@ -439,7 +439,7 @@ function bindSettingsDrawer(){
       }
     }
     try{
-      const r = await fetch(CORE + '/api/tun/status', { cache: 'no-store' });
+      const r = await coreFetch(CORE + '/api/tun/status', { cache: 'no-store' });
       if(!r.ok) return;
       const d = await r.json();
       _lastTunData = d;
@@ -732,7 +732,7 @@ function bindSettingsDrawer(){
     const box = document.getElementById('setStoragePathEffective');
     if(!box) return;
     try{
-      const r = await fetch(CORE + '/api/proxy/config', { cache:'no-store' });
+      const r = await coreFetch(CORE + '/api/proxy/config', { cache:'no-store' });
       const d = await r.json();
       const eff = (d && d.effectiveStoragePath) || '';
       _lastStorageEff = eff;
@@ -746,7 +746,7 @@ function bindSettingsDrawer(){
       html: t('settings.move_confirm_html', { cur: esc(cur || t('settings.default_dir')), next: esc(next) }),
       okText: t('settings.move_btn')
     });
-    fetch(CORE + '/api/storage/stats', { cache:'no-store' }).then(r => r.json()).then(d => {
+    coreFetch(CORE + '/api/storage/stats', { cache:'no-store' }).then(r => r.json()).then(d => {
       const box = document.getElementById('cfmMoveSize');
       if(!box) return;
       if(!d || !d.ok){ box.textContent = t('settings.move_stat_fail'); return; }
@@ -766,7 +766,7 @@ function bindSettingsDrawer(){
     const isDir = mode === 'dir';
     let r;
     try{
-      r = await fetch(CORE + (isDir ? '/api/pickdir' : '/api/pickfile'), {
+      r = await coreFetch(CORE + (isDir ? '/api/pickdir' : '/api/pickfile'), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({
           title: title || t(isDir ? 'settings.pick_folder' : 'settings.pick_file'),
@@ -817,7 +817,7 @@ function bindSettingsDrawer(){
     }
     if(!p){ toast(t('settings.no_open_dir')); return; }
     try{
-      const r = await fetch(CORE + '/api/reveal', {
+      const r = await coreFetch(CORE + '/api/reveal', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ path: p })
       });
@@ -863,7 +863,7 @@ function bindSettingsDrawer(){
   async function refreshStickyHint(){
     const el=$('#stickyHint'); if(!el) return;
     try{
-      const res=await fetch(CORE+'/api/sticky');
+      const res=await coreFetch(CORE+'/api/sticky');
       if(!res.ok){ _lastStickyData = null; renderStickyHint(null); return; }
       const d=await res.json();
       _lastStickyData = d;
@@ -876,7 +876,7 @@ function bindSettingsDrawer(){
       const d=await res.json().catch(()=>({}));
       if(d.ok){ toast(t('settings.sticky_cleared')); refreshStickyHint(); }
       else toast(t('settings.clear_failed_msg', { msg: (d.error || t('io.unknown_error')) }));
-    }catch(e){ toast(t('settings.clear_failed_msg', { msg: coreErrText(e) })); }
+    }catch(e){ toastError(t('settings.clear_failed_msg', { msg: coreErrText(e) }), e); }
   };
   if($('#setBtnDataExport')) $('#setBtnDataExport').onclick=()=>{ if(window.QDATATRANSFER) window.QDATATRANSFER.openExport(); };
   if($('#setBtnDataImport')) $('#setBtnDataImport').onclick=()=>{ if(window.QDATATRANSFER) window.QDATATRANSFER.openImport(); };
@@ -906,7 +906,7 @@ function bindSettingsDrawer(){
           e.target.checked = !enable;
           toast(t('settings.save_failed_msg', { msg: (d.error || t('io.unknown_error')) }));
         }
-      }catch(err){ e.target.checked = !enable; toast(t('settings.save_failed_msg', { msg: coreErrText(err) })); }
+      }catch(err){ e.target.checked = !enable; toastError(t('settings.save_failed_msg', { msg: coreErrText(err) }), err); }
     };
   }
 
@@ -962,7 +962,7 @@ async function syncSysProxyState(force){
   if(!force && now - _sysProxySyncAt < 1200) return undefined; // 节流，避免频繁请求
   _sysProxySyncAt = now;
   try{
-    const r = await fetch(CORE + '/api/proxy/config', {cache:'no-store'});
+    const r = await coreFetch(CORE + '/api/proxy/config', {cache:'no-store'});
     if(!r.ok) return undefined;
     const payload = await r.json();
     const cfg = payload.config || payload;
@@ -1025,7 +1025,7 @@ async function promptPortConflictSwitch(d, enableSysProxyAfter){
     }
     return true;
   }catch(e){
-    toast(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }));
+    toastError(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }), e);
     return false;
   }
 }
@@ -1057,7 +1057,7 @@ async function resetSystemProxyDirect(){
       toast(t('cap.sysproxy_reset_fail', { msg: (d && d.error) || t('cap.op_failed') }));
     }
   }catch(e){
-    toast(t('cap.sysproxy_reset_fail', { msg: coreErrText(e) }));
+    toastError(t('cap.sysproxy_reset_fail', { msg: coreErrText(e) }), e);
   }
   if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
@@ -1076,7 +1076,7 @@ async function setCapturing(enable, opts){
   updateCaptureUI(enable, $('#captureAddr') ? $('#captureAddr').textContent : '');
   if(!enable) setListTab('flows');
   try{
-    const res = await fetch(CORE + '/api/capturing', {
+    const res = await coreFetch(CORE + '/api/capturing', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({enable})
     });
@@ -1114,7 +1114,10 @@ async function setCapturing(enable, opts){
   }catch(e){
     updateCaptureUI(!enable, $('#captureAddr') ? $('#captureAddr').textContent : ''); // 回滚
     syncSysProxyState(true);
-    if(!silent) toast(t('cap.toggle_retrying'));
+    if(!silent){
+      if(typeof toastError === 'function') toastError(e);
+      else toast(coreErrText(e));
+    }
     setTimeout(probeOnline, 800);
     return false;
   }
@@ -1155,7 +1158,7 @@ async function setSystemProxy(enable){
   }catch(e){
     sysProxyOn = prev;
     if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
-    toast(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }));
+    toastError(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }), e);
   }
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
   if(typeof syncSysProxyState === 'function') await syncSysProxyState(true);
@@ -1676,7 +1679,7 @@ function initShortcutsWindow(){
   }
   // 子窗打开时从内核 listui 拉最新配置（不覆盖已有本地缓存）
   if(typeof fetch === 'function' && typeof CORE === 'string'){
-    fetch(CORE + '/api/listui').then(r => r.ok ? r.json() : null).then(doc => {
+    coreFetch(CORE + '/api/listui').then(r => r.ok ? r.json() : null).then(doc => {
       if(window.QSC){
         if(typeof QSC.markServerReady === 'function') QSC.markServerReady();
         if(doc) QSC.applyFromServer(doc.shortcuts || null);
@@ -1799,7 +1802,7 @@ async function doClearFlows(){
   maybeResetFiltersForEmptyList();   // #6：清空列表后重置临时筛选（固定项保留）
   if(state.coreOnline){
     try{
-      const r = await fetch(CORE + '/api/flows', { method:'DELETE', headers:{'Content-Type':'application/json'} });
+      const r = await coreFetch(CORE + '/api/flows', { method:'DELETE', headers:{'Content-Type':'application/json'} });
       if(r && r.ok){
         const j = await r.json().catch(()=>null);
         const srvSeq = Number(j && j.clearedSeq || 0);

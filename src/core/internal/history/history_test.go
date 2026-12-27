@@ -545,3 +545,171 @@ func TestBatchMetaJSONOmitsNilFlows(t *testing.T) {
 		t.Fatalf("完整批次 JSON 应包含 flows 键，实际: %s", string(rawFull))
 	}
 }
+
+func TestHistoryListV3_LegacyV2UpgradeAndCleanup(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	const bid = "run-v3"
+	f := &proxy.Flow{
+		ID:         "f-1",
+		Method:     "GET",
+		URL:        "https://v3.test/api",
+		Host:       "v3.test",
+		Path:       "/api",
+		StatusCode: 200,
+		ReqHeaders: [][2]string{
+			{"Host", "v3.test"},
+			{"User-Agent", "qing"},
+			{"Cookie", "a=1; b=2; "},
+		},
+		RespHeaders: [][2]string{
+			{"Content-Type", "application/json"},
+			{"Set-Cookie", "s1=1"},
+			{"Set-Cookie", "s2=2"},
+		},
+	}
+	if _, _, err := s.Save(SaveInput{
+		AppRunID:  bid,
+		StartedAt: 1000,
+		Reason:    "manual",
+		Flows:     []FlowInput{{Flow: f}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertV3Flow := func(label string, raw []byte) {
+		t.Helper()
+		var got Batch
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatalf("%s: unmarshal 失败: %v", label, err)
+		}
+		if len(got.Flows) != 1 {
+			t.Fatalf("%s: flows 数量异常: %d", label, len(got.Flows))
+		}
+		lf := got.Flows[0]
+		if len(lf.ReqHeaders) != 0 || len(lf.RespHeaders) != 0 {
+			t.Fatalf("%s: 未剥离头切片: req=%v resp=%v", label, lf.ReqHeaders, lf.RespHeaders)
+		}
+		if lf.ReqHeaderCount != 3 || lf.RespHeaderCount != 3 || lf.ReqCookieCount != 2 || lf.RespSetCookieCount != 2 {
+			t.Fatalf("%s: 计数不一致 reqH=%d respH=%d reqC=%d setC=%d",
+				label, lf.ReqHeaderCount, lf.RespHeaderCount, lf.ReqCookieCount, lf.RespSetCookieCount)
+		}
+	}
+
+	// 1) 新保存批次应直接输出剥离头切片但带精确计数的 V3 列表响应
+	pageRaw, err := s.BatchListPageRaw(bid, 0, 10, true)
+	if err != nil {
+		t.Fatalf("BatchListPageRaw 失败: %v", err)
+	}
+	assertV3Flow("save.page", pageRaw)
+	liteRaw, err := s.BatchLiteRaw(bid)
+	if err != nil {
+		t.Fatalf("BatchLiteRaw 失败: %v", err)
+	}
+	assertV3Flow("save.lite", liteRaw)
+
+	// 2) 模拟存量旧 V2 批次：清除 batch.json 内的 4 计数（保留头切片），重写无计数 list.ndjson/list.json，meta.json 设为 listV2:true/listV3:false
+	bdir := s.batchDir(bid)
+	batchPath := filepath.Join(bdir, "batch.json")
+	bRaw, err := os.ReadFile(batchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bObj map[string]any
+	if err := json.Unmarshal(bRaw, &bObj); err != nil {
+		t.Fatal(err)
+	}
+	flowsSlice := bObj["flows"].([]any)
+	fMap := flowsSlice[0].(map[string]any)
+	delete(fMap, "reqHeaderCount")
+	delete(fMap, "respHeaderCount")
+	delete(fMap, "reqCookieCount")
+	delete(fMap, "respSetCookieCount")
+	v2BatchRaw, err := json.MarshalIndent(bObj, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(batchPath, v2BatchRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldLine := []byte(`{"id":"f-1","method":"GET","url":"https://v3.test/api","host":"v3.test","path":"/api","statusCode":200}`)
+	if err := os.WriteFile(filepath.Join(bdir, "list.ndjson"), append(append([]byte(nil), oldLine...), '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldList := []byte(`{"id":"run-v3","startedAt":1000,"endedAt":1000,"count":1,"flows":[` + string(oldLine) + `]}`)
+	if err := os.WriteFile(filepath.Join(bdir, "list.json"), oldList, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bSt, err := os.Stat(batchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2Meta := batchMetaDisk{
+		ID:               bid,
+		AppRunID:         bid,
+		StartedAt:        1000,
+		Count:            1,
+		BatchSize:        bSt.Size(),
+		BatchModUnixNano: bSt.ModTime().UnixNano(),
+		ListReady:        true,
+		ListNdjsonReady:  true,
+		ListV2:           true,
+		ListV3:           false,
+	}
+	v2MetaRaw, err := json.Marshal(&v2Meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bdir, "meta.json"), v2MetaRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3) 模拟进程重启，首次调用 BatchListPageRaw 自动升级至 V3，且不产生任何批次目录外或额外孤儿文件
+	s2 := New(dir)
+	pageRaw2, err := s2.BatchListPageRaw(bid, 0, 10, true)
+	if err != nil {
+		t.Fatalf("升级后 BatchListPageRaw 失败: %v", err)
+	}
+	assertV3Flow("upgrade.page", pageRaw2)
+
+	mRaw2, err := os.ReadFile(filepath.Join(bdir, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dm2 batchMetaDisk
+	if err := json.Unmarshal(mRaw2, &dm2); err != nil || !dm2.ListV3 {
+		t.Fatalf("升级后 meta.json 应标记 ListV3=true: %+v err=%v", dm2, err)
+	}
+	entries, err := os.ReadDir(bdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{
+		"batch.json":  true,
+		"flows":       true,
+		"list.json":   true,
+		"list.ndjson": true,
+		"meta.json":   true,
+	}
+	for _, ent := range entries {
+		if !allowed[ent.Name()] {
+			t.Fatalf("批次目录出现意外额外文件: %s", ent.Name())
+		}
+	}
+
+	// 4) 再次新建 Store 调用 BatchLiteRaw 应直接命中已升级的 list.json 并带齐 4 计数
+	s3 := New(dir)
+	liteRaw3, err := s3.BatchLiteRaw(bid)
+	if err != nil {
+		t.Fatalf("升级后 BatchLiteRaw 失败: %v", err)
+	}
+	assertV3Flow("upgrade.lite", liteRaw3)
+
+	// 5) 删除批次后整个批次目录彻底清理，无残留文件
+	if err := s3.DeleteBatch(bid); err != nil {
+		t.Fatalf("DeleteBatch 失败: %v", err)
+	}
+	if _, err := os.Stat(bdir); !os.IsNotExist(err) {
+		t.Fatalf("DeleteBatch 后批次目录应彻底删除: err=%v", err)
+	}
+}

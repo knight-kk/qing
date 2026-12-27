@@ -104,7 +104,7 @@ async function filterValidate(expr, errElId){
   const s = String(expr || '').trim();
   if(!s){ filterShowErr(errElId, ''); return true; }
   try{
-    const r = await fetch(CORE + '/api/filter/validate', {
+    const r = await coreFetch(CORE + '/api/filter/validate', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({filter: s}),
     });
@@ -613,7 +613,7 @@ function applyThemeEffective(effective, mode, persist, opts){
     };
     try{ localStorage.setItem(THEME_KEY, mode); }catch(e){}
     try{
-      fetch(CORE + '/api/theme', {
+      coreFetch(CORE + '/api/theme', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ mode: mode })
       }).then(r => r.ok ? r.json() : null).then(j => {
@@ -674,7 +674,7 @@ function applyThemeInteractive(mode, evt, anchor){
       if(typeof toast === 'function') toast(t('theme.save_failed_revert'));
     };
     try{
-      fetch(CORE + '/api/theme', {
+      coreFetch(CORE + '/api/theme', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ mode: 'system' })
       }).then(r => r.ok ? r.json() : null).then(j => {
@@ -722,7 +722,7 @@ async function syncThemeFromKernel(){
   if(_themeWritePending > 0) return false;
   const seq = themeSeq;
   try{
-    const r = await fetch(CORE + '/api/theme');
+    const r = await coreFetch(CORE + '/api/theme');
     if(!r.ok) return false;
     const tj = await r.json();
     if(seq !== themeSeq || _themeWritePending > 0) return false;
@@ -848,7 +848,7 @@ function _persistAccentToKernel(hex){
   _lastSyncedAccent = c;
   _accentWritePending++;
   try{
-    fetch(CORE + '/api/theme', {
+    coreFetch(CORE + '/api/theme', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ accent: c })
     }).catch(() => { if(_lastSyncedAccent === c) _lastSyncedAccent = ''; }).finally(() => {
@@ -1048,9 +1048,11 @@ function syncGlassAlphaUI(pct){
   const range = document.getElementById('surfaceAlphaRange');
   const val = document.getElementById('surfaceAlphaVal');
   const rst = document.getElementById('surfaceAlphaReset');
+  const badge = document.getElementById('surfacePreviewBadge');
   if(range && Number(range.value) !== v) range.value = String(v);
   if(range && window.QRANGE && typeof window.QRANGE.sync === 'function') window.QRANGE.sync(range);
   if(val) val.textContent = v + '%';
+  if(badge) badge.textContent = v + '%';
   if(rst) rst.disabled = (v === GLASS_ALPHA_DEFAULT);
 }
 function applyGlassAlpha(pct, persist){
@@ -1089,6 +1091,8 @@ function syncSurfaceRow(mode, animate){
       ? t('theme.preview_solid')
       : t('theme.preview_glass');
   }
+  const badge = document.getElementById('surfacePreviewBadge');
+  if(badge) badge.hidden = (m === 'solid');
   const alphaRow = document.getElementById('surfaceAlphaRow');
   if(alphaRow){
     const hide = (m === 'solid');
@@ -1149,6 +1153,74 @@ function initSurface(){
     rst.dataset.bound = '1';
     rst.addEventListener('click', () => applyGlassAlpha(GLASS_ALPHA_DEFAULT, true));
   }
+  initSurfacePreview();
+}
+
+function initSurfacePreview(){
+  const stage = document.getElementById('surfacePreview');
+  const card = document.getElementById('surfacePreviewBox');
+  if(!stage || !card || stage.dataset.previewBound === '1') return;
+  stage.dataset.previewBound = '1';
+
+  let dragging = false;
+  let pointerId = null;
+  let startX = 0, startY = 0, maxX = 0, maxY = 0;
+
+  const updateGloss = (clientX, clientY) => {
+    if(document.body.getAttribute('data-surface') === 'solid' || _surfaceMotionReduced()) return;
+    const rect = card.getBoundingClientRect();
+    if(!rect.width || !rect.height) return;
+    const gx = Math.max(-15, Math.min(115, ((clientX - rect.left) / rect.width) * 100));
+    const gy = Math.max(-15, Math.min(115, ((clientY - rect.top) / rect.height) * 100));
+    card.style.setProperty('--sp-gx', gx.toFixed(1) + '%');
+    card.style.setProperty('--sp-gy', gy.toFixed(1) + '%');
+    card.classList.add('is-lit');
+  };
+
+  stage.addEventListener('pointermove', (e) => {
+    if(dragging) return;
+    updateGloss(e.clientX, e.clientY);
+  });
+  stage.addEventListener('pointerleave', () => {
+    if(!dragging) card.classList.remove('is-lit');
+  });
+
+  const endDrag = (e) => {
+    if(!dragging) return;
+    if(e && pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+    dragging = false;
+    pointerId = null;
+    card.classList.remove('is-dragging');
+    card.classList.remove('is-lit');
+    card.style.setProperty('--sp-dx', '0px');
+    card.style.setProperty('--sp-dy', '0px');
+  };
+
+  card.addEventListener('pointerdown', (e) => {
+    if(e.button !== 0) return;
+    const sr = stage.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    maxX = Math.max(0, Math.round((sr.width - cr.width) / 2 - 4));
+    maxY = Math.max(0, Math.round((sr.height - cr.height) / 2 - 4));
+    dragging = true;
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    card.classList.add('is-dragging');
+    try{ card.setPointerCapture(e.pointerId); }catch(err){}
+    updateGloss(e.clientX, e.clientY);
+  });
+  card.addEventListener('pointermove', (e) => {
+    if(!dragging || e.pointerId !== pointerId) return;
+    const dx = Math.max(-maxX, Math.min(maxX, Math.round(e.clientX - startX)));
+    const dy = Math.max(-maxY, Math.min(maxY, Math.round(e.clientY - startY)));
+    card.style.setProperty('--sp-dx', dx + 'px');
+    card.style.setProperty('--sp-dy', dy + 'px');
+    updateGloss(e.clientX, e.clientY);
+  });
+  card.addEventListener('pointerup', endDrag);
+  card.addEventListener('pointercancel', endDrag);
+  card.addEventListener('lostpointercapture', endDrag);
 }
 
 function applyTheme(mode, persist){
@@ -1165,7 +1237,7 @@ function watchSystemTheme(){
       if(themeMode !== 'system' || _themeWritePending > 0) return;
       const mySeq = themeSeq;
       try{
-        fetch(CORE + '/api/theme', {
+        coreFetch(CORE + '/api/theme', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ mode: 'system' })
         }).then(r => r.ok ? r.json() : null).then(j => {
@@ -1228,3 +1300,53 @@ function flowApiBase(id, source){
   if(bid && !isFavTabId(bid)) return CORE + '/api/history/batch/' + encodeURIComponent(bid) + '/flow/' + encodeURIComponent(id);
   return CORE + '/api/flow/' + encodeURIComponent(id);
 }
+
+// ---------- 全路由通用分隔条拖拽原语（QUI.bindSplit）----------
+window.QUI = window.QUI || {};
+window.QUI.bindSplit = function bindSplit(barEl, opts){
+  if(!barEl || barEl._quiSplitBound) return;
+  barEl._quiSplitBound = true;
+  const o = opts || {};
+  const axis = o.axis === 'h' ? 'h' : 'v';
+  const minPct = Number.isFinite(o.minPct) ? o.minPct : 20;
+  const maxPct = Number.isFinite(o.maxPct) ? o.maxPct : 80;
+  const prevEl = o.prevEl || barEl.previousElementSibling;
+  const nextEl = o.nextEl || barEl.nextElementSibling;
+  if(!prevEl || !nextEl) return;
+
+  barEl.addEventListener('dblclick', () => {
+    prevEl.style.flex = '1 1 50%';
+    nextEl.style.flex = '1 1 50%';
+  });
+
+  barEl.addEventListener('mousedown', (e) => {
+    if(e.button !== 0) return;
+    e.preventDefault();
+    const parent = barEl.parentElement;
+    if(!parent) return;
+    const rect = parent.getBoundingClientRect();
+    const total = axis === 'v' ? rect.width : rect.height;
+    if(total <= 0) return;
+    barEl.classList.add('drag');
+    const prevSel = document.body.style.userSelect;
+    const prevCur = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = axis === 'v' ? 'col-resize' : 'row-resize';
+
+    const onMove = (ev) => {
+      const pos = axis === 'v' ? (ev.clientX - rect.left) : (ev.clientY - rect.top);
+      const pct = Math.min(maxPct, Math.max(minPct, (pos / total) * 100));
+      prevEl.style.flex = `0 0 ${pct}%`;
+      nextEl.style.flex = '1 1 0';
+    };
+    const onUp = () => {
+      barEl.classList.remove('drag');
+      document.body.style.userSelect = prevSel;
+      document.body.style.cursor = prevCur;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+};

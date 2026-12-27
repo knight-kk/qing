@@ -40,7 +40,7 @@
   "desktop.tw.path_req": "경로는 필수입니다",
   "desktop.tw.pick_one_dev": "기기를 한 대 이상 선택하세요",
   "desktop.tw.picked_n": "{n}대 지정",
-  "desktop.tw.read_fail_offline": "로드 실패(코어 오프라인)",
+  "desktop.tw.read_fail_offline": "불러오기 실패",
   "desktop.tw.select_one_rule": "먼저 규칙을 선택하세요",
   "desktop.tw.select_rule_first": "먼저 규칙을 선택하세요",
   "desktop.tw.set_active": "현재로 설정",

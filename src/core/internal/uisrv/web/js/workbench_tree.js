@@ -243,7 +243,7 @@ function workAliasOf(v){
 // 拉一次设备别名；顺便把 localStorage 里的旧别名迁到后端（只迁一次，幂等）。
 async function loadDeviceAliases(){
   let list = [];
-  try{ const r = await fetch(CORE + '/api/devices', {cache:'no-store'}); if(r.ok) list = await r.json(); }catch(e){ return; }
+  try{ const r = await coreFetch(CORE + '/api/devices', {cache:'no-store'}); if(r.ok) list = await r.json(); }catch(e){ return; }
   if(!Array.isArray(list)) return;
   const next = {};
   const ids = {};
@@ -256,7 +256,7 @@ async function loadDeviceAliases(){
       if(legacy){
         next[d.ip] = legacy;
         try{
-          await fetch(CORE + '/api/devices', {method:'PUT', headers:{'Content-Type':'application/json'},
+          await coreFetch(CORE + '/api/devices', {method:'PUT', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({ id: d.id, name: legacy })});
         }catch(e){}
       }
@@ -275,7 +275,7 @@ function workSetAlias(v, a){
   const id = ip ? DEV_ID[ip] : '';
   if(!id) return;
   if(a) DEV_ALIAS[ip] = a; else delete DEV_ALIAS[ip];
-  fetch(CORE + '/api/devices', {
+  coreFetch(CORE + '/api/devices', {
     method:'PUT', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ id: id, name: a }),
   }).then(r => { if(r.ok){ try{ renderWorkbench(); renderList(); }catch(e){} } }).catch(()=>{});

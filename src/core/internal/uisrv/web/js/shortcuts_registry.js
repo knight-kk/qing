@@ -392,9 +392,9 @@
     { id:'tools.tokens',    cat:'general', get label(){ return QI18N.t('menu.tools.token'); },      get desc(){ return QI18N.t('qsc.e.tools_tok_d'); },     def:EMPTY_BIND(), run:()=>{ if(typeof window.openAISettingsModal==='function') window.openAISettingsModal('mcp'); else toast(QI18N.t('qsc.no_token_settings')); } },
     { id:'tools.qrcode',    cat:'general', get label(){ return QI18N.t('qsc.e.tools_qr_l'); },      get desc(){ return QI18N.t('qsc.e.tools_qr_d'); },      def:EMPTY_BIND(), run:()=>openQRWindow() },
     { id:'tools.ipquery',   cat:'general', get label(){ return QI18N.t('menu.tools.ipquery'); },    get desc(){ return QI18N.t('qsc.e.tools_ip_d'); },      def:EMPTY_BIND(), run:()=>openToolWindow('ipquery') },
-    { id:'tools.timestamp', cat:'general', get label(){ return QI18N.t('qsc.e.tools_ts_l'); },      get desc(){ return QI18N.t('qsc.e.tools_ts_d'); },      def:EMPTY_BIND(), run:()=>openToolWindow('devtools', 'ts') },
-    { id:'tools.uuid',      cat:'general', get label(){ return QI18N.t('qsc.e.tools_uuid_l'); },    get desc(){ return QI18N.t('qsc.e.tools_uuid_d'); },    def:EMPTY_BIND(), run:()=>openToolWindow('devtools', 'uuid') },
-    { id:'tools.regex',     cat:'general', get label(){ return QI18N.t('qsc.e.tools_re_l'); },      get desc(){ return QI18N.t('qsc.e.tools_re_d'); },      def:EMPTY_BIND(), run:()=>openToolWindow('devtools', 'regex') },
+    { id:'tools.timestamp', cat:'general', get label(){ return QI18N.t('qsc.e.tools_ts_l'); },      get desc(){ return QI18N.t('qsc.e.tools_ts_d'); },      def:EMPTY_BIND(), run:()=>QTOOLS.openToolPage('timestamp') },
+    { id:'tools.uuid',      cat:'general', get label(){ return QI18N.t('qsc.e.tools_uuid_l'); },    get desc(){ return QI18N.t('qsc.e.tools_uuid_d'); },    def:EMPTY_BIND(), run:()=>QTOOLS.openToolPage('uuid') },
+    { id:'tools.regex',     cat:'general', get label(){ return QI18N.t('qsc.e.tools_re_l'); },      get desc(){ return QI18N.t('qsc.e.tools_re_d'); },      def:EMPTY_BIND(), run:()=>QTOOLS.openToolPage('regex') },
     { id:'help.feedback',   cat:'general', get label(){ return QI18N.t('menu.help.feedback'); },    get desc(){ return QI18N.t('qsc.e.help_fb_d'); },       def:EMPTY_BIND(), run:()=>openFeedbackPage() },
     { id:'help.about',      cat:'general', get label(){ return QI18N.t('menu.help.about'); },       get desc(){ return QI18N.t('qsc.e.help_about_d'); },    def:EMPTY_BIND(), run:()=>openAboutDialog() },
     { id:'help.update',     cat:'general', get label(){ return QI18N.t('qsc.e.help_upd_l'); },      get desc(){ return QI18N.t('qsc.e.help_upd_d'); },      def:EMPTY_BIND(), run:()=>openUpdateCheckDialog() },
@@ -509,7 +509,7 @@
     }
     clearTimeout(_pushTimer);
     _pushTimer = setTimeout(() => {
-      fetch(CORE + '/api/listui', {
+      coreFetch(CORE + '/api/listui', {
         method:'PUT',
         headers:{ 'Content-Type':'application/json' },
         body: JSON.stringify({ shortcuts: doc }),

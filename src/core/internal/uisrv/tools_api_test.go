@@ -10,18 +10,24 @@ package uisrv
 // - p12：编码出的字节以 SEQUENCE 开头且能被解析出 OID
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 
 	"qing/core/internal/i18n"
 )
@@ -397,5 +403,135 @@ func TestHandleOpenURLValidation(t *testing.T) {
 	}
 	if rec := post(`{"url":"https://example.com/a?x=1"}`); rec.Code != 200 || opened != "https://example.com/a?x=1" {
 		t.Fatalf("合法 https URL 应放行并打开：code=%d opened=%q", rec.Code, opened)
+	}
+}
+
+func TestCodecHashAllAndHMACAll(t *testing.T) {
+	hashes, err := runHashAll(codecReq{Input: "abc"})
+	if err != nil {
+		t.Fatalf("hash_all 失败: %v", err)
+	}
+	if len(hashes) != 8 {
+		t.Fatalf("hash_all 算法数 = %d, want 8", len(hashes))
+	}
+	if hashes["md5"] != "900150983cd24fb0d6963f7d28e17f72" {
+		t.Fatalf("hash_all md5 异常: %s", hashes["md5"])
+	}
+	if _, err := runHMACAll(codecReq{Input: "abc"}); err == nil {
+		t.Fatal("hmac_all 缺密钥应报错")
+	}
+	macs, err := runHMACAll(codecReq{Input: "the message", Key: hex.EncodeToString([]byte("secret")), KeyEncoding: "hex"})
+	if err != nil {
+		t.Fatalf("hmac_all 失败: %v", err)
+	}
+	if len(macs) != 8 {
+		t.Fatalf("hmac_all 算法数 = %d, want 8", len(macs))
+	}
+	m := hmac.New(sha256.New, []byte("secret"))
+	m.Write([]byte("the message"))
+	want := hex.EncodeToString(m.Sum(nil))
+	if macs["sha256"] != want {
+		t.Fatalf("hmac_all sha256 不一致: got %s want %s", macs["sha256"], want)
+	}
+}
+
+func TestCodecJWTVerify(t *testing.T) {
+	build := func(alg, key string) string {
+		hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"` + alg + `","typ":"JWT"}`))
+		pay := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"123","name":"qing"}`))
+		signing := hdr + "." + pay
+		var sum []byte
+		switch alg {
+		case "HS256":
+			m := hmac.New(sha256.New, []byte(key))
+			m.Write([]byte(signing))
+			sum = m.Sum(nil)
+		case "HS384":
+			m := hmac.New(sha512.New384, []byte(key))
+			m.Write([]byte(signing))
+			sum = m.Sum(nil)
+		case "HS512":
+			m := hmac.New(sha512.New, []byte(key))
+			m.Write([]byte(signing))
+			sum = m.Sum(nil)
+		}
+		return signing + "." + base64.RawURLEncoding.EncodeToString(sum)
+	}
+	for _, alg := range []string{"HS256", "HS384", "HS512"} {
+		tok := build(alg, "my-secret")
+		res, err := runJWTVerify(codecReq{Input: tok, Key: "my-secret"})
+		if err != nil || !res.Valid || res.Alg != alg {
+			t.Fatalf("%s 合法验签失败: res=%+v err=%v", alg, res, err)
+		}
+		bad, err := runJWTVerify(codecReq{Input: tok, Key: "wrong"})
+		if err != nil || bad.Valid {
+			t.Fatalf("%s 错误密钥应返回 Valid=false: res=%+v err=%v", alg, bad, err)
+		}
+	}
+	rsTok := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`)) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"1"}`)) + ".sig"
+	if _, err := runJWTVerify(codecReq{Input: rsTok, Key: "k"}); err == nil {
+		t.Fatal("不支持的算法 RS256 应返回错误")
+	}
+}
+
+func TestCodecCipherHexEncoding(t *testing.T) {
+	keyHex := hex.EncodeToString([]byte("0123456789abcdef"))
+	ivHex := hex.EncodeToString([]byte("abcdef0123456789"))
+	enc, err := runCodec(codecReq{
+		Op: "encrypt", Algo: "aes", Mode: "cbc", Padding: "pkcs7",
+		Input: "hello qing", Key: keyHex, KeyEncoding: "hex",
+		IV: ivHex, IVEncoding: "hex", OutputEncoding: "hex",
+	})
+	if err != nil {
+		t.Fatalf("hex 加密失败: %v", err)
+	}
+	if _, err := hex.DecodeString(enc); err != nil {
+		t.Fatalf("输出应为合法 hex: %q (%v)", enc, err)
+	}
+	dec, err := runCodec(codecReq{
+		Op: "decrypt", Algo: "aes", Mode: "cbc", Padding: "pkcs7",
+		Input: enc, InputEncoding: "hex", Key: keyHex, KeyEncoding: "hex",
+		IV: ivHex, IVEncoding: "hex",
+	})
+	if err != nil || dec != "hello qing" {
+		t.Fatalf("hex 解密往返失败: got=%q err=%v", dec, err)
+	}
+}
+
+func TestQRDecodeRoundTrip(t *testing.T) {
+	want := "https://example.com/qing?tool=qr&ok=1"
+	writer := qrcode.NewQRCodeWriter()
+	bm, err := writer.Encode(want, gozxing.BarcodeFormat_QR_CODE, 256, 256, nil)
+	if err != nil {
+		t.Fatalf("生成测试 QR 失败: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, bm); err != nil {
+		t.Fatalf("编码测试 PNG 失败: %v", err)
+	}
+	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	srv := newTestServerWithProxy(t)
+	body, _ := json.Marshal(map[string]string{"imageB64": dataURL})
+	req := httptest.NewRequest(http.MethodPost, "/api/qr/decode", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("/api/qr/decode HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK     bool   `json:"ok"`
+		Text   string `json:"text"`
+		Format string `json:"format"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析响应失败: %v", err)
+	}
+	if !resp.OK || resp.Text != want {
+		t.Fatalf("QR 解码结果不符: %+v want=%q", resp, want)
 	}
 }

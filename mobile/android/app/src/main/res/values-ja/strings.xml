@@ -21,6 +21,7 @@
     <string name="cert_err_root_install">Root インストールに失敗しました (exit=%1$d): %2$s</string>
     <string name="cert_err_unsupported_module_action">未対応のモジュール操作: %1$s</string>
     <string name="cert_msg_deleted_count">%1$d 件の証明書を削除し即時反映しました</string>
+    <string name="cert_msg_deleted_partial">%1$s/%2$s 件の証明書を削除しました（%3$s 件失敗）</string>
     <string name="cert_msg_desktop_ca_appended">デスクトップルート CA をモジュールへ自動追加しました（再起動不要、ローカル CA と共存）</string>
     <string name="cert_msg_desktop_ca_exists">このデスクトップルート CA は既にモジュールで有効です（%1$s）</string>
     <string name="cert_msg_module_cleaned">無効な古い証明書を削除し、現在の CA を書き込みました（再起動不要）</string>
@@ -194,6 +195,7 @@
     <string name="common_confirm">確認</string>
     <string name="common_copied">コピー済み</string>
     <string name="common_copy">コピー</string>
+    <string name="common_copy_detail">詳細をコピー</string>
     <string name="common_copy_failed">コピーに失敗しました</string>
     <string name="common_desktop_only_export">エクスポートはデスクトップ版のみ対応しています</string>
     <string name="common_export_failed">エクスポートに失敗しました</string>
@@ -202,9 +204,22 @@
     <string name="common_save_failed">保存に失敗しました: %1$s</string>
     <string name="common_saved_to">%1$s に保存しました</string>
     <string name="common_show_in_folder">フォルダーを開く</string>
+    <string name="err_action_failed_with_reason">%1$sに失敗しました（%2$s）</string>
+    <string name="err_cat_aborted">リクエストがキャンセルされました</string>
+    <string name="err_cat_decode">レスポンス解析に失敗</string>
+    <string name="err_cat_http">HTTP %1$s</string>
+    <string name="err_cat_timeout">リクエストがタイムアウト</string>
+    <string name="err_cat_timeout_sec">タイムアウト（%1$ss）</string>
+    <string name="err_cat_transport">接続に失敗</string>
+    <string name="err_cat_unconfigured">接続先が未設定</string>
+    <string name="err_init_flows_failed">初期セッション一覧の読み込みに失敗（%1$s）</string>
     <string name="err_invalid_json">リクエストボディが有効な JSON ではありません</string>
     <string name="err_invalid_locale">サポートされていない言語モードです: %1$s</string>
     <string name="err_invalid_png">無効な PNG データです</string>
     <string name="err_method_not_allowed">許可されていないリクエストメソッドです</string>
+    <string name="err_summary_with_detail">%1$s: %2$s</string>
+    <string name="err_target_collab_desktop">連携デスクトップ（%1$s）</string>
+    <string name="err_target_collab_unset">連携デスクトップ</string>
+    <string name="err_target_local_core">ローカルコア</string>
     <string name="locale_system">システムに従う</string>
 </resources>

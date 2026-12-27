@@ -34,7 +34,7 @@ const CODEC_ALGO_BY_OP = {
   // （复核 P1#8）：RSA 与 CODEC_SUB 保持一致，不摆（等定密钥方案）。
   encrypt:['aes','des','3des'],
   decrypt:['aes','des','3des'],
-  view:   ['json_fmt','json_esc','json_unesc','xml_fmt','url_params','ts'],
+  view:   ['json_fmt','json_esc','json_unesc','xml_fmt','ts'],
 };
 const CODEC_ALGO_LABEL = {
   base64:'Base64', url:'URL', hex:'Hex', get html(){ return QI18N.t('tw2.algo_html'); }, get unicode(){ return QI18N.t('tw2.algo_unicode'); },
@@ -43,7 +43,7 @@ const CODEC_ALGO_LABEL = {
   sha512:'SHA-512', sha512_224:'SHA-512/224', sha512_256:'SHA-512/256',
   aes:'AES', des:'DES', '3des':'3DES',
   get json_fmt(){ return QI18N.t('tw2.algo_json_fmt'); }, get json_esc(){ return QI18N.t('tw2.algo_json_esc'); }, get json_unesc(){ return QI18N.t('tw2.algo_json_unesc'); },
-  get xml_fmt(){ return QI18N.t('tw2.algo_xml_fmt'); }, get url_params(){ return QI18N.t('tw2.algo_url_params'); }, get ts(){ return QI18N.t('tw2.algo_ts'); },
+  get xml_fmt(){ return QI18N.t('tw2.algo_xml_fmt'); }, get ts(){ return QI18N.t('tw2.algo_ts'); },
 };
 let codecState = { op:'encode', algo:'base64' };
 
@@ -269,7 +269,7 @@ function decodeJwtParts(tok){
   return out.join('\n');
 }
 
-// runCodecView 是「视图」二级的本地实现（JSON/XML 格式化、转义、URL 参数、时间戳）。
+// runCodecView 是「视图」二级的本地实现（JSON/XML 格式化、转义、时间戳）。
 function runCodecView(algo, input){
   switch(algo){
     case 'json_fmt': {
@@ -289,12 +289,6 @@ function runCodecView(algo, input){
         if(/^<[^/!?]/.test(line) && !/\/>$/.test(line) && !/<\/[^>]+>$/.test(line)) depth++;
         return pad + line;
       }).join('\n');
-    }
-    case 'url_params': {
-      const u = new URL(input, 'http://placeholder.local');
-      const rows = [];
-      u.searchParams.forEach((v, k) => rows.push(k + ' = ' + v));
-      return rows.length ? rows.join('\n') : QI18N.t('tw2.no_query_params');
     }
     case 'ts': {
       // 时间戳 ⇄ 时间：纯数字按时间戳解析（秒/毫秒自动判），否则按日期解析
@@ -330,6 +324,9 @@ function initTerminalWindow(){
     const o = document.getElementById('termOut');
     if(o) o.textContent = '';
   };
+  if(window.QUI && typeof window.QUI.bindSplit === 'function'){
+    window.QUI.bindSplit(document.getElementById('termSplit'), { axis: 'h' });
+  }
 }
 
 async function runTerminalCmd(){
@@ -736,7 +733,7 @@ async function initReverseProxyWindow(){
 
 async function rpLoad(){
   try{
-    const r = await fetch(CORE + '/api/reverseproxy', { cache:'no-store' });
+    const r = await coreFetch(CORE + '/api/reverseproxy', { cache:'no-store' });
     if(r.ok){
       const j = await r.json();
       rpState.cfg = { enabled: !!j.enabled, rules: Array.isArray(j.rules) ? j.rules : [] };
@@ -828,7 +825,7 @@ async function rpSave(okMsg){
     rpRender();
     return !!(j && j.ok !== false);
   }catch(e){
-    toast(QI18N.t('up.save_fail', { msg: coreErrText(e) }));
+    toastError(QI18N.t('up.save_fail', { msg: coreErrText(e) }), e);
     return false;
   }
 }

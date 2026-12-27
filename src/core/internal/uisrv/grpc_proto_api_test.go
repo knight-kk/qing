@@ -2,7 +2,9 @@ package uisrv
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"qing/core/internal/grpcclient"
+	"qing/core/internal/history"
 	"qing/core/internal/proxy"
 	"qing/core/internal/rest"
 	"qing/core/internal/testutil"
@@ -453,4 +456,117 @@ func TestGRPCDeleteThroughCSRFAndSummaryDetailAndEncodeBinary(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestProtoDecodeHTTPContentEncodingGzip(t *testing.T) {
+	srv := newTestGRPCUIServer(t)
+	srv.hist = history.New(filepath.Join(t.TempDir(), "history"))
+	h := srv.mux
+
+	// field 1 (string) = "hello-gzip-pb"
+	rawPB := append([]byte{0x0a, byte(len("hello-gzip-pb"))}, []byte("hello-gzip-pb")...)
+	var gzBuf bytes.Buffer
+	gzw := gzip.NewWriter(&gzBuf)
+	if _, err := gzw.Write(rawPB); err != nil {
+		t.Fatal(err)
+	}
+	if err := gzw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	gzPB := gzBuf.Bytes()
+
+	// Spool file containing gzip-compressed HTTP protobuf response
+	spoolPath := filepath.Join(t.TempDir(), "resp_gz.bin")
+	if err := os.WriteFile(spoolPath, gzPB, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Standard gRPC frame with compressed flag (0x01) + gzip payload
+	grpcFrame := make([]byte, 5+len(gzPB))
+	grpcFrame[0] = 0x01
+	binary.BigEndian.PutUint32(grpcFrame[1:5], uint32(len(gzPB)))
+	copy(grpcFrame[5:], gzPB)
+
+	if _, _, err := srv.hist.Save(history.SaveInput{
+		AppRunID:  "batch-pb-http-gz",
+		StartedAt: 1700000100000,
+		Flows: []history.FlowInput{
+			{
+				Flow: &proxy.Flow{
+					ID:     "pb-http-gz-b64",
+					Method: "POST",
+					URL:    "https://api.pb.local/v1/item",
+					Host:   "api.pb.local",
+					Path:   "/v1/item",
+					RespHeaders: [][2]string{
+						{"Content-Type", "application/x-protobuf"},
+						{"Content-Encoding", "gzip"},
+					},
+					RespBodyBase64: base64.StdEncoding.EncodeToString(gzPB),
+				},
+			},
+			{
+				BodyPath: spoolPath,
+				Flow: &proxy.Flow{
+					ID:     "pb-http-gz-spool",
+					Method: "POST",
+					URL:    "https://api.pb.local/v1/spool",
+					Host:   "api.pb.local",
+					Path:   "/v1/spool",
+					RespHeaders: [][2]string{
+						{"Content-Type", "application/x-protobuf"},
+						{"Content-Encoding", "gzip"},
+					},
+				},
+			},
+			{
+				Flow: &proxy.Flow{
+					ID:     "grpc-gz-frame",
+					Method: "POST",
+					URL:    "https://grpc.pb.local/pkg.Svc/Echo",
+					Host:   "grpc.pb.local",
+					Path:   "/pkg.Svc/Echo",
+					IsGRPC: true,
+					RespHeaders: [][2]string{
+						{"Content-Type", "application/grpc"},
+						{"Grpc-Encoding", "gzip"},
+					},
+					RespBodyBase64: base64.StdEncoding.EncodeToString(grpcFrame),
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("hist.Save: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		flowID string
+	}{
+		{"http-protobuf-gzip-b64", "pb-http-gz-b64"},
+		{"http-protobuf-gzip-spool", "pb-http-gz-spool"},
+		{"grpc-gzip-frame", "grpc-gz-frame"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]string{
+				"flowId":  tc.flowID,
+				"batchId": "batch-pb-http-gz",
+				"side":    "resp",
+			})
+			req := httptest.NewRequest(http.MethodPost, "/api/proto/decode", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("POST /api/proto/decode code=%d body=%s", rec.Code, rec.Body.String())
+			}
+			out := rec.Body.String()
+			if !strings.Contains(out, `"ok":true`) || !strings.Contains(out, "hello-gzip-pb") {
+				t.Fatalf("expected decoded payload containing hello-gzip-pb, got: %s", out)
+			}
+			if strings.Contains(out, "unsupported wire type") {
+				t.Fatalf("unexpected wire type error: %s", out)
+			}
+		})
+	}
 }

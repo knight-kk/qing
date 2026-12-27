@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/kernel_api.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
 import '../widgets/glass_nav_bar.dart';
@@ -127,15 +128,17 @@ class _ToolsPageState extends State<ToolsPage> {
       return;
     }
     setState(() => _syncing = true);
-    final bundle = await widget.ctrl.desktopApi.fetchCollabRulesBundle();
-    if (!mounted) return;
-    setState(() => _syncing = false);
-    if (bundle == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(LocaleController.currentL10n.toolsFetchRulesFail)),
-      );
+    CollabRulesBundle bundle;
+    try {
+      bundle = await widget.ctrl.desktopApi.fetchCollabRulesBundleChecked();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _syncing = false);
+      showQingErrorToast(context, e);
       return;
     }
+    if (!mounted) return;
+    setState(() => _syncing = false);
 
     final deskRwCount = bundle.rewriteRules.length;
     final deskBpCount = bundle.breakpoints.items.length;
@@ -481,17 +484,17 @@ class _ToolsPageState extends State<ToolsPage> {
                         enabled: _rwEnabled,
                         disabled: isCollab,
                         onToggle: (v) async {
-                          final messenger = ScaffoldMessenger.of(context);
                           final prev = _rwEnabled;
                           setState(() => _rwEnabled = v);
-                          final ok = await activeApi.setRewriteEnabled(v);
-                          if (!ok && mounted) {
-                            setState(() => _rwEnabled = prev);
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(LocaleController.currentL10n.toolsRwToggleFail),
-                              ),
-                            );
+                          try {
+                            await activeApi.setRewriteEnabledChecked(v);
+                          } catch (e) {
+                            if (mounted) {
+                              setState(() => _rwEnabled = prev);
+                              if (context.mounted) {
+                                showQingErrorToast(context, e);
+                              }
+                            }
                           }
                         },
                         onTap: () => _openAndRefresh(

@@ -831,7 +831,7 @@ async function bpPollPending(lite){
     if(_bpPollLiteInFlight) return _bpPollLiteInFlight;
     _bpPollLiteInFlight = (async () => {
       try{
-        const r = await fetch(CORE + '/api/breakpoints/pending?lite=1');
+        const r = await coreFetch(CORE + '/api/breakpoints/pending?lite=1');
         if(!r.ok) return;
         const d = await r.json();
         applyBpBadge(d);
@@ -847,7 +847,7 @@ async function bpPollPending(lite){
     do{
       _bpPollFullDirty = false;
       try{
-        const r = await fetch(CORE + '/api/breakpoints/pending');
+        const r = await coreFetch(CORE + '/api/breakpoints/pending');
         if(!r.ok) continue;
         const d = await r.json();
         applyBpPending(d);

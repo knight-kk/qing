@@ -426,6 +426,8 @@
   "desktop.htmlui.set_tun_adv_summary": "高级选项（IPv6 双栈、绕行网段与自定义 DNS）",
   "desktop.htmlui.set_tun_bypass_all": "全部流量",
   "desktop.htmlui.set_tun_bypass_cidr_ph": "绕行直连网段 CIDR（逗号分隔，默认放行局域网私网）",
+  "desktop.htmlui.set_tun_bypass_conflict_all": "当前已启用上游代理（{url}），“全部流量”绕行第三方 TUN 不会绕过已配置的上游代理；如需直连请先关闭上游代理。",
+  "desktop.htmlui.set_tun_bypass_conflict_remote": "当前已启用上游代理（{url}）且未勾选“远程流量绕过上游代理”，远程设备流量仍会走上游代理。",
   "desktop.htmlui.set_tun_bypass_desc": "绕开本机第三方 TUN/VPN 虚拟网卡与 Fake-IP（198.18.x.x），公网直连绑定物理网卡，保留内网/VPN 与二级代理",
   "desktop.htmlui.set_tun_bypass_off": "关闭（跟随系统）",
   "desktop.htmlui.set_tun_bypass_remote": "仅远程设备（手机等）",

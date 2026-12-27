@@ -50,6 +50,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonCopy => '복사';
 
   @override
+  String get commonCopyDetail => '상세 정보 복사';
+
+  @override
   String get commonCopyFailed => '복사 실패';
 
   @override
@@ -203,6 +206,41 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String errActionFailedWithReason(Object action, Object reason) {
+    return '$action 실패 ($reason)';
+  }
+
+  @override
+  String get errCatAborted => '요청 취소됨';
+
+  @override
+  String get errCatDecode => '응답 파싱 실패';
+
+  @override
+  String errCatHttp(Object status) {
+    return 'HTTP $status';
+  }
+
+  @override
+  String get errCatTimeout => '요청 시간 초과';
+
+  @override
+  String errCatTimeoutSec(Object sec) {
+    return '시간 초과 (${sec}s)';
+  }
+
+  @override
+  String get errCatTransport => '연결 실패';
+
+  @override
+  String get errCatUnconfigured => '대상이 설정되지 않음';
+
+  @override
+  String errInitFlowsFailed(Object err) {
+    return '초기 세션 목록 불러오기 실패 ($err)';
+  }
+
+  @override
   String get errInvalidJson => '요청 본문이 올바른 JSON이 아닙니다';
 
   @override
@@ -215,6 +253,22 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get errMethodNotAllowed => '허용되지 않는 요청 메서드입니다';
+
+  @override
+  String errSummaryWithDetail(Object category, Object detail) {
+    return '$category: $detail';
+  }
+
+  @override
+  String errTargetCollabDesktop(Object addr) {
+    return '연동 데스크톱 ($addr)';
+  }
+
+  @override
+  String get errTargetCollabUnset => '연동 데스크톱';
+
+  @override
+  String get errTargetLocalCore => '로컬 코어';
 
   @override
   String get localeSystem => '시스템 설정 따르기';
@@ -608,6 +662,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get aboutSrcNameJsdelivrFastly => 'jsDelivr Fastly';
+
+  @override
+  String get aboutSrcNameJsdelivrGcore => '중국 CDN (Gcore)';
 
   @override
   String get aboutSrcNameMirror => '공개 미러';
@@ -2256,6 +2313,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get captureSettingsTlsLegacySub => '구형 서버 핸드셰이크 실패 디버깅 시에만 켜세요';
 
   @override
+  String get captureSettingsWarnMissingCert => '캡처 시작 전 인증서 확인';
+
+  @override
+  String get captureSettingsWarnMissingCertSub =>
+      '사용자 및 시스템 인증서가 모두 설치되지 않은 경우 설치 안내를 표시합니다';
+
+  @override
   String get certActiveAddrBadge => '활성';
 
   @override
@@ -2341,6 +2405,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String certErrExitCodeFmt(Object code) {
     return '종료 코드: $code';
   }
+
+  @override
+  String get certErrHintDeleteEmpty => '인증서 목록을 새로고침한 뒤 제거할 인증서를 다시 선택하세요.';
+
+  @override
+  String get certErrHintDeleteFailed =>
+      '원본 세부 정보를 펼쳐 오류를 확인하세요. 파티션이 읽기 전용이면 Root 권한을 확인하거나 재부팅 후 다시 시도하세요.';
+
+  @override
+  String get certErrHintDeletePartial =>
+      '제거에 성공한 인증서는 즉시 적용되었습니다. 원본 세부 정보에서 실패 로그를 확인하고 잠금이나 권한을 점검한 뒤 다시 시도하세요.';
+
+  @override
+  String get certErrHintDeleteProtected =>
+      '이 인증서는 현재 기기 또는 페어링된 데스크톱에서 사용 중입니다. 제거하려면 강제 삭제 대화상자에서 확인하세요.';
 
   @override
   String get certErrHintDesk401403 =>
@@ -2464,12 +2543,30 @@ class AppLocalizationsKo extends AppLocalizations {
       'Magisk / KernelSU / APatch 설치 여부 또는 에뮬레이터 Root 설정을 확인하세요. 비루팅 기기는 사용자 인증서를 사용하세요.';
 
   @override
+  String get certErrHintSysInstallFailed =>
+      '완전한 Root 권한이 부여되었는지 확인하고(에뮬레이터에서는 시스템 쓰기 허용), 필요 시 인증서 모듈 방식을 사용하세요.';
+
+  @override
   String certErrManualHint(Object path) {
     return 'magisk / ksud / apd 명령어를 찾을 수 없습니다. 모듈 패키지를 $path에 저장했습니다. Magisk / KernelSU / APatch에서 로컬 설치 후 재부팅하세요.';
   }
 
   @override
   String get certErrManualTitle => '수동 플래싱 필요';
+
+  @override
+  String get certErrReasonDeleteEmpty => '유효한 인증서 파일이 선택되지 않음';
+
+  @override
+  String get certErrReasonDeleteFailed => '인증서 제거 실패';
+
+  @override
+  String certErrReasonDeletePartial(Object okCount, Object failCount) {
+    return '일부 인증서 제거 실패(성공 $okCount / 실패 $failCount)';
+  }
+
+  @override
+  String get certErrReasonDeleteProtected => '보호된 인증서 삭제가 차단됨';
 
   @override
   String get certErrReasonDesk401403 => '데스크톱이 인증서 요청을 거부했습니다 (401/403)';
@@ -2563,6 +2660,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certErrReasonRootNotFound => 'Root 권한을 감지하지 못했습니다';
+
+  @override
+  String get certErrReasonSysInstallFailed => 'Root 시스템 인증서 직접 설치 실패';
 
   @override
   String certExpandAddrsTip(Object count) {
@@ -2753,6 +2853,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certPermanentTag => '영구 적용';
 
   @override
+  String get certProgBusyToast => '다른 작업이 실행 중입니다. 완료된 후 다시 시도하세요.';
+
+  @override
   String get certProgCollapseHint => '바깥을 탭하여 드래그 가능한 플로팅 배지로 축소';
 
   @override
@@ -2762,8 +2865,53 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certProgExpandTip => '진행률 펼치기';
 
   @override
+  String certProgPillCleanStale(Object pct) {
+    return '인증서 정리 · $pct%';
+  }
+
+  @override
+  String certProgPillClearBypass(Object pct) {
+    return '우회 목록 정리 · $pct%';
+  }
+
+  @override
+  String certProgPillClearFlows(Object pct) {
+    return '목록 비우기 · $pct%';
+  }
+
+  @override
+  String certProgPillDelete(Object pct) {
+    return '인증서 제거 · $pct%';
+  }
+
+  @override
+  String certProgPillExportCert(Object pct) {
+    return '인증서 내보내기 · $pct%';
+  }
+
+  @override
+  String certProgPillExportData(Object pct) {
+    return '내보내는 중 · $pct%';
+  }
+
+  @override
   String certProgPillFlash(Object pct) {
     return '플래싱 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryClear(Object pct) {
+    return '기록 정리 · $pct%';
+  }
+
+  @override
+  String certProgPillHistoryDelete(Object pct) {
+    return '기록 삭제 · $pct%';
+  }
+
+  @override
+  String certProgPillHistorySnapshot(Object pct) {
+    return '스냅샷 저장 · $pct%';
   }
 
   @override
@@ -2772,16 +2920,65 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String certProgPillImportData(Object pct) {
+    return '가져오는 중 · $pct%';
+  }
+
+  @override
+  String certProgPillRegenCa(Object pct) {
+    return 'CA 재생성 · $pct%';
+  }
+
+  @override
+  String certProgPillReplayFlow(Object pct) {
+    return '요청 재전송 · $pct%';
+  }
+
+  @override
+  String certProgPillStorageMigrate(Object pct) {
+    return '디렉터리 이동 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return '시스템 설치 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckProtected => '보호된 인증서 목록 확인 중...';
+
+  @override
   String get certProgStageCheckRoot => 'Root 권한 확인 중…';
 
   @override
   String get certProgStageCleanStale => '만료/고아 인증서 정리 중…';
 
   @override
+  String get certProgStageClearBypass => 'SSL 자동 우회 기록 비우는 중...';
+
+  @override
+  String get certProgStageClearFlows => '현재 캡처 목록 비우는 중...';
+
+  @override
+  String get certProgStageClearHistory => '기록 데이터 정리 중...';
+
+  @override
+  String get certProgStageDeleteCert => '인증서를 제거하고 즉시 적용하는 중...';
+
+  @override
+  String get certProgStageDeleteHistory => '기록 배치 삭제 중...';
+
+  @override
   String get certProgStageDone => '완료';
 
   @override
+  String get certProgStageExportCert => '인증서 파일 준비 및 내보내는 중...';
+
+  @override
   String get certProgStageFailed => '실패';
+
+  @override
+  String get certProgStageFetchData => '내보낼 데이터 패키징 중...';
 
   @override
   String get certProgStageFetchDesktopCa => '데스크톱 루트 CA 가져오는 중…';
@@ -2796,7 +2993,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certProgStageInspectModule => '모듈 및 인증서 확인 중…';
 
   @override
+  String get certProgStageMigrateStorage => '캡처 및 기록 데이터 마이그레이션 중...';
+
+  @override
   String get certProgStagePackModule => '인증서 모듈 패키징 중…';
+
+  @override
+  String get certProgStageParseFile => '가져온 파일 분석 중...';
+
+  @override
+  String get certProgStagePartial => '일부 완료(실패 항목 있음)';
 
   @override
   String get certProgStagePatchScripts => '모듈 스크립트 호환성 확인 중…';
@@ -2805,7 +3011,43 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certProgStagePrepare => '준비 중…';
 
   @override
+  String get certProgStageRegenCa => '새 로컬 루트 CA 생성 중...';
+
+  @override
+  String get certProgStageReplayFlow => '대상으로 요청 재전송 중...';
+
+  @override
+  String get certProgStageSaveRules => '규칙 설정 저장 중...';
+
+  @override
+  String get certProgStageSaveSnapshot => '현재 캡처 스냅샷 저장 중...';
+
+  @override
+  String get certProgStageSystemMount => '시스템 신뢰 저장소에 인증서 주입 중...';
+
+  @override
+  String get certProgStageWriteFile => '파일 저장 및 공유 시트 여는 중...';
+
+  @override
+  String get certProgTitleCleanStale => '만료/고아 인증서 정리 중';
+
+  @override
+  String get certProgTitleClearBypass => '자동 우회 목록 비우는 중';
+
+  @override
+  String get certProgTitleClearFlows => '캡처 목록 비우는 중';
+
+  @override
+  String get certProgTitleDelete => '인증서 제거 중';
+
+  @override
   String get certProgTitleDone => '완료됨';
+
+  @override
+  String get certProgTitleExportCert => '인증서 내보내는 중';
+
+  @override
+  String get certProgTitleExportData => '데이터 내보내는 중';
 
   @override
   String get certProgTitleFailed => '작업 실패';
@@ -2814,7 +3056,34 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certProgTitleFlash => '인증서 모듈 플래싱 중';
 
   @override
+  String get certProgTitleHistoryClear => '기록 정리 중';
+
+  @override
+  String get certProgTitleHistoryDelete => '기록 삭제 중';
+
+  @override
+  String get certProgTitleHistorySnapshot => '기록 스냅샷 저장 중';
+
+  @override
   String get certProgTitleHotUpdate => '인증서 핫 업데이트 중';
+
+  @override
+  String get certProgTitleImportData => '데이터 가져오는 중';
+
+  @override
+  String get certProgTitlePartial => '일부 완료';
+
+  @override
+  String get certProgTitleRegenCa => '루트 CA 재생성 중';
+
+  @override
+  String get certProgTitleReplayFlow => '요청 다시 보내는 중';
+
+  @override
+  String get certProgTitleStorageMigrate => '저장 디렉터리 마이그레이션 중';
+
+  @override
+  String get certProgTitleSystemInstall => '시스템 인증서 직접 설치 중';
 
   @override
   String get certRebootBtn => '재부팅';
@@ -2910,10 +3179,152 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certSystemActiveVerified => '시스템 CA 적용됨(SHA-256 확인됨)';
 
   @override
+  String get certTaskGenericFailHint =>
+      '원본 세부 정보를 펼쳐 오류 내용을 확인하거나 로그를 복사해 문제를 점검하세요.';
+
+  @override
+  String get certTaskPartialHistoryHint =>
+      '나머지 배치는 삭제되었습니다. 세부 정보를 펼쳐 실패한 배치 ID를 확인하고 다시 시도하세요.';
+
+  @override
+  String certTaskPartialHistoryTitle(Object okCount, Object failCount) {
+    return '일부 기록 배치 삭제 실패(성공 $okCount / 실패 $failCount)';
+  }
+
+  @override
   String get certTitle => 'CA 인증서 관리';
 
   @override
   String get certUserCertBtn => '사용자 인증서';
+
+  @override
+  String get certGuardActModuleFlash => '영구 인증서 모듈 설치';
+
+  @override
+  String get certGuardActModuleFlashSub =>
+      'qing-cert-magisk 모듈을 설치하여 한 번의 재부팅 후 영구 적용되며 다중 인증서 공존을 지원합니다';
+
+  @override
+  String get certGuardActModuleHotAdd => '모듈에 시스템 인증서 즉시 추가';
+
+  @override
+  String get certGuardActModuleHotAddSub =>
+      '재부팅 없이 시스템 신뢰 저장소에 즉시 반영되며 기기 및 여러 데스크톱 인증서와 공존합니다';
+
+  @override
+  String get certGuardActModuleUpgrade => '모듈 업그레이드 및 시스템 인증서 추가';
+
+  @override
+  String get certGuardActReboot => '기기를 재부팅하여 모듈 적용';
+
+  @override
+  String get certGuardActRebootSub =>
+      '재부팅 후 인증서 모듈이 자동으로 마운트되며 다시 설치할 필요가 없습니다';
+
+  @override
+  String get certGuardActSecuritySettings => '시스템 보안 설정 열기';
+
+  @override
+  String get certGuardActSecuritySettingsSub =>
+      'Android 11+에서는 \'보안 → 암호화 및 사용자 인증 정보 → 인증서 설치 → CA 인증서\'에서 내보낸 파일을 선택하세요';
+
+  @override
+  String get certGuardActSystemDirect => 'Root 시스템 인증서 즉시 설치';
+
+  @override
+  String get certGuardActSystemDirectSub =>
+      '시스템 인증서 저장소에 직접 마운트하여 재부팅 없이 바로 HTTPS를 복호화할 수 있습니다';
+
+  @override
+  String get certGuardActUserCert => '사용자 인증서 설치';
+
+  @override
+  String get certGuardActUserCertSub =>
+      '.crt 파일을 Download에 내보내고 시스템 설치 도구를 엽니다 (브라우저 및 사용자 CA 허용 앱용)';
+
+  @override
+  String get certGuardBtnProceed => '그대로 캡처';
+
+  @override
+  String get certGuardDescExpired =>
+      '로컬 루트 CA 인증서가 만료되어 HTTPS 트래픽을 복호화할 수 없습니다. 인증서 관리 화면에서 다시 생성하고 설치하세요.';
+
+  @override
+  String get certGuardDescInactiveMount =>
+      '인증서 모듈이 설치되어 있으나 시스템 신뢰 저장소에 마운트되지 않았습니다. 모듈에 다시 적용하거나 재부팅 없는 설치 방법을 사용해 보세요.';
+
+  @override
+  String get certGuardDescMissing =>
+      '신뢰할 수 있는 사용자 또는 시스템 CA 인증서가 감지되지 않았습니다. 그대로 캡처하면 평문 HTTP 트래픽만 볼 수 있으며 HTTPS 요청은 복호화할 수 없습니다.';
+
+  @override
+  String get certGuardDescPendingReboot =>
+      '인증서 모듈에 필요한 CA가 포함되어 있습니다. 기기를 재부팅하면 시스템 수준 HTTPS 복호화가 영구 적용되며, 재부팅 없는 방법으로 임시 캡처할 수도 있습니다.';
+
+  @override
+  String get certGuardDontRemind =>
+      '다시 표시 안 함 (\'설정 → 캡처 및 프로토콜\'에서 다시 켤 수 있음)';
+
+  @override
+  String certGuardExportedHint(Object path) {
+    return '인증서가 $path에 내보내졌습니다. 설치 도구가 열리지 않으면 위의 \'시스템 보안 설정 열기\'를 눌러 CA 인증서를 수동으로 가져오세요. 돌아오면 자동으로 다시 확인합니다.';
+  }
+
+  @override
+  String get certGuardOpenCertPage => '인증서 관리 페이지로 이동 (모든 방법 보기)';
+
+  @override
+  String get certGuardOpenCertPageExpiredSub =>
+      '유효한 루트 인증서를 다시 생성하고 설치하여 HTTPS 복호화를 복구하세요';
+
+  @override
+  String get certGuardOpenSettingsFailed =>
+      '시스템 보안 설정을 열 수 없습니다. 설정에서 직접 인증서를 가져와 주세요.';
+
+  @override
+  String get certGuardReadyAutoStart => '인증서가 적용되었습니다. 캡처를 시작합니다';
+
+  @override
+  String get certGuardRecheckStillMissing =>
+      '아직 적용된 인증서가 감지되지 않았습니다. 설치 후 돌아오면 자동으로 캡처가 시작되거나 아래 \'그대로 캡처\'를 누르세요.';
+
+  @override
+  String get certGuardRecommendedTag => '추천';
+
+  @override
+  String get certGuardStateExpired => '만료됨';
+
+  @override
+  String get certGuardStateInactiveMount => '미마운트';
+
+  @override
+  String get certGuardStateNotInstalled => '미설치';
+
+  @override
+  String get certGuardStatePendingReboot => '재부팅 대기';
+
+  @override
+  String get certGuardStatusSystem => '시스템 인증서';
+
+  @override
+  String get certGuardStatusUser => '사용자 인증서';
+
+  @override
+  String certGuardTargetDesktop(Object name) {
+    return '대상 데스크톱: $name';
+  }
+
+  @override
+  String get certGuardTitleExpired => '로컬 루트 인증서가 만료됨';
+
+  @override
+  String get certGuardTitleInactiveMount => '인증서 모듈이 마운트되지 않음';
+
+  @override
+  String get certGuardTitleMissing => '사용자/시스템 인증서가 설치되지 않음';
+
+  @override
+  String get certGuardTitlePendingReboot => '인증서 모듈 적용을 위해 재부팅 필요';
 
   @override
   String get collabActiveTag => '활성';
@@ -3041,6 +3452,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get collabEditExtTitle => '외부 프록시 편집';
 
   @override
+  String get collabEditTargetTitle => '대상 편집';
+
+  @override
   String get collabEpActiveBadge => '현재';
 
   @override
@@ -3135,6 +3549,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get collabLanDiscoveryTitle => 'LAN 자동 검색';
 
   @override
+  String get collabMoreOptions => '추가 옵션 (프로토콜 / 인증 / 별칭)';
+
+  @override
   String get collabNoLanFound => '검색된 데스크톱이 없습니다. PC qing 실행 확인 또는 직접 입력하세요';
 
   @override
@@ -3156,6 +3573,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get collabPasswordLabel => '비밀번호 (선택)';
+
+  @override
+  String get collabPickerTitle => '대상 전환';
+
+  @override
+  String collabProbeAnyFailMsg(Object addr, Object err) {
+    return '$addr 연결 테스트 실패: $err\n\n이 설정을 그대로 저장할까요? (대상 PC나 프록시 도구가 아직 실행되지 않은 경우)';
+  }
+
+  @override
+  String get collabProbeAnyFailTitle => '대상에 연결할 수 없음';
 
   @override
   String collabProbeFailMsg(Object addr, Object err) {
@@ -3180,6 +3608,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get collabRefreshLanTip => 'LAN 검색 새로고침';
+
+  @override
+  String get collabRefreshStatusTip => '온라인 상태 새로고침';
 
   @override
   String get collabRemoveBtn => '제거';
@@ -3278,6 +3709,23 @@ class AppLocalizationsKo extends AppLocalizations {
   String get collabSearching => '검색 중…';
 
   @override
+  String get collabStatusChecking => '확인 중';
+
+  @override
+  String get collabStatusOffline => '오프라인';
+
+  @override
+  String get collabStatusOnline => '온라인';
+
+  @override
+  String collabStatusOnlineLatency(Object ms) {
+    return '온라인 · ${ms}ms';
+  }
+
+  @override
+  String get collabStatusStandby => '대기 중';
+
+  @override
   String get collabSwitchToExtAction => '외부 프록시로';
 
   @override
@@ -3296,6 +3744,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get collabTagQingDesktop => 'Qing 데스크톱';
+
+  @override
+  String collabTargetUpdatedToast(Object name) {
+    return '대상 \"$name\"을(를) 업데이트했습니다';
+  }
 
   @override
   String get collabTitle => '데스크톱 협업';
@@ -3317,10 +3770,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get collabTypeQing => 'Qing 데스크톱';
 
   @override
+  String get collabUnifiedDesc =>
+      'IP/호스트:포트를 입력(또는 QR 스캔/LAN 검색)하면 Qing 데스크톱과 외부 프록시를 자동 판별하며, 동일 주소는 덮어씁니다.';
+
+  @override
   String get collabUsernameHint => '인증이 필요 없으면 비워 두세요';
 
   @override
   String get collabUsernameLabel => '사용자 이름 (선택)';
+
+  @override
+  String commonActionFailedDetail(Object action, Object err) {
+    return '$action 실패: $err';
+  }
 
   @override
   String get composerAddHeaders => '헤더 추가';
@@ -3591,6 +4053,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get controllerCollabUnreachable => '데스크톱 연결 또는 데스크톱 캡처 시작 실패';
 
   @override
+  String controllerCollabUnreachableDetail(Object err) {
+    return '연동 데스크톱에 연결할 수 없음: $err';
+  }
+
+  @override
   String get controllerHistoryAutoSave => '자동 저장';
 
   @override
@@ -3599,6 +4066,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String controllerKernelInitFailed(String err) {
     return '로컬 코어 초기화 실패: $err';
+  }
+
+  @override
+  String controllerKernelNotReadyDetail(Object err) {
+    return '로컬 코어 시작 실패: $err';
   }
 
   @override
@@ -4131,6 +4603,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get flowDetailLoadFullBodyFail => '전체 본문을 가져오지 못했습니다';
 
   @override
+  String get flowDetailLoadingBodyInline => '본문 불러오는 중…';
+
+  @override
+  String get flowDetailLoadingHeaders => '헤더 불러오는 중…';
+
+  @override
   String get flowDetailMenuCodeGen21 => '코드 생성(21개 언어)';
 
   @override
@@ -4197,6 +4675,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get flowDetailOrImageView => ' 또는 이미지';
+
+  @override
+  String flowDetailPreviewTruncatedHint(Object size) {
+    return '본문이 큽니다 ($size). 앞 64KB만 미리 봅니다';
+  }
 
   @override
   String get flowDetailProtoCfgHint => 'JSON 형식 /api/proto/config 설정';

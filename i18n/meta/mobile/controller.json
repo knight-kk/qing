@@ -22,6 +22,9 @@
     "legacy": true,
     "ref": "mobile/lib/state/capture_controller.dart:655"
   },
+  "mobile.controller.collab_unreachable_detail": {
+    "desc": "Android 协同模式连接失败并附原始原因"
+  },
   "mobile.controller.history_auto_save": {
     "legacy": true,
     "ref": "mobile/lib/state/capture_controller.dart:1427"
@@ -36,6 +39,9 @@
     "types": {
       "err": "String"
     }
+  },
+  "mobile.controller.kernel_not_ready_detail": {
+    "desc": "Android 初始化内核失败时展示真实原因"
   },
   "mobile.controller.kernel_not_ready_later": {
     "legacy": true,

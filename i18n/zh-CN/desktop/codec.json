@@ -19,6 +19,5 @@
   "desktop.codec.rsa_note": "RSA 需要密钥对，当前版本请改用 AES / DES / 3DES。",
   "desktop.codec.timestamp": "时间戳转换",
   "desktop.codec.unicode_esc": "Unicode 转义",
-  "desktop.codec.url_params": "URL 参数视图",
   "desktop.codec.xml_fmt": "XML 格式化"
 }

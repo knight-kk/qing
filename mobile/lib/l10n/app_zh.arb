@@ -26,6 +26,10 @@
     }
   },
   "commonCopy": "复制",
+  "commonCopyDetail": "复制详情",
+  "@commonCopyDetail": {
+    "description": "错误提示上的复制诊断详情按钮"
+  },
   "commonCopyFailed": "复制失败",
   "commonDelete": "删除",
   "commonDeselectAll": "取消全选",
@@ -153,6 +157,65 @@
       }
     }
   },
+  "errActionFailedWithReason": "{action}失败（{reason}）",
+  "@errActionFailedWithReason": {
+    "description": "某操作失败并附带分类及原始详情",
+    "placeholders": {
+      "action": {
+        "type": "Object"
+      },
+      "reason": {
+        "type": "Object"
+      }
+    }
+  },
+  "errCatAborted": "请求已取消",
+  "@errCatAborted": {
+    "description": "请求被主动取消的分类标签"
+  },
+  "errCatDecode": "响应解析失败",
+  "@errCatDecode": {
+    "description": "响应体 JSON 解析失败分类标签"
+  },
+  "errCatHttp": "HTTP {status}",
+  "@errCatHttp": {
+    "description": "HTTP 错误状态分类标签",
+    "placeholders": {
+      "status": {
+        "type": "Object"
+      }
+    }
+  },
+  "errCatTimeout": "请求超时",
+  "@errCatTimeout": {
+    "description": "请求超时分类标签（无具体秒数）"
+  },
+  "errCatTimeoutSec": "请求超时（{sec}s）",
+  "@errCatTimeoutSec": {
+    "description": "请求超时分类标签（含秒数）",
+    "placeholders": {
+      "sec": {
+        "type": "Object"
+      }
+    }
+  },
+  "errCatTransport": "连接失败",
+  "@errCatTransport": {
+    "description": "底层传输或网络连接失败分类标签"
+  },
+  "errCatUnconfigured": "未配置目标",
+  "@errCatUnconfigured": {
+    "description": "目标地址未配置（如协同地址为空）"
+  },
+  "errInitFlowsFailed": "初始化会话列表失败（{err}）",
+  "@errInitFlowsFailed": {
+    "description": "桌面端冷启动拉取初始会话失败提示",
+    "placeholders": {
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
   "errInvalidJson": "请求体不是合法 JSON",
   "errInvalidLocale": "不支持的语言模式：{mode}",
   "@errInvalidLocale": {
@@ -164,6 +227,35 @@
   },
   "errInvalidPng": "PNG 数据无效",
   "errMethodNotAllowed": "不支持的请求方法",
+  "errSummaryWithDetail": "{category}：{detail}",
+  "@errSummaryWithDetail": {
+    "description": "错误分类与原始详情的紧凑拼接模板",
+    "placeholders": {
+      "category": {
+        "type": "Object"
+      },
+      "detail": {
+        "type": "Object"
+      }
+    }
+  },
+  "errTargetCollabDesktop": "协同桌面端（{addr}）",
+  "@errTargetCollabDesktop": {
+    "description": "请求目标归属：协同桌面端及地址",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "errTargetCollabUnset": "协同桌面端",
+  "@errTargetCollabUnset": {
+    "description": "请求目标归属：协同桌面端（未配置地址）"
+  },
+  "errTargetLocalCore": "本地内核",
+  "@errTargetLocalCore": {
+    "description": "请求目标归属：本机嵌入式内核"
+  },
   "localeSystem": "跟随系统",
   "aboutAllDownloads": "发行产物（未匹配到当前架构专属包）",
   "aboutApplyRecheck": "应用并重试",
@@ -518,6 +610,10 @@
   "aboutSrcNameJsdelivrFastly": "国内 CDN (Fastly)",
   "@aboutSrcNameJsdelivrFastly": {
     "description": "更新源名称：Fastly CDN"
+  },
+  "aboutSrcNameJsdelivrGcore": "国内 CDN (Gcore)",
+  "@aboutSrcNameJsdelivrGcore": {
+    "description": "更新检查命中 Gcore jsDelivr 节点时的来源展示名"
   },
   "aboutSrcNameMirror": "公益加速镜像",
   "@aboutSrcNameMirror": {
@@ -1691,6 +1787,14 @@
   "captureSettingsTitle": "抓包与协议",
   "captureSettingsTlsLegacy": "兼容旧版 TLS 1.0 / 1.1",
   "captureSettingsTlsLegacySub": "仅在调试老旧服务端握手失败时开启",
+  "captureSettingsWarnMissingCert": "开启抓包前检测证书",
+  "@captureSettingsWarnMissingCert": {
+    "description": "抓包设置项标题：开启抓包前检测是否安装用户或系统证书"
+  },
+  "captureSettingsWarnMissingCertSub": "未安装用户或系统证书时弹窗提示安装引导",
+  "@captureSettingsWarnMissingCertSub": {
+    "description": "抓包设置项副标题：说明未装证书时会弹出引导提示"
+  },
   "certActiveAddrBadge": "活跃",
   "@certActiveAddrBadge": {
     "description": "活跃"
@@ -1777,6 +1881,22 @@
         "type": "Object"
       }
     }
+  },
+  "certErrHintDeleteEmpty": "请刷新证书列表后重新选择需要移除的证书。",
+  "@certErrHintDeleteEmpty": {
+    "description": "未选中有效证书文件错误建议"
+  },
+  "certErrHintDeleteFailed": "请展开原始详情查看具体报错；若系统或模块分区为只读，请检查 Root 权限或重启设备后重试。",
+  "@certErrHintDeleteFailed": {
+    "description": "移除证书失败建议"
+  },
+  "certErrHintDeletePartial": "已成功的证书已立即生效；请展开原始详情查看失败项日志，检查模块锁或分区权限后重试。",
+  "@certErrHintDeletePartial": {
+    "description": "批量移除证书部分失败建议"
+  },
+  "certErrHintDeleteProtected": "该证书正被本机或已配对桌面端使用；如需移除请在强制删除确认框中再次确认。",
+  "@certErrHintDeleteProtected": {
+    "description": "受保护证书删除被拦截建议"
   },
   "certErrHintDesk401403": "请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。",
   "@certErrHintDesk401403": {
@@ -1902,6 +2022,10 @@
   "@certErrHintRootNotFound": {
     "description": "未检测到 Root 权限的处理建议"
   },
+  "certErrHintSysInstallFailed": "请确认已授予完整 Root 权限（模拟器请开启可写系统盘），或改用「证书模块」方案安装。",
+  "@certErrHintSysInstallFailed": {
+    "description": "Root 系统直装失败建议"
+  },
   "certErrManualHint": "未检测到 magisk / ksud / apd 命令行工具。已将模块包保存至：{path}。请打开 Magisk / KernelSU / APatch，选择「从本地安装」刷入该文件并重启设备。",
   "@certErrManualHint": {
     "description": "未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数",
@@ -1914,6 +2038,30 @@
   "certErrManualTitle": "需手动刷入模块",
   "@certErrManualTitle": {
     "description": "未找到 Root 命令行并导出模块包后的引导标题"
+  },
+  "certErrReasonDeleteEmpty": "未选中有效的证书文件",
+  "@certErrReasonDeleteEmpty": {
+    "description": "未选中有效证书文件错误标题"
+  },
+  "certErrReasonDeleteFailed": "移除证书失败",
+  "@certErrReasonDeleteFailed": {
+    "description": "移除证书失败标题"
+  },
+  "certErrReasonDeletePartial": "部分证书移除失败（成功 {okCount} / 失败 {failCount}）",
+  "@certErrReasonDeletePartial": {
+    "description": "批量移除证书部分失败标题",
+    "placeholders": {
+      "okCount": {
+        "type": "Object"
+      },
+      "failCount": {
+        "type": "Object"
+      }
+    }
+  },
+  "certErrReasonDeleteProtected": "已拦截受保护证书的删除",
+  "@certErrReasonDeleteProtected": {
+    "description": "受保护证书删除被拦截标题"
   },
   "certErrReasonDesk401403": "桌面端拒绝访问证书接口",
   "@certErrReasonDesk401403": {
@@ -2038,6 +2186,10 @@
   "certErrReasonRootNotFound": "未检测到 Root 权限",
   "@certErrReasonRootNotFound": {
     "description": "证书操作报错：未检测到 Root 权限"
+  },
+  "certErrReasonSysInstallFailed": "Root 系统证书直装失败",
+  "@certErrReasonSysInstallFailed": {
+    "description": "Root 系统直装失败标题"
   },
   "certExpandAddrsTip": "展开查看全部 {count} 个关联地址",
   "@certExpandAddrsTip": {
@@ -2200,6 +2352,10 @@
   "certPairedDeskSec": "已配对桌面端证书（多电脑共存）",
   "certPairedDeskSub": "协同抓包时需信任对应电脑根 CA",
   "certPermanentTag": "永久生效",
+  "certProgBusyToast": "当前已有任务正在执行，请等待完成后再操作",
+  "@certProgBusyToast": {
+    "description": "全局单任务互斥提示文案"
+  },
   "certProgCollapseHint": "点击空白处收起为可拖动浮窗",
   "@certProgCollapseHint": {
     "description": "证书进度弹窗底部提示点击空白处收起为可拖动浮窗"
@@ -2212,9 +2368,90 @@
   "@certProgExpandTip": {
     "description": "证书进度小浮窗展开提示"
   },
+  "certProgPillCleanStale": "清理证书 · {pct}%",
+  "@certProgPillCleanStale": {
+    "description": "收起态小浮窗标题：清理失效证书进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillClearBypass": "清空绕过 · {pct}%",
+  "@certProgPillClearBypass": {
+    "description": "收起态小浮窗标题：清空自动绕过列表进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillClearFlows": "清空列表 · {pct}%",
+  "@certProgPillClearFlows": {
+    "description": "收起态小浮窗标题：清空抓包列表进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillDelete": "移除证书 · {pct}%",
+  "@certProgPillDelete": {
+    "description": "收起态小浮窗标题：移除证书进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillExportCert": "导出证书 · {pct}%",
+  "@certProgPillExportCert": {
+    "description": "收起态小浮窗标题：导出证书进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillExportData": "正在导出 · {pct}%",
+  "@certProgPillExportData": {
+    "description": "收起态小浮窗标题：导出数据进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
   "certProgPillFlash": "刷入模块 · {pct}%",
   "@certProgPillFlash": {
     "description": "刷入模块小浮窗主文案，含百分比参数",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillHistoryClear": "清理历史 · {pct}%",
+  "@certProgPillHistoryClear": {
+    "description": "收起态小浮窗标题：清理历史进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillHistoryDelete": "删除历史 · {pct}%",
+  "@certProgPillHistoryDelete": {
+    "description": "收起态小浮窗标题：批量删除历史进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillHistorySnapshot": "保存快照 · {pct}%",
+  "@certProgPillHistorySnapshot": {
+    "description": "收起态小浮窗标题：保存历史快照进度",
     "placeholders": {
       "pct": {
         "type": "Object"
@@ -2230,6 +2467,55 @@
       }
     }
   },
+  "certProgPillImportData": "正在导入 · {pct}%",
+  "@certProgPillImportData": {
+    "description": "收起态小浮窗标题：导入数据进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillRegenCa": "重生成 CA · {pct}%",
+  "@certProgPillRegenCa": {
+    "description": "收起态小浮窗标题：重新生成根 CA 进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillReplayFlow": "重放请求 · {pct}%",
+  "@certProgPillReplayFlow": {
+    "description": "收起态小浮窗标题：重放请求进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillStorageMigrate": "迁移目录 · {pct}%",
+  "@certProgPillStorageMigrate": {
+    "description": "收起态小浮窗标题：迁移存储目录进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillSystemInstall": "系统直装 · {pct}%",
+  "@certProgPillSystemInstall": {
+    "description": "收起态小浮窗标题：Root 直装系统证书进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgStageCheckProtected": "正在校验受保护证书名单…",
+  "@certProgStageCheckProtected": {
+    "description": "移除证书阶段：校验本机与已配对桌面端受保护证书"
+  },
   "certProgStageCheckRoot": "正在检查 Root 权限与环境…",
   "@certProgStageCheckRoot": {
     "description": "证书操作进度阶段：检查 Root 权限"
@@ -2238,13 +2524,41 @@
   "@certProgStageCleanStale": {
     "description": "证书操作进度阶段：清理过期或孤立证书"
   },
+  "certProgStageClearBypass": "正在清空 SSL 自动绕过记录…",
+  "@certProgStageClearBypass": {
+    "description": "清空 SSL 自动绕过记录阶段文案"
+  },
+  "certProgStageClearFlows": "正在清空当前抓包列表…",
+  "@certProgStageClearFlows": {
+    "description": "清空抓包列表阶段文案"
+  },
+  "certProgStageClearHistory": "正在清理历史记录…",
+  "@certProgStageClearHistory": {
+    "description": "历史清空或清理过期阶段文案"
+  },
+  "certProgStageDeleteCert": "正在移除证书并热撤销…",
+  "@certProgStageDeleteCert": {
+    "description": "移除证书阶段：执行模块与系统目录删除并热撤销"
+  },
+  "certProgStageDeleteHistory": "正在删除历史批次…",
+  "@certProgStageDeleteHistory": {
+    "description": "历史批量删除阶段文案"
+  },
   "certProgStageDone": "已完成",
   "@certProgStageDone": {
     "description": "证书操作进度阶段：已完成"
   },
+  "certProgStageExportCert": "正在准备并导出证书文件…",
+  "@certProgStageExportCert": {
+    "description": "导出证书阶段文案"
+  },
   "certProgStageFailed": "执行失败",
   "@certProgStageFailed": {
     "description": "证书操作进度阶段：失败"
+  },
+  "certProgStageFetchData": "正在打包导出数据…",
+  "@certProgStageFetchData": {
+    "description": "数据导出阶段 1：从内核获取并打包"
   },
   "certProgStageFetchDesktopCa": "正在拉取桌面端根 CA…",
   "@certProgStageFetchDesktopCa": {
@@ -2262,9 +2576,21 @@
   "@certProgStageInspectModule": {
     "description": "证书操作进度阶段：检测模块与证书"
   },
+  "certProgStageMigrateStorage": "正在搬迁抓包与历史数据…",
+  "@certProgStageMigrateStorage": {
+    "description": "存储目录迁移阶段文案"
+  },
   "certProgStagePackModule": "正在打包证书模块…",
   "@certProgStagePackModule": {
     "description": "证书操作进度阶段：打包模块"
+  },
+  "certProgStageParseFile": "正在解析导入文件…",
+  "@certProgStageParseFile": {
+    "description": "数据导入阶段 1：解析文件内容"
+  },
+  "certProgStagePartial": "部分完成，存在失败项",
+  "@certProgStagePartial": {
+    "description": "部分失败态阶段副标题"
   },
   "certProgStagePatchScripts": "正在检查并修补模块脚本…",
   "@certProgStagePatchScripts": {
@@ -2274,9 +2600,57 @@
   "@certProgStagePrepare": {
     "description": "证书操作进度阶段：准备中"
   },
+  "certProgStageRegenCa": "正在生成新的本机根 CA…",
+  "@certProgStageRegenCa": {
+    "description": "重生成根 CA 阶段文案"
+  },
+  "certProgStageReplayFlow": "正在向目标重新发送请求…",
+  "@certProgStageReplayFlow": {
+    "description": "单条重放阶段文案"
+  },
+  "certProgStageSaveRules": "正在保存规则配置…",
+  "@certProgStageSaveRules": {
+    "description": "规则导入阶段 2：持久化写入内核"
+  },
+  "certProgStageSaveSnapshot": "正在归档当前抓包快照…",
+  "@certProgStageSaveSnapshot": {
+    "description": "保存历史快照阶段文案"
+  },
+  "certProgStageSystemMount": "正在向系统信任库注入证书…",
+  "@certProgStageSystemMount": {
+    "description": "Root 系统直装阶段：挂载并写入系统信任库"
+  },
+  "certProgStageWriteFile": "正在写入文件并拉起分享…",
+  "@certProgStageWriteFile": {
+    "description": "数据导出阶段 2：写入本地存储并拉起分享"
+  },
+  "certProgTitleCleanStale": "正在清理失效证书",
+  "@certProgTitleCleanStale": {
+    "description": "全局进度浮窗标题：清理过期或无主证书"
+  },
+  "certProgTitleClearBypass": "正在清空自动绕过列表",
+  "@certProgTitleClearBypass": {
+    "description": "全局进度浮窗标题：清空 SSL 自动绕过列表"
+  },
+  "certProgTitleClearFlows": "正在清空抓包列表",
+  "@certProgTitleClearFlows": {
+    "description": "全局进度浮窗标题：清空当前抓包列表"
+  },
+  "certProgTitleDelete": "正在移除证书",
+  "@certProgTitleDelete": {
+    "description": "全局进度浮窗标题：移除证书"
+  },
   "certProgTitleDone": "操作完成",
   "@certProgTitleDone": {
     "description": "证书操作进度弹窗完成标题"
+  },
+  "certProgTitleExportCert": "正在导出证书",
+  "@certProgTitleExportCert": {
+    "description": "全局进度浮窗标题：导出或拉取证书"
+  },
+  "certProgTitleExportData": "正在导出数据",
+  "@certProgTitleExportData": {
+    "description": "全局进度浮窗标题：导出抓包或规则数据"
   },
   "certProgTitleFailed": "操作失败",
   "@certProgTitleFailed": {
@@ -2286,9 +2660,45 @@
   "@certProgTitleFlash": {
     "description": "证书模块刷入进度弹窗标题"
   },
+  "certProgTitleHistoryClear": "正在清理历史记录",
+  "@certProgTitleHistoryClear": {
+    "description": "全局进度浮窗标题：清空或清理过期历史记录"
+  },
+  "certProgTitleHistoryDelete": "正在删除历史记录",
+  "@certProgTitleHistoryDelete": {
+    "description": "全局进度浮窗标题：批量删除历史记录"
+  },
+  "certProgTitleHistorySnapshot": "正在保存历史快照",
+  "@certProgTitleHistorySnapshot": {
+    "description": "全局进度浮窗标题：保存当前抓包为历史快照"
+  },
   "certProgTitleHotUpdate": "正在热更新证书",
   "@certProgTitleHotUpdate": {
     "description": "证书免重启热更新进度弹窗标题"
+  },
+  "certProgTitleImportData": "正在导入数据",
+  "@certProgTitleImportData": {
+    "description": "全局进度浮窗标题：导入抓包或规则数据"
+  },
+  "certProgTitlePartial": "部分完成",
+  "@certProgTitlePartial": {
+    "description": "全局进度浮窗标题：任务部分成功且存在失败项"
+  },
+  "certProgTitleRegenCa": "正在重新生成根 CA",
+  "@certProgTitleRegenCa": {
+    "description": "全局进度浮窗标题：重新生成本机根 CA"
+  },
+  "certProgTitleReplayFlow": "正在重放请求",
+  "@certProgTitleReplayFlow": {
+    "description": "全局进度浮窗标题：重放单条请求"
+  },
+  "certProgTitleStorageMigrate": "正在迁移存储目录",
+  "@certProgTitleStorageMigrate": {
+    "description": "全局进度浮窗标题：迁移抓包与历史存储目录"
+  },
+  "certProgTitleSystemInstall": "正在直装系统证书",
+  "@certProgTitleSystemInstall": {
+    "description": "全局进度浮窗标题：Root 直装系统级证书"
   },
   "certRebootBtn": "重启",
   "certRebootMsg": "确定立即重启设备以激活已刷入的系统证书模块吗？",
@@ -2368,8 +2778,186 @@
   },
   "certSysInstallOk": "系统级证书安装成功",
   "certSystemActiveVerified": "系统级证书生效（SHA-256 已核验）",
+  "certTaskGenericFailHint": "请展开原始详情查看具体错误信息，或复制日志排查。",
+  "@certTaskGenericFailHint": {
+    "description": "通用任务失败时的默认建议提示"
+  },
+  "certTaskPartialHistoryHint": "其余批次已删除；请展开详情查看失败的批次 ID 并重试。",
+  "@certTaskPartialHistoryHint": {
+    "description": "批量删除历史部分失败建议"
+  },
+  "certTaskPartialHistoryTitle": "部分历史批次删除失败（成功 {okCount} / 失败 {failCount}）",
+  "@certTaskPartialHistoryTitle": {
+    "description": "批量删除历史部分失败标题",
+    "placeholders": {
+      "okCount": {
+        "type": "Object"
+      },
+      "failCount": {
+        "type": "Object"
+      }
+    }
+  },
   "certTitle": "CA 证书管理",
   "certUserCertBtn": "用户证书",
+  "certGuardActModuleFlash": "刷入永久证书模块",
+  "@certGuardActModuleFlash": {
+    "description": "Root 且未装模块时的快捷操作标题"
+  },
+  "certGuardActModuleFlashSub": "安装 qing-cert-magisk 模块，重启一次后永久生效并支持多证书共存",
+  "@certGuardActModuleFlashSub": {
+    "description": "刷入永久证书模块快捷操作副标题"
+  },
+  "certGuardActModuleHotAdd": "热追加系统证书到模块",
+  "@certGuardActModuleHotAdd": {
+    "description": "Root 且模块已安装时的快捷操作标题"
+  },
+  "certGuardActModuleHotAddSub": "免重启立即写入系统信任库，支持本机与多台桌面端证书共存",
+  "@certGuardActModuleHotAddSub": {
+    "description": "热追加/升级模块快捷操作副标题"
+  },
+  "certGuardActModuleUpgrade": "升级证书模块并追加系统证书",
+  "@certGuardActModuleUpgrade": {
+    "description": "Root 且模块需升级时的快捷操作标题"
+  },
+  "certGuardActReboot": "重启设备使模块生效",
+  "@certGuardActReboot": {
+    "description": "证书模块待重启时的快捷操作标题"
+  },
+  "certGuardActRebootSub": "重启后证书模块自动挂载，无需再次安装",
+  "@certGuardActRebootSub": {
+    "description": "重启设备使模块生效的操作副标题"
+  },
+  "certGuardActSecuritySettings": "打开系统安全设置",
+  "@certGuardActSecuritySettings": {
+    "description": "非 Root 设备跳转系统安全设置手动导入 CA 证书的操作标题"
+  },
+  "certGuardActSecuritySettingsSub": "Android 11+ 请在「安全 → 加密与凭据 → 安装证书 → CA 证书」选择已导出的证书",
+  "@certGuardActSecuritySettingsSub": {
+    "description": "系统安全设置手动导入 CA 证书的操作引导副标题"
+  },
+  "certGuardActSystemDirect": "Root 免重启直装系统证书",
+  "@certGuardActSystemDirect": {
+    "description": "Root 直装系统证书快捷操作标题"
+  },
+  "certGuardActSystemDirectSub": "直接挂载到系统证书库，无需重启即可立即解密 HTTPS",
+  "@certGuardActSystemDirectSub": {
+    "description": "Root 直装系统证书快捷操作副标题"
+  },
+  "certGuardActUserCert": "安装用户证书",
+  "@certGuardActUserCert": {
+    "description": "免 Root 或备选安装用户级证书快捷操作标题"
+  },
+  "certGuardActUserCertSub": "导出 .crt 至 Download 并拉起系统安装器（适用于浏览器及信任用户证书的 App）",
+  "@certGuardActUserCertSub": {
+    "description": "安装用户证书快捷操作副标题"
+  },
+  "certGuardBtnProceed": "仍要抓包",
+  "@certGuardBtnProceed": {
+    "description": "忽略未安装证书继续开启抓包按钮文案"
+  },
+  "certGuardDescExpired": "当前本机根 CA 已过期，HTTPS 流量无法解密。请前往证书管理页重新生成并安装证书。",
+  "@certGuardDescExpired": {
+    "description": "证书已过期弹窗的说明文案"
+  },
+  "certGuardDescInactiveMount": "检测到证书模块已安装但尚未挂载到系统信任库。可尝试热重应用到模块，或改用免重启方案。",
+  "@certGuardDescInactiveMount": {
+    "description": "证书模块未挂载弹窗的说明文案"
+  },
+  "certGuardDescMissing": "当前未检测到已信任的用户证书或系统证书。直接抓包仅能查看明文 HTTP 流量，HTTPS 请求将无法解密。",
+  "@certGuardDescMissing": {
+    "description": "未安装用户/系统证书弹窗的说明文案"
+  },
+  "certGuardDescPendingReboot": "证书模块已包含所需 CA，重启设备后系统级 HTTPS 解密即可永久生效；也可先用免重启方案临时抓包。",
+  "@certGuardDescPendingReboot": {
+    "description": "证书模块待重启生效弹窗的说明文案"
+  },
+  "certGuardDontRemind": "不再提醒（可在「设置 → 抓包与协议」重新开启）",
+  "@certGuardDontRemind": {
+    "description": "弹窗中的不再提醒复选框文案"
+  },
+  "certGuardExportedHint": "证书已导出至 {path}。若系统未自动弹出安装器，请点击上方「打开系统安全设置」手动导入 CA 证书，完成后返回将自动复检。",
+  "@certGuardExportedHint": {
+    "description": "导出用户证书后在弹窗内展示的跟进提示",
+    "placeholders": {
+      "path": {
+        "type": "Object"
+      }
+    }
+  },
+  "certGuardOpenCertPage": "前往证书管理页（查看全部方案）",
+  "@certGuardOpenCertPage": {
+    "description": "弹窗中跳转到证书管理 Tab 的次级入口文案"
+  },
+  "certGuardOpenCertPageExpiredSub": "重新生成并安装有效根证书以恢复 HTTPS 解密",
+  "@certGuardOpenCertPageExpiredSub": {
+    "description": "证书过期时引导前往证书管理页的副标题"
+  },
+  "certGuardOpenSettingsFailed": "无法打开系统安全设置，请手动前往系统设置导入证书",
+  "@certGuardOpenSettingsFailed": {
+    "description": "打开系统安全设置失败时的提示"
+  },
+  "certGuardReadyAutoStart": "证书已生效，正在开启抓包",
+  "@certGuardReadyAutoStart": {
+    "description": "在弹窗中安装证书并复检成功后自动关闭弹窗并开启抓包时的提示"
+  },
+  "certGuardRecheckStillMissing": "仍未检测到已生效的证书，完成安装后返回将自动开启抓包，或点击下方「仍要抓包」。",
+  "@certGuardRecheckStillMissing": {
+    "description": "从系统安装页返回后自动复检仍未检测到证书时的提示"
+  },
+  "certGuardRecommendedTag": "推荐",
+  "@certGuardRecommendedTag": {
+    "description": "弹窗内推荐安装操作卡片的角标文案"
+  },
+  "certGuardStateExpired": "已过期",
+  "@certGuardStateExpired": {
+    "description": "证书状态标签：已过期"
+  },
+  "certGuardStateInactiveMount": "未挂载",
+  "@certGuardStateInactiveMount": {
+    "description": "证书状态标签：模块未挂载"
+  },
+  "certGuardStateNotInstalled": "未安装",
+  "@certGuardStateNotInstalled": {
+    "description": "证书状态标签：未安装"
+  },
+  "certGuardStatePendingReboot": "待重启生效",
+  "@certGuardStatePendingReboot": {
+    "description": "证书状态标签：模块待重启生效"
+  },
+  "certGuardStatusSystem": "系统证书",
+  "@certGuardStatusSystem": {
+    "description": "证书状态摘要行标签：系统级 CA 证书"
+  },
+  "certGuardStatusUser": "用户证书",
+  "@certGuardStatusUser": {
+    "description": "证书状态摘要行标签：用户级 CA 证书"
+  },
+  "certGuardTargetDesktop": "目标桌面端：{name}",
+  "@certGuardTargetDesktop": {
+    "description": "协同模式下证书提醒弹窗展示当前配对桌面端名称",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
+  "certGuardTitleExpired": "本机根证书已过期",
+  "@certGuardTitleExpired": {
+    "description": "开启抓包前检测到本机根证书已过期时的弹窗标题"
+  },
+  "certGuardTitleInactiveMount": "证书模块尚未挂载生效",
+  "@certGuardTitleInactiveMount": {
+    "description": "开启抓包前检测到证书模块未挂载时的弹窗标题"
+  },
+  "certGuardTitleMissing": "未安装用户/系统证书",
+  "@certGuardTitleMissing": {
+    "description": "开启抓包前检测到用户和系统证书均未安装时的弹窗标题"
+  },
+  "certGuardTitlePendingReboot": "证书模块待重启生效",
+  "@certGuardTitlePendingReboot": {
+    "description": "开启抓包前检测到证书模块已刷入但尚未重启生效时的弹窗标题"
+  },
   "collabActiveTag": "当前启用",
   "collabAddExtDesc": "支持 HTTP / SOCKS5 协议与用户名密码认证（跳过 Qing 9001 端口探测），适用于 Charles、Fiddler、Clash 等外部代理。",
   "@collabAddExtDesc": {
@@ -2499,6 +3087,10 @@
   "collabEditExtTitle": "编辑外部代理",
   "@collabEditExtTitle": {
     "description": "编辑外部代理弹窗标题"
+  },
+  "collabEditTargetTitle": "编辑连接目标",
+  "@collabEditTargetTitle": {
+    "description": "编辑已保存协同或外部代理目标的弹窗标题"
   },
   "collabEpActiveBadge": "当前",
   "@collabEpActiveBadge": {
@@ -2638,6 +3230,10 @@
     }
   },
   "collabLanDiscoveryTitle": "局域网 / 宿主机自动发现",
+  "collabMoreOptions": "更多选项（协议 / 账号密码 / 备注）",
+  "@collabMoreOptions": {
+    "description": "添加目标表单中可折叠高级选项标题"
+  },
   "collabNoLanFound": "暂未自动发现桌面端。请确认电脑端 qing 已启动，或直接扫码/手动输入电脑 IP。",
   "collabNoteNameHint": "例如：开发机 / 测试机（留空自动识别或使用 IP:端口）",
   "collabNoteNameLabel": "备注名称 (可选)",
@@ -2660,6 +3256,26 @@
   "collabPasswordLabel": "密码 (可选)",
   "@collabPasswordLabel": {
     "description": "外部代理认证密码输入框标签"
+  },
+  "collabPickerTitle": "切换连接目标",
+  "@collabPickerTitle": {
+    "description": "抓包页快捷切换目标底部弹窗标题"
+  },
+  "collabProbeAnyFailMsg": "测试 {addr} 未通过：{err}\n\n是否仍要保存该配置？（例如目标电脑或抓包工具尚未启动）",
+  "@collabProbeAnyFailMsg": {
+    "description": "统一探测目标失败后的确认弹窗正文",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      },
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabProbeAnyFailTitle": "暂未连通目标",
+  "@collabProbeAnyFailTitle": {
+    "description": "统一探测目标失败后的确认弹窗标题"
   },
   "collabProbeFailMsg": "测试 {addr} 未通过：{err}\n\n是否仍要保存该外部代理？（例如目标抓包工具尚未启动）",
   "@collabProbeFailMsg": {
@@ -2702,6 +3318,10 @@
     }
   },
   "collabRefreshLanTip": "刷新局域网发现",
+  "collabRefreshStatusTip": "刷新在线状态",
+  "@collabRefreshStatusTip": {
+    "description": "模式切换面板与目标选择弹窗顶部的手动刷新在线状态按钮提示"
+  },
   "collabRemoveBtn": "移除",
   "collabRemoveDesktopTip": "移除桌面端",
   "collabRemoveErr": "移除失败：{err}",
@@ -2831,6 +3451,31 @@
   },
   "collabScanQrBtn": "扫描桌面端二维码添加/连接",
   "collabSearching": "搜索中…",
+  "collabStatusChecking": "检测中",
+  "@collabStatusChecking": {
+    "description": "协同目标状态胶囊：正在探测目标在线状态"
+  },
+  "collabStatusOffline": "离线",
+  "@collabStatusOffline": {
+    "description": "协同目标状态胶囊：目标当前离线或不可达"
+  },
+  "collabStatusOnline": "在线",
+  "@collabStatusOnline": {
+    "description": "协同目标状态胶囊：桌面端在线抓包中或外部代理可达"
+  },
+  "collabStatusOnlineLatency": "在线 · {ms}ms",
+  "@collabStatusOnlineLatency": {
+    "description": "协同目标状态胶囊：外部代理在线并展示探测延迟",
+    "placeholders": {
+      "ms": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabStatusStandby": "待机",
+  "@collabStatusStandby": {
+    "description": "协同目标状态胶囊：桌面端在线但未开启抓包"
+  },
   "collabSwitchToExtAction": "切到外部代理",
   "@collabSwitchToExtAction": {
     "description": "协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮"
@@ -2847,6 +3492,15 @@
   },
   "collabTagExtProxy": "外部代理",
   "collabTagQingDesktop": "Qing 桌面端",
+  "collabTargetUpdatedToast": "已更新目标「{name}」",
+  "@collabTargetUpdatedToast": {
+    "description": "编辑目标成功后的轻提示",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
   "collabTitle": "协同桌面端 qing",
   "collabToggleCollabOff": "切换为「协同模式」",
   "collabToggleCollabOn": "协同模式（点击切回单体）",
@@ -2859,6 +3513,10 @@
   "@collabTypeQing": {
     "description": "协同页添加目标类型切换：Qing 桌面端"
   },
+  "collabUnifiedDesc": "输入 IP/域名:端口（或扫码/局域网发现），自动识别 Qing 桌面端与外部代理；同地址端口再次添加直接覆盖。",
+  "@collabUnifiedDesc": {
+    "description": "统一协同与外部代理表单顶部说明"
+  },
   "collabUsernameHint": "留空表示免认证",
   "@collabUsernameHint": {
     "description": "外部代理认证用户名提示"
@@ -2866,6 +3524,18 @@
   "collabUsernameLabel": "用户名 (可选)",
   "@collabUsernameLabel": {
     "description": "外部代理认证用户名输入框标签"
+  },
+  "commonActionFailedDetail": "{action}失败：{err}",
+  "@commonActionFailedDetail": {
+    "description": "移动端通用操作失败带原始原因",
+    "placeholders": {
+      "action": {
+        "type": "Object"
+      },
+      "err": {
+        "type": "Object"
+      }
+    }
   },
   "composerAddHeaders": "添加请求头",
   "composerAddMultipart": "添加 Multipart 分片",
@@ -3038,6 +3708,15 @@
   },
   "controllerCollabReconnectTitle": "Qing 协同重连失败",
   "controllerCollabUnreachable": "无法连接桌面端或开启桌面端抓包",
+  "controllerCollabUnreachableDetail": "协同桌面端不可达：{err}",
+  "@controllerCollabUnreachableDetail": {
+    "description": "Android 协同模式连接失败并附原始原因",
+    "placeholders": {
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
   "controllerHistoryAutoSave": "自动保存",
   "controllerHistoryStopSave": "停止抓包",
   "controllerKernelInitFailed": "初始化本地内核失败：{err}",
@@ -3045,6 +3724,15 @@
     "placeholders": {
       "err": {
         "type": "String"
+      }
+    }
+  },
+  "controllerKernelNotReadyDetail": "本地内核启动失败：{err}",
+  "@controllerKernelNotReadyDetail": {
+    "description": "Android 初始化内核失败时展示真实原因",
+    "placeholders": {
+      "err": {
+        "type": "Object"
       }
     }
   },
@@ -3520,6 +4208,14 @@
   },
   "flowDetailLoadFullBody": "加载完整正文",
   "flowDetailLoadFullBodyFail": "拉取完整解码正文失败（可能正文未落盘或已被清理）",
+  "flowDetailLoadingBodyInline": "正在加载正文…",
+  "@flowDetailLoadingBodyInline": {
+    "description": "移动端详情页正文独立加载提示"
+  },
+  "flowDetailLoadingHeaders": "正在加载请求头与响应头…",
+  "@flowDetailLoadingHeaders": {
+    "description": "移动端详情页头信息独立加载提示"
+  },
   "flowDetailMenuCodeGen21": "生成代码（21 种语言）",
   "flowDetailMenuCopyCurl": "复制 cURL 命令",
   "flowDetailMenuExportFlow": "导出单条 .flow 归档",
@@ -3549,6 +4245,15 @@
   "flowDetailNoteHint": "输入备注，留空可清除",
   "flowDetailNoteTitle": "会话备注",
   "flowDetailOrImageView": "或「图片」",
+  "flowDetailPreviewTruncatedHint": "正文较大（{size}），当前仅预览前 64KB",
+  "@flowDetailPreviewTruncatedHint": {
+    "description": "移动端超过 2MB 正文首段预览提示",
+    "placeholders": {
+      "size": {
+        "type": "Object"
+      }
+    }
+  },
   "flowDetailProtoCfgHint": "JSON 格式的 /api/proto/config 配置",
   "flowDetailProtoCfgSaved": "已保存 .proto Schema 配置",
   "flowDetailProtoCfgTitle": "管理 .proto Schema 配置",

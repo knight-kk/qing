@@ -322,6 +322,12 @@
     "legacy": true,
     "ref": "mobile/lib/pages/flow_detail_page.dart:182"
   },
+  "mobile.flow_detail.loading_body_inline": {
+    "desc": "移动端详情页正文独立加载提示"
+  },
+  "mobile.flow_detail.loading_headers": {
+    "desc": "移动端详情页头信息独立加载提示"
+  },
   "mobile.flow_detail.menu_code_gen21": {
     "legacy": true,
     "ref": "mobile/lib/pages/composer_page.dart:1238"
@@ -412,6 +418,9 @@
   "mobile.flow_detail.or_image_view": {
     "legacy": true,
     "ref": "mobile/lib/pages/flow_detail_page.dart:1933"
+  },
+  "mobile.flow_detail.preview_truncated_hint": {
+    "desc": "移动端超过 2MB 正文首段预览提示"
   },
   "mobile.flow_detail.proto_cfg_hint": {
     "legacy": true,

@@ -19,17 +19,18 @@ import (
 	"time"
 
 	"qing/core/internal/appver"
-	"qing/core/internal/atomicfile"
+	"qing/core/internal/i18n"
 	"qing/core/internal/tun"
 )
 
 const (
-	dataTransferFormat          = "qing-data-bundle"
-	dataTransferVersion         = 1
-	dataTransferMaxUploadBytes  = 512 * 1024 * 1024 // 512 MB 上传上限
-	dataTransferMaxExtractBytes = 2 * 1024 * 1024 * 1024
-	dataTransferMaxFileBytes    = 512 * 1024 * 1024
-	dataTransferMaxBackups      = 5
+	dataTransferFormat             = "qing-data-bundle"
+	dataTransferVersion            = 1
+	dataTransferMaxLocalFileBytes  = 4 * 1024 * 1024 * 1024  // 4 GiB 单文件流式解压上限
+	dataTransferMaxLocalExtractBytes = 64 * 1024 * 1024 * 1024 // 64 GiB 总解压上限
+	dataTransferMaxJSONBytes       = 64 * 1024 * 1024        // 64 MiB JSON 配置内存读取上限
+	dataTransferMaxFileBytes       = 64 * 1024 * 1024        // 64 MiB 小文件/目录比对读取上限
+	dataTransferMaxBackups         = 5
 )
 
 type dataTransferItemSpec struct {
@@ -216,12 +217,16 @@ type dataTransferImportOptions struct {
 }
 
 type dataTransferImportResult struct {
-	OK              bool     `json:"ok"`
-	BackupDir       string   `json:"backupDir,omitempty"`
-	AppliedModules  []string `json:"appliedModules"`
-	ImportedBatches int      `json:"importedBatches"`
-	SkippedBatches  int      `json:"skippedBatches"`
-	Warnings        []string `json:"warnings,omitempty"`
+	OK                   bool     `json:"ok"`
+	Mode                 string   `json:"mode,omitempty"`
+	BackupDir            string   `json:"backupDir,omitempty"`
+	AppliedModules       []string `json:"appliedModules"`
+	ImportedBatches      int      `json:"importedBatches"`
+	SkippedBatches       int      `json:"skippedBatches"`
+	ClearedBatches       int      `json:"clearedBatches,omitempty"`
+	OverwrittenConflicts int      `json:"overwrittenConflicts,omitempty"`
+	SkippedConflicts     int      `json:"skippedConflicts,omitempty"`
+	Warnings             []string `json:"warnings,omitempty"`
 }
 
 func (a *Server) dtConfigDir() string {
@@ -698,7 +703,7 @@ func uniqueExportZipPath(dir, base string) (string, string, error) {
 			return full, name, nil
 		}
 	}
-	return "", "", fmt.Errorf("导出目录中同名配置包过多")
+	return "", "", errors.New(i18n.TActive(i18n.KeyCoreDtErrTooManySameName))
 }
 
 func (a *Server) writeDataTransferZip(out io.Writer, req dataTransferExportReq, selectedItems map[string]bool, includeSecrets bool) (dataTransferManifest, error) {
@@ -791,49 +796,26 @@ func currentAppVersion() string {
 	return appver.Current()
 }
 
-func readUploadedZip(r *http.Request) (*zip.Reader, int64, []byte, error) {
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		return nil, 0, nil, fmt.Errorf("解析上传表单失败: %w", err)
-	}
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		return nil, 0, nil, fmt.Errorf("缺少上传文件: %w", err)
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, dataTransferMaxUploadBytes+1))
-	if err != nil {
-		return nil, 0, nil, err
-	}
-	if int64(len(raw)) > dataTransferMaxUploadBytes {
-		return nil, 0, nil, fmt.Errorf("配置包超过大小上限（%d MB）", dataTransferMaxUploadBytes/(1024*1024))
-	}
-	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		return nil, 0, nil, fmt.Errorf("不是有效的 ZIP 配置包: %w", err)
-	}
-	return zr, int64(len(raw)), raw, nil
-}
-
 func parseAndValidateManifest(zr *zip.Reader) (*dataTransferManifest, error) {
 	var manifestFile *zip.File
 	var totalUncompressed uint64
 	for _, f := range zr.File {
 		if _, ok := isSafeZipEntryPath(f.Name); !ok {
-			return nil, fmt.Errorf("配置包包含非法或受禁文件路径: %s", f.Name)
+			return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrUnsafePath, "path", f.Name))
 		}
-		if f.UncompressedSize64 > dataTransferMaxFileBytes {
-			return nil, fmt.Errorf("配置包内单文件超过上限: %s", f.Name)
+		if f.UncompressedSize64 > dataTransferMaxLocalFileBytes {
+			return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrFileTooLarge, "path", f.Name))
 		}
 		totalUncompressed += f.UncompressedSize64
-		if totalUncompressed > dataTransferMaxExtractBytes {
-			return nil, errors.New("配置包解压后体积超过安全上限")
+		if totalUncompressed > dataTransferMaxLocalExtractBytes {
+			return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrExtractLimit))
 		}
 		if path.Clean(strings.ReplaceAll(f.Name, "\\", "/")) == "manifest.json" {
 			manifestFile = f
 		}
 	}
 	if manifestFile == nil {
-		return nil, errors.New("配置包缺少 manifest.json")
+		return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrMissingManifest))
 	}
 	rc, err := manifestFile.Open()
 	if err != nil {
@@ -846,13 +828,13 @@ func parseAndValidateManifest(zr *zip.Reader) (*dataTransferManifest, error) {
 	}
 	var m dataTransferManifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("manifest.json 解析失败: %w", err)
+		return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrParseManifest, "err", err.Error()))
 	}
 	if m.Format != dataTransferFormat {
-		return nil, fmt.Errorf("不支持的配置包格式: %s", m.Format)
+		return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrUnsupportedFormat, "format", m.Format))
 	}
 	if m.Version <= 0 || m.Version > dataTransferVersion {
-		return nil, fmt.Errorf("不支持的配置包版本: %d", m.Version)
+		return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrUnsupportedVersion, "version", m.Version))
 	}
 	return &m, nil
 }
@@ -863,47 +845,14 @@ func readZipEntryLimited(f *zip.File) ([]byte, error) {
 		return nil, err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, dataTransferMaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(rc, dataTransferMaxJSONBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > dataTransferMaxFileBytes {
-		return nil, fmt.Errorf("文件超出读取上限: %s", f.Name)
+	if int64(len(data)) > dataTransferMaxJSONBytes {
+		return nil, errors.New(i18n.TActive(i18n.KeyCoreDtErrFileReadLimit, "path", f.Name))
 	}
 	return data, nil
-}
-
-func (a *Server) handleDataTransferImportInspect(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	zr, zipSize, _, err := readUploadedZip(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	m, err := parseAndValidateManifest(zr)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if len(m.Items) == 0 {
-		m.Items = inferManifestItems(zr)
-	}
-	histDir := a.dtHistoryDir()
-	for i := range m.HistoryBatches {
-		id := m.HistoryBatches[i].ID
-		if histDir != "" && isSafeBatchID(id) {
-			if st, serr := os.Stat(filepath.Join(histDir, "batches", id)); serr == nil && st.IsDir() {
-				m.HistoryBatches[i].AlreadyExists = true
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"manifest": m,
-		"zipSize":  zipSize,
-	})
 }
 
 func backupFileIfExists(srcPath, backupRoot, relName string) {
@@ -919,6 +868,44 @@ func backupFileIfExists(srcPath, backupRoot, relName string) {
 		return
 	}
 	_ = os.WriteFile(dst, data, 0o600)
+}
+
+func backupDirIfExists(srcDir, backupRoot, relPrefix, skipBase string) {
+	if srcDir == "" {
+		return
+	}
+	st, err := os.Stat(srcDir)
+	if err != nil || !st.IsDir() {
+		return
+	}
+	_ = filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return nil
+		}
+		if skipBase != "" && strings.EqualFold(filepath.Base(p), skipBase) {
+			return nil
+		}
+		rel, rerr := filepath.Rel(srcDir, p)
+		if rerr != nil {
+			return nil
+		}
+		dst := filepath.Join(backupRoot, filepath.FromSlash(path.Join(relPrefix, filepath.ToSlash(rel))))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil
+		}
+		in, oerr := os.Open(p)
+		if oerr != nil {
+			return nil
+		}
+		defer in.Close()
+		out, cerr := os.Create(dst)
+		if cerr != nil {
+			return nil
+		}
+		_, _ = io.Copy(out, in)
+		_ = out.Close()
+		return nil
+	})
 }
 
 func pruneOldImportBackups(backupsDir string, keep int) {
@@ -947,7 +934,7 @@ func (a *Server) createPreImportBackup(cfgDir string, itemAllowed func(string) b
 	}
 	hasAny := false
 	for _, spec := range dataTransferItemSpecs {
-		if !spec.IsDir && itemAllowed(spec.ID) {
+		if itemAllowed(spec.ID) {
 			hasAny = true
 			break
 		}
@@ -961,7 +948,15 @@ func (a *Server) createPreImportBackup(cfgDir string, itemAllowed func(string) b
 		return ""
 	}
 	for _, spec := range dataTransferItemSpecs {
-		if spec.IsDir || !itemAllowed(spec.ID) {
+		if !itemAllowed(spec.ID) {
+			continue
+		}
+		if spec.IsDir {
+			skipBase := ""
+			if spec.ID == "scripts.files" {
+				skipBase = scriptTplFileName
+			}
+			backupDirIfExists(a.itemDiskPath(spec), backupRoot, strings.TrimSuffix(spec.ZipPath, "/"), skipBase)
 			continue
 		}
 		backupFileIfExists(a.itemDiskPath(spec), backupRoot, spec.ZipPath)
@@ -985,338 +980,6 @@ func groupEnabled(m dataTransferModules, group string) bool {
 	default:
 		return false
 	}
-}
-
-func (a *Server) handleDataTransferImportApply(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	zr, _, _, err := readUploadedZip(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	manifest, err := parseAndValidateManifest(zr)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-
-	var opts dataTransferImportOptions
-	optsRaw := strings.TrimSpace(r.FormValue("options"))
-	if optsRaw == "" {
-		opts.Modules = manifest.Modules
-		for _, bm := range manifest.HistoryBatches {
-			if isSafeBatchID(bm.ID) {
-				opts.HistoryBatchIds = append(opts.HistoryBatchIds, bm.ID)
-			}
-		}
-	} else if err := json.Unmarshal([]byte(optsRaw), &opts); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "options 解析失败: " + err.Error()})
-		return
-	}
-
-	var selectedItems map[string]bool
-	if opts.Items != nil {
-		selectedItems = make(map[string]bool, len(*opts.Items))
-		for _, raw := range *opts.Items {
-			id := strings.TrimSpace(raw)
-			if _, ok := dataTransferSpecByID[id]; ok {
-				selectedItems[id] = true
-			}
-		}
-	}
-	itemAllowed := func(id string) bool {
-		if selectedItems != nil {
-			return selectedItems[id]
-		}
-		spec, ok := dataTransferSpecByID[id]
-		if !ok {
-			return false
-		}
-		return groupEnabled(opts.Modules, spec.Group)
-	}
-
-	selectedBatches := map[string]bool{}
-	for _, id := range opts.HistoryBatchIds {
-		id = strings.TrimSpace(id)
-		if isSafeBatchID(id) {
-			selectedBatches[id] = true
-		}
-	}
-
-	cfgDir := a.dtConfigDir()
-	certDir := a.dtCertDir()
-	histDir := a.dtHistoryDir()
-
-	backupDir := a.createPreImportBackup(cfgDir, itemAllowed)
-	result := dataTransferImportResult{
-		OK:             true,
-		BackupDir:      backupDir,
-		AppliedModules: []string{},
-	}
-
-	appliedSet := map[string]bool{}
-	markApplied := func(name string) {
-		if !appliedSet[name] {
-			appliedSet[name] = true
-			result.AppliedModules = append(result.AppliedModules, name)
-		}
-	}
-
-	batchExistsOnDisk := map[string]bool{}
-	batchImported := map[string]bool{}
-	batchImportedBytes := map[string]int64{}
-	if opts.Modules.CaptureHistory && histDir != "" {
-		for id := range selectedBatches {
-			if st, serr := os.Stat(filepath.Join(histDir, "batches", id)); serr == nil && st.IsDir() {
-				batchExistsOnDisk[id] = true
-			}
-		}
-	}
-
-	for _, f := range zr.File {
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		clean, ok := isSafeZipEntryPath(f.Name)
-		if !ok || clean == "manifest.json" {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(clean, "config/"):
-			itemID := zipEntryToItemID(clean)
-			if itemID == "" || !itemAllowed(itemID) {
-				continue
-			}
-			rel := strings.TrimPrefix(clean, "config/")
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			if rel == "config.json" {
-				var incoming Config
-				if uerr := json.Unmarshal(data, &incoming); uerr != nil {
-					result.Warnings = append(result.Warnings, "config.json 解析失败: "+uerr.Error())
-					continue
-				}
-				a.cfgMu.Lock()
-				merged := mergeConfigOnImport(a.cfg, incoming)
-				a.cfg = merged
-				a.cfgMu.Unlock()
-				a.saveConfig()
-				_ = a.applyPolicy(merged)
-				markApplied("coreConfig")
-			} else if rel == "tun_config.json" {
-				dst := filepath.Join(a.dtTunDir(), "tun_config.json")
-				if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-					result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-					continue
-				}
-				appliedSet["tun"] = true
-				markApplied("coreConfig")
-			} else if cfgDir != "" && !strings.Contains(rel, "/") {
-				dst := filepath.Join(cfgDir, rel)
-				if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-					result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-					continue
-				}
-				markApplied("coreConfig")
-			}
-
-		case strings.HasPrefix(clean, "rules/") && certDir != "":
-			itemID := zipEntryToItemID(clean)
-			if itemID == "" || !itemAllowed(itemID) {
-				continue
-			}
-			rel := strings.TrimPrefix(clean, "rules/")
-			if strings.Contains(rel, "/") || isForbiddenTransferName(rel) {
-				continue
-			}
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(certDir, rel)
-			if werr := atomicfile.WriteFile(dst, data, 0o644); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("rules")
-
-		case strings.HasPrefix(clean, "scripts/") && cfgDir != "":
-			itemID := zipEntryToItemID(clean)
-			if itemID == "" || !itemAllowed(itemID) {
-				continue
-			}
-			rel := strings.TrimPrefix(clean, "scripts/")
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(cfgDir, "scripts", filepath.FromSlash(rel))
-			if clean == "scripts/script-templates.json" {
-				dst = a.dtScriptTplPath()
-			}
-			if werr := atomicfile.WriteFile(dst, data, 0o644); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("scripts")
-
-		case strings.HasPrefix(clean, "rest/") && cfgDir != "":
-			itemID := zipEntryToItemID(clean)
-			if itemID == "" || !itemAllowed(itemID) {
-				continue
-			}
-			rel := strings.TrimPrefix(clean, "rest/")
-			if strings.Contains(rel, "/") {
-				continue
-			}
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(cfgDir, "rest", rel)
-			if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("rest")
-
-		case strings.HasPrefix(clean, "ai/") && cfgDir != "":
-			itemID := zipEntryToItemID(clean)
-			if itemID == "" || !itemAllowed(itemID) {
-				continue
-			}
-			rel := strings.TrimPrefix(clean, "ai/")
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			if rel == "ai.json" {
-				if a.aiStore != nil {
-					if ierr := a.aiStore.ImportJSON(data); ierr != nil {
-						result.Warnings = append(result.Warnings, "ai.json: "+ierr.Error())
-						continue
-					}
-				} else {
-					dst := filepath.Join(cfgDir, "ai.json")
-					if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-						result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-						continue
-					}
-				}
-				markApplied("ai")
-			} else if strings.HasPrefix(rel, "skills/") {
-				dst := filepath.Join(cfgDir, filepath.FromSlash(rel))
-				if werr := atomicfile.WriteFile(dst, data, 0o644); werr != nil {
-					result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-					continue
-				}
-				markApplied("ai")
-			}
-
-		case strings.HasPrefix(clean, "history/batches/") && opts.Modules.CaptureHistory && histDir != "":
-			rel := strings.TrimPrefix(clean, "history/batches/")
-			parts := strings.SplitN(rel, "/", 2)
-			if len(parts) < 2 {
-				continue
-			}
-			bid := parts[0]
-			if !isSafeBatchID(bid) {
-				continue
-			}
-			if !selectedBatches[bid] {
-				continue
-			}
-			if batchExistsOnDisk[bid] {
-				continue
-			}
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(histDir, "batches", bid, filepath.FromSlash(parts[1]))
-			if werr := atomicfile.WriteFile(dst, data, 0o644); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			batchImported[bid] = true
-			batchImportedBytes[bid] += int64(len(data))
-			markApplied("captureHistory")
-
-		case clean == "history/rest_history.json" && opts.Modules.RestHistory && cfgDir != "":
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			if werr := atomicfile.WriteFile(filepath.Join(cfgDir, "rest", "history.json"), data, 0o600); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("restHistory")
-
-		case clean == "history/grpc_history.json" && opts.Modules.GRPCHistory && cfgDir != "":
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			if werr := atomicfile.WriteFile(filepath.Join(cfgDir, "grpc_history.json"), data, 0o600); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("grpcHistory")
-
-		case strings.HasPrefix(clean, "history/ai_conversations/") && opts.Modules.AIHistory && cfgDir != "":
-			rel := strings.TrimPrefix(clean, "history/ai_conversations/")
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(cfgDir, aiConvDirName, filepath.FromSlash(rel))
-			if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("aiHistory")
-
-		case strings.HasPrefix(clean, "history/ai_history/") && opts.Modules.AIHistory && cfgDir != "":
-			rel := strings.TrimPrefix(clean, "history/ai_history/")
-			data, rerr := readZipEntryLimited(f)
-			if rerr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+rerr.Error())
-				continue
-			}
-			dst := filepath.Join(cfgDir, aiHistoryDirName, filepath.FromSlash(rel))
-			if werr := atomicfile.WriteFile(dst, data, 0o600); werr != nil {
-				result.Warnings = append(result.Warnings, clean+": "+werr.Error())
-				continue
-			}
-			markApplied("aiHistory")
-		}
-	}
-
-	if a.hist != nil {
-		for bid := range batchImported {
-			a.hist.RecordBatchSize(bid, batchImportedBytes[bid])
-		}
-	}
-	result.ImportedBatches = len(batchImported)
-	result.SkippedBatches = len(batchExistsOnDisk)
-
-	a.reloadAfterDataImport(appliedSet)
-	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *Server) reloadAfterDataImport(applied map[string]bool) {

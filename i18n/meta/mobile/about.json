@@ -493,6 +493,9 @@
   "mobile.about.src_name_jsdelivr_fastly": {
     "desc": "更新源名称：Fastly CDN"
   },
+  "mobile.about.src_name_jsdelivr_gcore": {
+    "desc": "更新检查命中 Gcore jsDelivr 节点时的来源展示名"
+  },
   "mobile.about.src_name_mirror": {
     "desc": "更新源名称：公益加速镜像"
   },

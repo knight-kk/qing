@@ -19,6 +19,5 @@
   "desktop.codec.rsa_note": "RSA には鍵ペアが必要です。AES / DES / 3DES を使用してください。",
   "desktop.codec.timestamp": "タイムスタンプ変換",
   "desktop.codec.unicode_esc": "Unicode エスケープ",
-  "desktop.codec.url_params": "URL パラメータ表示",
   "desktop.codec.xml_fmt": "XML 整形"
 }

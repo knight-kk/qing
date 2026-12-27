@@ -1217,6 +1217,11 @@ class NativeBridge {
     await _ch.invokeMethod('openOverlayPermissionSettings');
   }
 
+  static Future<bool> openSecuritySettings() async {
+    final res = await _ch.invokeMethod<Map>('openSecuritySettings');
+    return res?['ok'] == true;
+  }
+
   static Future<void> updateOverlayAccent(int argbColor) async {
     try {
       await _ch.invokeMethod('updateOverlayAccent', {'color': argbColor});

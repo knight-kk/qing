@@ -80,6 +80,31 @@ func TestUIBundleAllRoutes(t *testing.T) {
 	if !foundQRInMainBundle {
 		t.Fatalf("主窗合并后的 JS Bundle 未包含 qrcode.min.js")
 	}
+	// 主窗「工具」菜单与快捷键依赖 window.QTOOLS.openToolPage：保留 tool_pages_core.js，仍剥离独立页实现脚本
+	trimmedMainStr := string(trimMainWindowUnused(rawIndex))
+	if !strings.Contains(trimmedMainStr, string(childLibTagToolPagesCoreJS)) {
+		t.Fatalf("trimMainWindowUnused 误裁了 tool_pages_core.js，将导致主窗工具菜单无法直达独立工具页")
+	}
+	for _, strippedTag := range [][]byte{childLibTagToolPagesCodecJS, childLibTagToolPagesFormatJS} {
+		if strings.Contains(trimmedMainStr, string(strippedTag)) {
+			t.Fatalf("trimMainWindowUnused 应继续剥离仅独立工具页使用的脚本 %s", strippedTag)
+		}
+	}
+	foundToolCoreInMainBundle := false
+	for _, jm := range mainJS {
+		if !strings.HasPrefix(jm[1], "/__bundle/js/") {
+			continue
+		}
+		r2 := httptest.NewRecorder()
+		srv.handleUIBundle(r2, httptest.NewRequest(http.MethodGet, jm[1], nil))
+		if r2.Code == http.StatusOK && strings.Contains(r2.Body.String(), "tool_pages_core.js") {
+			foundToolCoreInMainBundle = true
+			break
+		}
+	}
+	if !foundToolCoreInMainBundle {
+		t.Fatalf("主窗合并后的 JS Bundle 未包含 tool_pages_core.js")
+	}
 
 	// 验证 Bundle 端点返回 200 + immutable
 	rec := httptest.NewRecorder()
@@ -102,6 +127,7 @@ func TestUIBundleAllRoutes(t *testing.T) {
 		"/ai":             `id="aiPage"`,
 		"/terminal":       `id="termPage"`,
 		"/codec":          `id="codecPage"`,
+		"/tool":           `id="toolPage"`,
 		"/devtools":       `id="dtPage"`,
 		"/ipquery":        `id="ipqPage"`,
 		"/curlopt":        `id="coPage"`,
@@ -251,8 +277,9 @@ func TestUIBundleMainWindowNoStrippedSymbolLeak(t *testing.T) {
 	}
 
 	fnDefRe := regexp.MustCompile(`(?m)^(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(`)
-	winAssignRe := regexp.MustCompile(`window\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=`)
+	winAssignRe := regexp.MustCompile(`window\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=[^=]`)
 	callRe := regexp.MustCompile(`\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\(`)
+	memberCallRe := regexp.MustCompile(`\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\.\s*[A-Za-z_$][A-Za-z0-9_$]*\s*\(`)
 	vendorFiles := map[string]bool{
 		"editor.bundle.js": true,
 		"hljs.bundle.js":   true,
@@ -327,18 +354,36 @@ func TestUIBundleMainWindowNoStrippedSymbolLeak(t *testing.T) {
 			if strings.TrimSpace(code) == "" {
 				continue
 			}
-			for _, m := range callRe.FindAllStringSubmatch(code, -1) {
-				sym := m[1]
+			checkRef := func(sym string) {
 				owner, bad := strippedOnly[sym]
 				if !bad || childOnlyAllow[sym] {
-					continue
+					return
+				}
+				prev := ""
+				if idx > 0 {
+					prev = lines[idx-1]
+				}
+				if idx > 1 {
+					prev = lines[idx-2] + "\n" + prev
 				}
 				if strings.Contains(code, "typeof "+sym) ||
 					strings.Contains(code, "typeof window."+sym) ||
-					strings.Contains(code, "window."+sym+" &&") {
-					continue
+					strings.Contains(code, "window."+sym+" &&") ||
+					strings.Contains(code, "!window."+sym) ||
+					strings.Contains(code, sym+" &&") ||
+					strings.Contains(prev, "typeof "+sym) ||
+					strings.Contains(prev, "typeof window."+sym) ||
+					strings.Contains(prev, "!window."+sym) ||
+					strings.Contains(prev, "window."+sym+" &&") {
+					return
 				}
-				t.Errorf("主窗保留脚本 %s:%d 直接调用了被 trimMainWindowUnused 剥离的 %s 中的独占函数 %s()", ms, idx+1, owner, sym)
+				t.Errorf("主窗保留脚本 %s:%d 直接调用了被 trimMainWindowUnused 剥离的 %s 中的独占符号 %s", ms, idx+1, owner, sym)
+			}
+			for _, m := range callRe.FindAllStringSubmatch(code, -1) {
+				checkRef(m[1])
+			}
+			for _, m := range memberCallRe.FindAllStringSubmatch(code, -1) {
+				checkRef(m[1])
 			}
 		}
 	}

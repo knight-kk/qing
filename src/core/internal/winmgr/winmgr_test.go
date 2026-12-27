@@ -539,7 +539,7 @@ func TestOpenDefaultsToOriginWhenMainGeomUnknown(t *testing.T) {
 	if !mgr.Open("openQRWindow", "") {
 		t.Fatal("Open 应成功")
 	}
-	want := shellgeom.Geom{X: 0, Y: 0, W: shellapi.DefaultChildCompactW, H: shellapi.DefaultChildCompactH}
+	want := shellgeom.Geom{X: 0, Y: 0, W: shellapi.DefaultChildToolLightW, H: shellapi.DefaultChildToolLightH}
 	if got := p.actionsOf("show")[0].geom; got != want {
 		t.Errorf("主窗几何未知时开窗几何 = %+v，want 原点默认 %+v", got, want)
 	}
@@ -745,7 +745,7 @@ func TestOpenWithSmallMemoryLiftsToMinAndPersists(t *testing.T) {
 		t.Errorf("settings 回写记忆 = %+v，want %+v", saved, wantSettings)
 	}
 
-	wantQR := shellgeom.Geom{X: 30, Y: 40, W: shellapi.MinChildCompactW, H: 420}
+	wantQR := shellgeom.Geom{X: 30, Y: 40, W: shellapi.MinChildToolLightW, H: 420}
 	if shows[1].geom != wantQR {
 		t.Errorf("qr 单边抬升几何 = %+v，want %+v", shows[1].geom, wantQR)
 	}

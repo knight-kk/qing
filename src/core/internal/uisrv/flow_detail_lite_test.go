@@ -7,24 +7,28 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"qing/core/internal/history"
 	"qing/core/internal/proxy"
 )
 
-func TestLiteFlowDetail_ZeroByteStrictStripAndSniff(t *testing.T) {
+func TestLiteFlowDetail_HybridInlineAndStrip(t *testing.T) {
 	pngMagic := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+	bigJSON := `{"data":"` + strings.Repeat("a", liteInlineMaxBytes+128) + `"}`
 	cases := []struct {
-		name      string
-		flow      *proxy.Flow
-		wantReqS  string
-		wantRespS string
-		wantReqL  bool
-		wantRespL bool
+		name           string
+		flow           *proxy.Flow
+		wantReqS       string
+		wantRespS      string
+		wantReqL       bool
+		wantRespL      bool
+		wantReqInline  bool
+		wantRespInline bool
 	}{
 		{
-			name: "tiny_json_stripped",
+			name: "small_utf8_json_inlined",
 			flow: &proxy.Flow{
 				ID:          "f-1",
 				ReqHeaders:  [][2]string{{"Content-Type", "application/json"}},
@@ -32,13 +36,15 @@ func TestLiteFlowDetail_ZeroByteStrictStripAndSniff(t *testing.T) {
 				RespHeaders: [][2]string{{"Content-Type", "text/plain"}},
 				RespBody:    `{"ok":true}`,
 			},
-			wantReqS:  "json",
-			wantRespS: "json",
-			wantReqL:  true,
-			wantRespL: true,
+			wantReqS:       "json",
+			wantRespS:      "json",
+			wantReqL:       false,
+			wantRespL:      false,
+			wantReqInline:  true,
+			wantRespInline: true,
 		},
 		{
-			name: "html_and_svg_sniffed",
+			name: "html_and_svg_inlined_within_64k",
 			flow: &proxy.Flow{
 				ID:          "f-2",
 				ReqHeaders:  [][2]string{{"Content-Type", "text/plain"}},
@@ -46,13 +52,15 @@ func TestLiteFlowDetail_ZeroByteStrictStripAndSniff(t *testing.T) {
 				RespHeaders: [][2]string{{"Content-Type", "image/svg+xml"}},
 				RespBody:    "<svg></svg>",
 			},
-			wantReqS:  "html",
-			wantRespS: "svg",
-			wantReqL:  true,
-			wantRespL: true,
+			wantReqS:       "html",
+			wantRespS:      "svg",
+			wantReqL:       false,
+			wantRespL:      false,
+			wantReqInline:  true,
+			wantRespInline: true,
 		},
 		{
-			name: "form_and_image_b64_stripped",
+			name: "form_inlined_image_b64_stripped",
 			flow: &proxy.Flow{
 				ID:             "f-3",
 				ReqHeaders:     [][2]string{{"Content-Type", "text/plain"}},
@@ -60,10 +68,43 @@ func TestLiteFlowDetail_ZeroByteStrictStripAndSniff(t *testing.T) {
 				RespHeaders:    [][2]string{{"Content-Type", "application/octet-stream"}},
 				RespBodyBase64: base64.StdEncoding.EncodeToString(pngMagic),
 			},
-			wantReqS:  "form",
-			wantRespS: "image",
-			wantReqL:  true,
-			wantRespL: true,
+			wantReqS:       "form",
+			wantRespS:      "image",
+			wantReqL:       false,
+			wantRespL:      true,
+			wantReqInline:  true,
+			wantRespInline: false,
+		},
+		{
+			name: "over_64k_json_stripped",
+			flow: &proxy.Flow{
+				ID:          "f-big",
+				ReqHeaders:  [][2]string{{"Content-Type", "application/json"}},
+				ReqBody:     bigJSON,
+				RespHeaders: [][2]string{{"Content-Type", "application/json"}},
+				RespBody:    bigJSON,
+			},
+			wantReqS:       "json",
+			wantRespS:      "json",
+			wantReqL:       true,
+			wantRespL:      true,
+			wantReqInline:  false,
+			wantRespInline: false,
+		},
+		{
+			name: "multipart_and_binary_stripped_even_small",
+			flow: &proxy.Flow{
+				ID:            "f-mp",
+				ReqHeaders:    [][2]string{{"Content-Type", "multipart/form-data; boundary=abc"}},
+				ReqBody:       "--abc\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--abc--",
+				ReqBodyBase64: base64.StdEncoding.EncodeToString([]byte("raw-mp")),
+				RespHeaders:   [][2]string{{"Content-Type", "application/protobuf"}},
+				RespBody:      "\x08\x96\x01",
+			},
+			wantReqL:       true,
+			wantRespL:      true,
+			wantReqInline:  false,
+			wantRespInline: false,
 		},
 		{
 			name: "empty_bodies_stay_non_lite",
@@ -86,17 +127,29 @@ func TestLiteFlowDetail_ZeroByteStrictStripAndSniff(t *testing.T) {
 			if tc.flow.ReqBody != origReq || tc.flow.RespBody != origResp {
 				t.Fatalf("liteFlowDetail mutated original flow")
 			}
-			if lite.ReqBody != "" || lite.ReqBodyBase64 != "" || lite.ReqBodyRawB64 != "" {
-				t.Fatalf("request body not stripped: %+v", lite)
+			if lite.ReqBodyBase64 != "" || lite.ReqBodyRawB64 != "" || lite.RespBodyBase64 != "" {
+				t.Fatalf("base64 fields should always be stripped: %+v", lite)
 			}
-			if lite.RespBody != "" || lite.RespBodyBase64 != "" {
-				t.Fatalf("response body not stripped: %+v", lite)
+			if tc.wantReqInline && lite.ReqBody != origReq {
+				t.Fatalf("expected request body inlined, got %q", lite.ReqBody)
+			}
+			if !tc.wantReqInline && lite.ReqBody != "" {
+				t.Fatalf("request body should be stripped, got len=%d", len(lite.ReqBody))
+			}
+			if tc.wantRespInline && lite.RespBody != origResp {
+				t.Fatalf("expected response body inlined, got %q", lite.RespBody)
+			}
+			if !tc.wantRespInline && lite.RespBody != "" {
+				t.Fatalf("response body should be stripped, got len=%d", len(lite.RespBody))
 			}
 			if lite.ReqBodyLite != tc.wantReqL || lite.RespBodyLite != tc.wantRespL {
 				t.Fatalf("lite flags = (%v,%v), want (%v,%v)", lite.ReqBodyLite, lite.RespBodyLite, tc.wantReqL, tc.wantRespL)
 			}
-			if lite.ReqBodySniff != tc.wantReqS || lite.RespBodySniff != tc.wantRespS {
-				t.Fatalf("sniff = (%q,%q), want (%q,%q)", lite.ReqBodySniff, lite.RespBodySniff, tc.wantReqS, tc.wantRespS)
+			if tc.wantReqS != "" && lite.ReqBodySniff != tc.wantReqS {
+				t.Fatalf("req sniff = %q, want %q", lite.ReqBodySniff, tc.wantReqS)
+			}
+			if tc.wantRespS != "" && lite.RespBodySniff != tc.wantRespS {
+				t.Fatalf("resp sniff = %q, want %q", lite.RespBodySniff, tc.wantRespS)
 			}
 		})
 	}
@@ -195,7 +248,7 @@ func TestHistoryFlowLite_SkipsFlowJSONWhenSummarySufficient(t *testing.T) {
 	if len(got.ReqHeaders) != 2 || len(got.RespHeaders) != 2 {
 		t.Fatalf("FlowLite missing headers: req=%+v resp=%+v", got.ReqHeaders, got.RespHeaders)
 	}
-	lite := liteFlowDetail(got)
+	lite := liteFlowDetailStripOnly(got)
 	if !lite.ReqBodyLite || !lite.RespBodyLite || lite.ReqBody != "" || lite.RespBody != "" {
 		t.Fatalf("unexpected lite flow: %+v", lite)
 	}
@@ -204,42 +257,60 @@ func TestHistoryFlowLite_SkipsFlowJSONWhenSummarySufficient(t *testing.T) {
 	}
 }
 
-func TestImportTabFlowLite_ZeroByteStrip(t *testing.T) {
+func TestImportTabFlowLite_HybridInlineAndOversizeStrip(t *testing.T) {
 	srv := newTestServerWithProxy(t)
 	if srv.importTabs == nil {
 		t.Skip("importTabs store not initialized in test server")
 	}
-	har := `{"log":{"version":"1.2","entries":[{"request":{"method":"GET","url":"https://example.com/hello","headers":[]},"response":{"status":200,"statusText":"OK","headers":[{"name":"Content-Type","value":"application/json"}],"content":{"mimeType":"application/json","text":"{\"msg\":\"hi\"}"}}}]}}`
+	bigVal := strings.Repeat("x", liteInlineMaxBytes+512)
+	har := `{"log":{"version":"1.2","entries":[{"request":{"method":"GET","url":"https://example.com/hello","headers":[]},"response":{"status":200,"statusText":"OK","headers":[{"name":"Content-Type","value":"application/json"}],"content":{"mimeType":"application/json","text":"{\"msg\":\"hi\"}"}}},{"request":{"method":"GET","url":"https://example.com/big","headers":[]},"response":{"status":200,"statusText":"OK","headers":[{"name":"Content-Type","value":"application/json"}],"content":{"mimeType":"application/json","text":"{\"big\":\"` + bigVal + `\"}"}}}]}}`
 	tab, err := srv.importTabs.OpenMemory(har, "test.har", "har")
 	if err != nil {
 		t.Fatalf("OpenMemory import tab: %v", err)
 	}
-	if len(tab.Flows) == 0 {
-		t.Fatalf("import tab has no flows")
-	}
-	fid := tab.Flows[0].ID
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/import-tabs/"+tab.ID+"/flow/"+fid+"?lite=1", nil)
-	srv.handleImportTabFlow(rec, req, tab.ID, fid)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	var got proxy.Flow
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if !got.RespBodyLite || got.RespBody != "" || got.RespBodySniff != "json" {
-		t.Fatalf("unexpected import tab lite flow: %+v", got)
+	if len(tab.Flows) < 2 {
+		t.Fatalf("import tab has insufficient flows: %d", len(tab.Flows))
 	}
 
-	recDec := httptest.NewRecorder()
-	reqDec := httptest.NewRequest(http.MethodGet, "/api/import-tabs/"+tab.ID+"/flow/"+fid+"/body/decoded", nil)
-	srv.handleImportTabBodyDecoded(recDec, reqDec, tab.ID, fid)
-	if recDec.Code != http.StatusOK {
-		t.Fatalf("decoded status = %d, want 200", recDec.Code)
+	// 小文本（≤64KB）随 ?lite=1 内联直出
+	fidSmall := tab.Flows[0].ID
+	recSmall := httptest.NewRecorder()
+	reqSmall := httptest.NewRequest(http.MethodGet, "/api/import-tabs/"+tab.ID+"/flow/"+fidSmall+"?lite=1", nil)
+	srv.handleImportTabFlow(recSmall, reqSmall, tab.ID, fidSmall)
+	if recSmall.Code != http.StatusOK {
+		t.Fatalf("small status = %d, want 200", recSmall.Code)
 	}
-	if recDec.Body.String() != `{"msg":"hi"}` {
-		t.Fatalf("decoded body = %q, want %q", recDec.Body.String(), `{"msg":"hi"}`)
+	var gotSmall proxy.Flow
+	if err := json.Unmarshal(recSmall.Body.Bytes(), &gotSmall); err != nil {
+		t.Fatalf("unmarshal small: %v", err)
+	}
+	if gotSmall.RespBodyLite || gotSmall.RespBody != `{"msg":"hi"}` || gotSmall.RespBodySniff != "json" {
+		t.Fatalf("expected small import tab body inlined: %+v", gotSmall)
+	}
+
+	// 超 64KB 正文仍剥离，且 /body/decoded 与 ?maxBytes= 均可用
+	fidBig := tab.Flows[1].ID
+	recBig := httptest.NewRecorder()
+	reqBig := httptest.NewRequest(http.MethodGet, "/api/import-tabs/"+tab.ID+"/flow/"+fidBig+"?lite=1", nil)
+	srv.handleImportTabFlow(recBig, reqBig, tab.ID, fidBig)
+	if recBig.Code != http.StatusOK {
+		t.Fatalf("big status = %d, want 200", recBig.Code)
+	}
+	var gotBig proxy.Flow
+	if err := json.Unmarshal(recBig.Body.Bytes(), &gotBig); err != nil {
+		t.Fatalf("unmarshal big: %v", err)
+	}
+	if !gotBig.RespBodyLite || gotBig.RespBody != "" || gotBig.RespBodySniff != "json" {
+		t.Fatalf("expected big import tab body stripped: %+v", gotBig)
+	}
+
+	recPrev := httptest.NewRecorder()
+	reqPrev := httptest.NewRequest(http.MethodGet, "/api/import-tabs/"+tab.ID+"/flow/"+fidBig+"/body/decoded?maxBytes=1024", nil)
+	srv.handleImportTabBodyDecoded(recPrev, reqPrev, tab.ID, fidBig)
+	if recPrev.Code != http.StatusOK {
+		t.Fatalf("preview status = %d, want 200", recPrev.Code)
+	}
+	if recPrev.Header().Get("X-Qing-Body-Preview") != "1" || len(recPrev.Body.Bytes()) != 1024 {
+		t.Fatalf("unexpected preview response: hdr=%q len=%d", recPrev.Header().Get("X-Qing-Body-Preview"), len(recPrev.Body.Bytes()))
 	}
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../core/cert_error_presenter.dart';
 import '../core/kernel_api_ext.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/cert_progress_overlay.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
@@ -42,23 +44,24 @@ class _SslProxyingPageState extends State<SslProxyingPage> {
       _loading = true;
       _loadError = null;
     });
-    final cfg = await widget.ctrl.api.fetchSSLProxyingOrNull();
-    final bypasses = await widget.ctrl.api.fetchSSLAutoBypass();
-    if (!mounted) return;
-    if (cfg == null) {
+    try {
+      final cfg = await widget.ctrl.api.fetchSSLProxyingChecked();
+      final bypasses = await widget.ctrl.api.fetchSSLAutoBypass();
+      if (!mounted) return;
+      setState(() {
+        _cfg = cfg;
+        _bypasses = bypasses;
+        _loaded = true;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _loaded = false;
-        _loadError = AppLocalizations.of(context)!.sslProxyingLoadErrLock;
+        _loadError = e.toString();
       });
-      return;
     }
-    setState(() {
-      _cfg = cfg;
-      _bypasses = bypasses;
-      _loaded = true;
-      _loading = false;
-    });
   }
 
   Future<bool> _saveCfg() async {
@@ -440,14 +443,49 @@ class _SslProxyingPageState extends State<SslProxyingPage> {
                 message: AppLocalizations.of(context)!.sslProxyingClearBypassMsg(_bypasses.length),
                 confirmLabel: AppLocalizations.of(context)!.historyStorageClearAllBtn,
               );
-              if (!ok || !mounted) return;
-              final cleared = await widget.ctrl.api.clearSSLAutoBypass();
-              if (!mounted) return;
-              if (cleared) {
-                _snack(LocaleController.currentL10n.sslProxyingBypassCleared);
-                await _load();
-              } else {
-                _snack(LocaleController.currentL10n.sslProxyingBypassClearFail);
+              if (!ok || !context.mounted) return;
+              if (!CertProgressController.instance.guardBusy(context)) return;
+              final l10n = LocaleController.currentL10n;
+              CertProgressController.instance.start(
+                opType: 'clear_bypass',
+                stage: 'clear_bypass',
+                progress: 0.24,
+                listenProgressStream: false,
+                revealDelay: const Duration(milliseconds: 200),
+                enableSimulatedRamp: true,
+                rampMax: 0.88,
+              );
+              try {
+                final cleared = await widget.ctrl.api.clearSSLAutoBypass();
+                if (cleared) {
+                  CertProgressController.instance.finish(
+                    ok: true,
+                    message: l10n.sslProxyingBypassCleared,
+                  );
+                  if (mounted) {
+                    _snack(l10n.sslProxyingBypassCleared);
+                    await _load();
+                  }
+                } else {
+                  CertProgressController.instance.finish(
+                    ok: false,
+                    error: buildTaskErrorInfo(
+                      l10n,
+                      title: l10n.sslProxyingBypassClearFail,
+                      code: 'clear_bypass_failed',
+                    ),
+                  );
+                }
+              } catch (e) {
+                CertProgressController.instance.finish(
+                  ok: false,
+                  error: buildTaskErrorInfo(
+                    l10n,
+                    title: l10n.sslProxyingBypassClearFail,
+                    detail: '$e',
+                    code: 'clear_bypass_exception',
+                  ),
+                );
               }
             },
             icon: const Icon(Icons.delete_sweep_outlined, size: 17),
