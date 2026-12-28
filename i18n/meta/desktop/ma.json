@@ -557,6 +557,12 @@
       "web"
     ]
   },
+  "desktop.ma.remark_lbl": {
+    "desc": "修改助手右侧构建器备注字段标签"
+  },
+  "desktop.ma.remark_ph": {
+    "desc": "修改助手右侧构建器备注输入框占位提示"
+  },
   "desktop.ma.req_resp_hdr": {
     "desc": "Group 3A-2: 请求/响应头",
     "platforms": [

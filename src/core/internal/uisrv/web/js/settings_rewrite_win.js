@@ -724,6 +724,7 @@ function rewriteFormSnapshot(){
   return JSON.stringify({
     type: reType,
     name: String((($('#reName') || {}).value) || ''),
+    remark: String((($('#reRemark') || {}).value) || ''),
     url: String((($('#reUrl') || {}).value) || ''),
     method: String((($('#reMethodSel') || {}).value) || ''),
     wildcard: !!($('#reWildcard') && $('#reWildcard').checked),

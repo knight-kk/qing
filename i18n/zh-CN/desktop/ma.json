@@ -92,6 +92,8 @@
   "desktop.ma.quick_gen": "快捷生成修改规则",
   "desktop.ma.raw_ta_ph": "粘贴 HTTP 报文、JSON 正文、URL 参数或 Header: Value…",
   "desktop.ma.refresh_flow_tip": "刷新最近抓包列表",
+  "desktop.ma.remark_lbl": "备注",
+  "desktop.ma.remark_ph": "可选：说明这条修改项的用途",
   "desktop.ma.req_resp_hdr": "请求/响应头",
   "desktop.ma.rule_err_line": "规则「{sum}」报错：{err}",
   "desktop.ma.sample_body_empty": "当前样本正文为空",

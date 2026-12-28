@@ -758,17 +758,19 @@ async function bpDlgSubmit(closeWin){
 
 // ---------- 通用输入框（新建文件夹 / 重命名） ----------
 
-function bpPrompt(title, defVal, onOk){
+function bpPrompt(title, defVal, onOk, opts){
+  const o = opts || {};
   const mask = document.getElementById('bpPrompt');
   document.getElementById('bpPromptTitle').textContent = title;
   const inp = document.getElementById('bpPromptVal');
   inp.value = defVal || '';
+  inp.placeholder = o.placeholder ? String(o.placeholder) : '';
   mask.classList.add('show');
-  setTimeout(() => inp.select(), 30);
+  setTimeout(() => { inp.focus(); inp.select(); }, 30);
   const close = () => { mask.classList.remove('show'); };
   const ok = () => {
     const v = (inp.value || '').trim();
-    if(!v){ toast(QI18N.t('bp.cannot_empty')); return; }
+    if(!v && !o.allowEmpty){ toast(QI18N.t('bp.cannot_empty')); return; }
     close();
     onOk(v);
   };

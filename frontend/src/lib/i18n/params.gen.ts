@@ -372,6 +372,7 @@ export interface I18nParams {
   'ex.cursor_pos': { col: string | number; line: string | number };
   'ex.hit_pos': { cap: string | number; cur: string | number; total: string | number };
   'ex.json_fmt_err': { col: string | number; line: string | number; msg: string | number };
+  'ex.jsonc_unclosed': { col: string | number; line: string | number };
   'ex.replaced_n': { cap: string | number; n: string | number };
   'ex.risky_number': { val: string | number };
   'fa.archive_read_fail': { status: string | number };
@@ -399,9 +400,11 @@ export interface I18nParams {
   'fc.rw_snap_direct_orig': { code: string | number; size: string | number };
   'fcp.ab_suffix': { n: string | number };
   'fcp.edit_title': { name: string | number };
+  'fcp.err_body_unclosed_comment': { col: string | number; line: string | number };
   'fcp.err_enable_one_side': { side: string | number };
   'fcp.err_tpl_empty': { side: string | number };
   'fcp.err_tpl_json': { sample: string | number; side: string | number };
+  'fcp.err_tpl_unclosed_comment': { col: string | number; line: string | number; side: string | number };
   'fcp.iface_switch_fail_msg': { msg: string | number };
   'fcp.iface_switched': { ip: string | number };
   'fcp.load_fail': { msg: string | number };
@@ -658,6 +661,7 @@ export interface I18nParams {
   'rl.deleted_n_rules': { n: string | number };
   'rl.disabled_folder_n': { n: string | number; name: string | number };
   'rl.disabled_n': { n: string | number };
+  'rl.edit_remark_multi': { n: string | number };
   'rl.enabled_folder_n': { n: string | number; name: string | number };
   'rl.enabled_n': { n: string | number };
   'rl.folder_created': { name: string | number };
@@ -668,6 +672,8 @@ export interface I18nParams {
   'rl.moved_to': { dest: string | number };
   'rl.n_folders': { n: string | number };
   'rl.n_rules': { n: string | number };
+  'rl.remark_cleared_n': { n: string | number };
+  'rl.remark_saved_n': { n: string | number };
   'rl.renamed_to': { name: string | number };
   'rl.rule_disabled_name': { name: string | number };
   'rl.rule_enabled_name': { name: string | number };

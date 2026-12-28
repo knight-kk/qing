@@ -7,10 +7,19 @@
 // 界面与内核的连通性不该成为"能不能保存规则"的前提，真有问题还有保存时的 400 兜底。
 // filterValidate / filterShowErr 已迁至常驻脚本 child_shared.js。
 
+function autoResizeReRemark(el){
+  if(!el) return;
+  const raw = String(el.value || '');
+  const lines = raw ? raw.split('\n').length : 1;
+  el.rows = Math.min(Math.max(lines, 1), 3);
+}
+
 // 清空编辑区内容（保留当前类型；三部分回到「未启用」）
 function resetDraft(){
   reDraft = blankReDraft();
   $('#reName').value = '';
+  const rmk = $('#reRemark');
+  if(rmk){ rmk.value = ''; autoResizeReRemark(rmk); }
   $('#reUrl').value = '';
   $('#reMethodSel').value = '';
   $('#reWildcard').checked = true;
@@ -61,6 +70,8 @@ function loadRuleToEditor(id){
   $('#btnAddRule').textContent = QI18N.t('common.save');
   if(typeof syncReBackTypeBtn === 'function') syncReBackTypeBtn();
   $('#reName').value = r.name || '';
+  const rmk = $('#reRemark');
+  if(rmk){ rmk.value = r.remark || ''; autoResizeReRemark(rmk); }
   $('#reUrl').value = r.urlPattern || '';
   $('#reMethodSel').value = r.method || '';
   $('#reWildcard').checked = r.wildcardEnabled !== false;
@@ -137,6 +148,11 @@ function bindAddRule(){
   if(rfInput) rfInput.onblur = ()=> filterValidate(rfInput.value, 'reFilterErr');
   const wc = $('#reWildcard');
   if(wc) wc.onchange = syncWildText;      // 需求7：开关一动就更新右侧文案
+  const rmkIn = $('#reRemark');
+  if(rmkIn && !rmkIn.dataset.rmkBound){
+    rmkIn.dataset.rmkBound = '1';
+    rmkIn.addEventListener('input', () => autoResizeReRemark(rmkIn));
+  }
   const drSw = $('#reDirectResp');
   if(drSw) drSw.onchange = ()=>{
     reDraft.directResponse = !!drSw.checked;
@@ -189,15 +205,30 @@ function bindAddRule(){
       if(reDraft.statusOn && reType !== 'replaceRequest' && String(reDraft.status).trim() === ''){
         toast(QI18N.t('fcp.err_status_code')); return;
       }
-      // ：动态模板只允许 JSON。占位符先替换成 null（引号内/外都合法）再校验语法。
+      // ：动态模板只允许 JSON（支持标准 JSONC 注释与尾逗号）。占位符先替换成 null 再校验语法。
       if(reDraft.bodyOn && reDraft.bodyType === 'dynamic'){
         const side = QI18N.t(reType === 'replaceRequest' ? 'fcp.dyn_req' : 'fcp.dyn_resp');
         const tpl = String(reDraft.body || '').trim();
         if(!tpl){ toast(QI18N.t('fcp.err_tpl_empty', { side })); return; }
-        const probe = tpl.replace(/\{\{[^{}]*\}\}/g, 'null');
+        let strippedTpl = tpl;
+        if(window.EDX && typeof EDX.stripJSONC === 'function'){
+          const sr = EDX.stripJSONC(tpl);
+          if(!sr.ok && sr.unclosed){
+            toast(QI18N.t('fcp.err_tpl_unclosed_comment', { side, line: sr.line, col: sr.col }));
+            return;
+          }
+          strippedTpl = sr.text;
+        }
+        const probe = strippedTpl.replace(/\{\{[^{}]*\}\}/g, 'null');
         let ok = true;
         try{ JSON.parse(probe); }catch(e){ ok = false; }
         if(!ok){ toast(QI18N.t('fcp.err_tpl_json', { side, sample: '{{req.xxx}}' })); return; }
+      } else if(reDraft.bodyOn && window.EDX && typeof EDX.checkJSONCUnclosed === 'function'){
+        const chk = EDX.checkJSONCUnclosed(reDraft.body || '', reDraft.bodyType || 'text');
+        if(!chk.ok && chk.unclosed){
+          toast(QI18N.t('fcp.err_body_unclosed_comment', { line: chk.line, col: chk.col }));
+          return;
+        }
       }
     }
     // 修改类：至少启用一个页签；仅对已启用页签的修改项做严格校验，停用页签草稿原样保留但不参与运行
@@ -270,6 +301,7 @@ function bindAddRule(){
       headerName: '',
       value: '',
       name: $('#reName').value.trim(),
+      remark: String(($('#reRemark') && $('#reRemark').value) || '').trim(),
       // 三部分：启用标志 + 内容（内容即使在停用状态下也保留，便于来回切换不丢草稿；
       // 后端以启用标志为准，停用的部分一律不参与替换）
       statusOn:  !!reDraft.statusOn,

@@ -112,6 +112,7 @@
       replace: '',
       regex: false,
       caseSensitive: false,
+      remark: '',
     },
     appliedCount: 0,
     collapsedNodes: {},
@@ -747,6 +748,7 @@
         replace: info.value || '',
         regex: false,
         caseSensitive: false,
+        remark: '',
       };
     } else if(info.scope === 'body' && info.isForm && info.isFormJSON && !info.forceTextReplace){
       const vt = (info.valueType === 'object' || info.valueType === 'array') ? 'json' : (info.valueType || 'string');
@@ -761,6 +763,7 @@
         replace: String(info.value || ''),
         regex: false,
         caseSensitive: false,
+        remark: '',
       };
     } else if(info.scope === 'body' && info.isForm && !info.forceTextReplace){
       st.builder = {
@@ -774,6 +777,7 @@
         replace: String(info.value || ''),
         regex: false,
         caseSensitive: false,
+        remark: '',
       };
     } else if(info.scope === 'body' && info.isJSON && !info.forceTextReplace){
       const vt = (info.valueType === 'object' || info.valueType === 'array') ? 'json' : (info.valueType || 'string');
@@ -788,6 +792,7 @@
         replace: String(info.value || ''),
         regex: false,
         caseSensitive: false,
+        remark: '',
       };
     } else {
       st.builder = {
@@ -801,6 +806,7 @@
         replace: String(info.value || ''),
         regex: false,
         caseSensitive: false,
+        remark: '',
       };
     }
     renderBuilder();
@@ -1792,6 +1798,7 @@
       }
       body.innerHTML = `<div class="ma-bf"><label>${esc(QI18N.t('re.col_action'))}</label><select data-qsel class="re-type" id="maBAct">${actOpts}</select></div>` + extra;
     }
+    body.innerHTML += `<div class="ma-bf"><label>${esc(QI18N.t('ma.remark_lbl'))}</label><input class="re-input ma-bremark" id="maBRemark" value="${esc(b.remark || '')}" placeholder="${esc(QI18N.t('ma.remark_ph'))}" spellcheck="false"></div>`;
 
     if(footLeft){
       if(showCreateMissing){
@@ -1834,6 +1841,7 @@
     bind('#maBCm', 'change', (e) => { b.createMissing = e.target.checked; });
     bind('#maBPat', 'input', (e) => { b.pattern = e.target.value; });
     bind('#maBRep', 'input', (e) => { b.replace = e.target.value; });
+    bind('#maBRemark', 'input', (e) => { b.remark = e.target.value; });
     bind('#maBCs', 'click', () => { b.caseSensitive = !b.caseSensitive; $('#maBCs').classList.toggle('on', b.caseSensitive); });
     bind('#maBRx', 'click', () => { b.regex = !b.regex; $('#maBRx').classList.toggle('on', b.regex); });
     bind('#maBWild', 'click', () => {
@@ -1881,9 +1889,18 @@
       if(!op.key){ toast(QI18N.t('ma.fill_name_path')); return; }
     }
 
+    const rm = String(b.remark || '').trim();
+    if(rm) op.remark = rm;
+
+    const clearBuilderRemark = () => {
+      b.remark = '';
+      const rEl = $('#maBRemark');
+      if(rEl) rEl.value = '';
+    };
     if(isStandaloneWin()){
       sendRemoteCmd('addOp', { op }, (ack) => {
         if(ack && ack.ok){
+          clearBuilderRemark();
           bumpApplied(1);
           toast(ack.msg || QI18N.t('ma.pushed_ok'));
         } else {
@@ -1895,6 +1912,7 @@
     } else {
       const res = applyOpToHost(op);
       if(res.ok){
+        clearBuilderRemark();
         bumpApplied(1);
         toast(res.msg);
         schedulePreview();
@@ -2267,6 +2285,8 @@
       else if(!h.enabled){ badgeCls = 'off'; badgeTxt = QI18N.t('ma.badge_off'); }
       else if(h.changed){ badgeCls = 'ok'; badgeTxt = QI18N.t('ma.badge_hit'); }
       const errHtml = h.error ? `<span class="ma-hit-err">${esc(h.error)}</span>` : '';
+      const rmkText = String(h.remark || '').trim();
+      const rmkHtml = rmkText ? `<span class="ma-hit-rmk" data-tip="${esc(rmkText)}">${esc(rmkText)}</span>` : '';
       const sumHtml = typeof renderModSummaryHLHTML === 'function'
         ? renderModSummaryHLHTML(h.summary || '')
         : esc(h.summary || '');
@@ -2274,6 +2294,7 @@
         + `<span class="ma-hit-idx tabular-nums">#${i + 1}</span>`
         + `<span class="ma-hit-st ${badgeCls}">${badgeTxt}</span>`
         + `<span class="ma-hit-sum" data-tip="${esc(h.summary || '')}">${sumHtml}</span>`
+        + rmkHtml
         + errHtml
         + `</div>`;
     }).join('');

@@ -360,7 +360,21 @@
     }
 
     function skipWS(s, pos){
-      while(pos < s.length && (s[pos] === ' ' || s[pos] === '\t' || s[pos] === '\r' || s[pos] === '\n')) pos++;
+      while(pos < s.length){
+        const c = s[pos];
+        if(c === ' ' || c === '\t' || c === '\r' || c === '\n'){ pos++; continue; }
+        if(c === '/' && s[pos + 1] === '/'){
+          pos += 2;
+          while(pos < s.length && s[pos] !== '\n' && s[pos] !== '\r') pos++;
+          continue;
+        }
+        if(c === '/' && s[pos + 1] === '*'){
+          const end = s.indexOf('*/', pos + 2);
+          pos = end >= 0 ? end + 2 : s.length;
+          continue;
+        }
+        break;
+      }
       return pos;
     }
 
@@ -377,6 +391,17 @@
     let arrayWrappedHits = 0;
     let i = 0;
     while(i < src.length){
+      // 跳过 JSONC 单行/块注释，避免误替换注释里的示例值
+      if(src[i] === '/' && src[i + 1] === '/'){
+        i += 2;
+        while(i < src.length && src[i] !== '\n' && src[i] !== '\r') i++;
+        continue;
+      }
+      if(src[i] === '/' && src[i + 1] === '*'){
+        const cEnd = src.indexOf('*/', i + 2);
+        i = cEnd >= 0 ? cEnd + 2 : src.length;
+        continue;
+      }
       // 跳过已有占位符
       if(src[i] === '{' && src[i + 1] === '{'){
         const close = src.indexOf('}}', i + 2);
@@ -426,13 +451,24 @@
               else if(c === '\\') escCh = true;
               else if(c === '"') inS = false;
             } else {
+              if(c === '/' && src[k + 1] === '/'){
+                k += 2;
+                while(k < src.length && src[k] !== '\n' && src[k] !== '\r') k++;
+                continue;
+              }
+              if(c === '/' && src[k + 1] === '*'){
+                const ce = src.indexOf('*/', k + 2);
+                k = ce >= 0 ? ce + 1 : src.length;
+                continue;
+              }
               if(c === '"') inS = true;
               else if(c === '[') depth++;
               else if(c === ']'){ depth--; if(depth === 0){ endIdx = k + 1; break; } }
             }
           }
           if(endIdx > i && !overlapsPlaceholder(i, endIdx)){
-            const cand = src.slice(i, endIdx);
+            const candRaw = src.slice(i, endIdx);
+            const cand = (window.EDX && typeof EDX.stripJSONC === 'function') ? EDX.stripJSONC(candRaw).text : candRaw;
             let same = false;
             try{ same = JSON.stringify(JSON.parse(cand)) === JSON.stringify(JSON.parse(unquoted)); }catch(e){}
             if(same){

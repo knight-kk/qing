@@ -84,13 +84,20 @@ function rwFolderOf(r){
   return (fp && state.rwFolders.indexOf(fp) >= 0) ? fp : '';
 }
 
+function rwRuleMatchesSearch(r, kw){
+  if(!r) return false;
+  if(String(r.name || '').toLowerCase().indexOf(kw) >= 0) return true;
+  if(String(r.remark || '').toLowerCase().indexOf(kw) >= 0) return true;
+  if(String(r.urlPattern || '').toLowerCase().indexOf(kw) >= 0) return true;
+  if(String(r.filter || '').toLowerCase().indexOf(kw) >= 0) return true;
+  if(Array.isArray(r.mods) && r.mods.some(m => m && String(m.remark || '').toLowerCase().indexOf(kw) >= 0)) return true;
+  return false;
+}
+
 function rwFiltered(){
   const q = (state.rwSearch || '').trim().toLowerCase();
   if(!q) return state.rules;
-  return state.rules.filter(r =>
-    String(r.name || '').toLowerCase().indexOf(q) >= 0 ||
-    String(r.urlPattern || '').toLowerCase().indexOf(q) >= 0 ||
-    String(r.filter || '').toLowerCase().indexOf(q) >= 0);
+  return state.rules.filter(r => rwRuleMatchesSearch(r, q));
 }
 
 const RW_BHV_NAME = {
@@ -113,11 +120,16 @@ function rwRowHTML(r, idx, depth){
     ? ` <span class="rw-tag-direct" data-tip="${esc(QI18N.t(r.directSendUpstream === false ? 'rw.direct_local_tip' : 'rw.direct_up_tip'))}">${esc(QI18N.t('rw.direct_tag'))}</span>`
     : '';
   const dCls = window.QRFOLDER ? QRFOLDER.depthClass(depth) : '';
-  return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}" data-id="${esc(r.id)}">
+  const remarkRaw = String(r.remark || '').trim();
+  const remarkOneLine = remarkRaw ? remarkRaw.replace(/\s+/g, ' ') : '';
+  const remarkHTML = remarkOneLine
+    ? `<span class="rwremark" data-tip="${esc(remarkRaw)}">${esc(remarkOneLine)}</span>`
+    : '';
+  return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}${remarkOneLine ? ' has-remark' : ''}" data-id="${esc(r.id)}">
 
     <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-act="sel" ${on ? 'checked' : ''}></td>
-    <td><div class="nm${dCls ? ' ' + dCls : ''}">
-      <span class="rw-foldind"></span><span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span></div></td>
+    <td><div class="nm${dCls ? ' ' + dCls : ''}${remarkOneLine ? ' has-remark' : ''}">
+      <span class="rw-foldind"></span><span class="rw-nm-col"><span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span>${remarkHTML}</span></div></td>
     <td class="pat">${mtPre}${pat}</td>
     <td class="bhv">${esc(bhv)}${directBadge}</td>
   </tr>`;
@@ -247,10 +259,7 @@ function renderRules(opts){
     getFolder: rwFolderOf,
     openSet: state.rwOpen,
     query: q,
-    matchRule: (r, kw) =>
-      String(r.name || '').toLowerCase().indexOf(kw) >= 0 ||
-      String(r.urlPattern || '').toLowerCase().indexOf(kw) >= 0 ||
-      String(r.filter || '').toLowerCase().indexOf(kw) >= 0,
+    matchRule: (r, kw) => rwRuleMatchesSearch(r, kw),
   }) : [];
 
   let html = '';
@@ -882,6 +891,7 @@ function rwMenuSpec(){
     return [
       I('edit', QI18N.t('fx.edit'), 'Ctrl+E', { disabled: multi, why: QI18N.t('rl.no_multi_edit') }),
       I('rename', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
+      I('remark', QI18N.t('rl.edit_remark'), ''),
       I('dup', QI18N.t('rl.dup_rule'), 'Ctrl+D', { disabled: multi, why: QI18N.t('rl.no_multi_dup') }),
       { sep:true },
       toggle,
@@ -1055,6 +1065,37 @@ async function rwMenuAction(act){
         one.name = v; renderRules(); await syncRules();
       });
       break;
+    case 'remark': {
+      const targets = (ctx.kind === 'rule' && ctx.ids.length)
+        ? ctx.ids.map(rid => rwFind(rid)).filter(Boolean)
+        : (one ? [one] : []);
+      if(!targets.length) break;
+      const isMulti = targets.length > 1;
+      const firstRmk = String(targets[0].remark || '');
+      const sameRmk = isMulti && targets.every(r => String(r.remark || '') === firstRmk);
+      const title = isMulti ? QI18N.t('rl.edit_remark_multi', { n: targets.length }) : QI18N.t('rl.edit_remark');
+      const initVal = isMulti ? (sameRmk ? firstRmk : '') : firstRmk;
+      bpPrompt(title, initVal, async (v) => {
+        const prev = targets.map(r => [r, r.remark]);
+        targets.forEach(r => {
+          if(v) r.remark = v;
+          else delete r.remark;
+        });
+        renderRules();
+        const ok = await syncRules();
+        if(!ok){
+          prev.forEach(([r, old]) => { if(old) r.remark = old; else delete r.remark; });
+          renderRules();
+          return;
+        }
+        if(isMulti){
+          toast(v ? QI18N.t('rl.remark_saved_n', { n: targets.length }) : QI18N.t('rl.remark_cleared_n', { n: targets.length }));
+        } else {
+          toast(v ? QI18N.t('rl.remark_saved') : QI18N.t('rl.remark_cleared'));
+        }
+      }, { allowEmpty: true, placeholder: QI18N.t('rl.edit_remark_ph') });
+      break;
+    }
     case 'dup':
       if(ctx.kind === 'rule' && ctx.ids.length > 1){ toast(QI18N.t('rl.no_multi_dup')); break; }
       if(ctx.kind === 'folder' || ctx.kind === 'mixed'){ toast(QI18N.t('rl.select_single_rule')); break; }

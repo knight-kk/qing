@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // ---- 重写规则引擎 ----
@@ -487,8 +489,13 @@ func applyReplaceResponse(f *Flow, resp *http.Response, body *[]byte, r *Rule) {
 				f.RespBody = out
 			}
 		default:
-			*body = []byte(r.BodyValue)
-			f.RespBody = r.BodyValue
+			prepared, _, err := PrepareReplaceBody(r.BodyType, r.BodyValue)
+			if err != nil {
+				f.AddNote(i18n.TActive(i18n.KeyCoreRewriteJsoncRespFallback, "err", err.Error()))
+				prepared = r.BodyValue
+			}
+			*body = []byte(prepared)
+			f.RespBody = prepared
 		}
 	}
 }

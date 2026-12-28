@@ -1748,6 +1748,18 @@
   "core.rest.ws_md_subproto": {
     "desc": "Markdown export subprotocols heading for WS node"
   },
+  "core.rewrite.dyn_tpl_empty": {
+    "desc": "动态请求/动态响应模板剥离注释后为空的错误提示"
+  },
+  "core.rewrite.jsonc_req_fallback": {
+    "desc": "替换请求体遇到未闭合 JSONC 块注释时的 Flow 备注提示"
+  },
+  "core.rewrite.jsonc_resp_fallback": {
+    "desc": "替换响应体遇到未闭合 JSONC 块注释时的 Flow 备注提示"
+  },
+  "core.rewrite.jsonc_unclosed_err": {
+    "desc": "Go 内核剥离 JSONC 注释时遇到未闭合块注释的行列错误"
+  },
   "core.script.aborted": {
     "desc": "Flow error label when a Python script kills/aborts a request or response",
     "platforms": [

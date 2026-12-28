@@ -5,6 +5,8 @@
   "desktop.ex.hit_pos": "{cur}/{total}{cap}",
   "desktop.ex.json_fmt_err": "JSON error at line {line}, column {col}: {msg}",
   "desktop.ex.json_syntax_err": "JSON syntax error",
+  "desktop.ex.jsonc_unclosed": "Unclosed block comment /* at line {line}, column {col}",
+  "desktop.ex.minified_stripped_comments": "Minified and stripped comments (Ctrl+Z to undo)",
   "desktop.ex.minify": "Minify",
   "desktop.ex.minify_tip": "Minify to single line",
   "desktop.ex.not_json_xml": "Not JSON/XML text; skipped",

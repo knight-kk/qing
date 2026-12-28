@@ -643,7 +643,14 @@
      `--rw-gap` 一旦与真实间距不符，文件夹图标就会偏 2px（已踩过一次）。 */
   .rwtable.rwtable{--rw-ind:26px;--rw-chk:15px;--rw-gap:6px}
   .rwtable.rwtable .nm{display:flex;align-items:center;gap:var(--rw-gap)}
+  .rwtable.rwtable .nm.has-remark{align-items:flex-start}
+  .rwtable .rw-nm-col{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;gap:1px}
   .rwtable .rwname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rwtable .rwremark{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-0);line-height:1.35;color:var(--fg3)}
+  .rwtable tr.frow.has-remark td{height:auto;padding-top:4px;padding-bottom:4px}
+  .rwtable tr.frow.off .rwremark{color:var(--fg-dis)}
+  .rwtable tr.frow.sel .rwremark,.rwtable tr.frow.multi .rwremark{color:color-mix(in srgb, var(--tbl-sel-ink) 76%, transparent)}
+  .rwtable tr.frow.sel.off .rwremark,.rwtable tr.frow.multi.off .rwremark{color:var(--tbl-sel-ink-muted)}
   .rwtable .rwico{color:var(--fg2);display:inline-flex;flex:0 0 auto}
   .rwtable .rwico svg{width:var(--ico-sm);height:var(--ico-sm)}
   /* 文件夹行的占位：宽度 = 缩进 - 勾选框宽 - 一个间距。

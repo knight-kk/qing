@@ -515,6 +515,9 @@
       "web"
     ]
   },
+  "desktop.re.jsonc_hint_tip": {
+    "desc": "替换正文 JSONC 注释支持提示"
+  },
   "desktop.re.match_pat_ph": {
     "desc": "rules_rewrite_editor: 匹配文本 / 正则",
     "platforms": [
@@ -544,6 +547,12 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.re.mod_remark_btn_tip": {
+    "desc": "修改请求/响应单条修改项行尾备注图标按钮悬停提示"
+  },
+  "desktop.re.mod_remark_ph": {
+    "desc": "单条修改项备注输入框占位提示"
   },
   "desktop.re.mods_word": {
     "desc": "rules_rewrite_editor: 修改项",
@@ -700,6 +709,12 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.re.remark_lbl": {
+    "desc": "重写规则编辑窗顶部备注字段标签"
+  },
+  "desktop.re.remark_ph": {
+    "desc": "重写规则编辑窗备注输入框占位提示"
   },
   "desktop.re.rep_ta_ph": {
     "desc": "rules_rewrite_editor: 替换后的内容（留空 = 删除匹配文本）",

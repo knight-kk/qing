@@ -149,6 +149,15 @@
       "web"
     ]
   },
+  "desktop.rl.edit_remark": {
+    "desc": "重写规则列表右键菜单项：编辑规则备注"
+  },
+  "desktop.rl.edit_remark_multi": {
+    "desc": "重写规则列表多选批量编辑备注弹窗标题"
+  },
+  "desktop.rl.edit_remark_ph": {
+    "desc": "重写规则列表编辑备注弹窗输入框占位提示"
+  },
   "desktop.rl.enable": {
     "desc": "Group 3A-1: 启用",
     "platforms": [
@@ -400,6 +409,18 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.rl.remark_cleared": {
+    "desc": "单条重写规则备注清空成功提示"
+  },
+  "desktop.rl.remark_cleared_n": {
+    "desc": "多条重写规则批量清空备注成功提示"
+  },
+  "desktop.rl.remark_saved": {
+    "desc": "单条重写规则备注保存成功提示"
+  },
+  "desktop.rl.remark_saved_n": {
+    "desc": "多条重写规则批量更新备注成功提示"
   },
   "desktop.rl.rename_folder": {
     "desc": "Group 3A-1: 重命名文件夹",

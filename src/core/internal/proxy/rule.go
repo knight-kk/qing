@@ -33,6 +33,7 @@ type Rule struct {
 	BodyMatch       string `json:"bodyMatch,omitempty"`
 	BodyReplace     string `json:"bodyReplace,omitempty"`
 	Name            string `json:"name,omitempty"`
+	Remark          string `json:"remark,omitempty"` // 规则级备注（展示与搜索用，不参与流量匹配）
 	MatchType       string `json:"matchType,omitempty"`
 	WildcardEnabled *bool  `json:"wildcardEnabled,omitempty"`
 	BodyType        string `json:"bodyType,omitempty"`

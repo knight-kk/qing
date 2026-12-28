@@ -92,6 +92,8 @@
   "desktop.ma.quick_gen": "Quick Rule Builder",
   "desktop.ma.raw_ta_ph": "Paste HTTP, JSON, query, or Header: Value…",
   "desktop.ma.refresh_flow_tip": "Refresh recent captures",
+  "desktop.ma.remark_lbl": "Note",
+  "desktop.ma.remark_ph": "Optional: describe what this modification does",
   "desktop.ma.req_resp_hdr": "Req/Resp Headers",
   "desktop.ma.rule_err_line": "Rule \"{sum}\" error: {err}",
   "desktop.ma.sample_body_empty": "Sample body is empty",

@@ -5,6 +5,8 @@
   "desktop.ex.hit_pos": "第 {cur}/{total}{cap} 项",
   "desktop.ex.json_fmt_err": "JSON 格式错误：第 {line} 行第 {col} 列 · {msg}",
   "desktop.ex.json_syntax_err": "JSON 语法错误",
+  "desktop.ex.jsonc_unclosed": "第 {line} 行第 {col} 列存在未闭合的块注释 /*",
+  "desktop.ex.minified_stripped_comments": "已压缩并自动剥离注释（Ctrl+Z 可撤销）",
   "desktop.ex.minify": "压缩",
   "desktop.ex.minify_tip": "压缩成一行（解析后重排）",
   "desktop.ex.not_json_xml": "不是 JSON/XML 文本，未处理",

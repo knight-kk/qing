@@ -27,6 +27,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"qing/core/internal/i18n"
 )
 
 // 行为类型标识。Type 为空 = 旧版单目标规则（历史配置，语义不变）。
@@ -96,6 +98,7 @@ type ModifyOp struct {
 	Regex         bool   `json:"regex,omitempty"`         // 启用正则表达式（.*）
 	CaseSensitive bool   `json:"caseSensitive,omitempty"` // 启用大小写匹配（Aa）
 	Enabled       *bool  `json:"enabled,omitempty"`       // 缺省视为启用
+	Remark        string `json:"remark,omitempty"`        // 单条修改项备注（不参与执行）
 }
 
 func (m ModifyOp) on() bool              { return m.Enabled == nil || *m.Enabled }
@@ -1107,8 +1110,13 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 					f.ReqBody = out
 				}
 			default:
-				*body = []byte(r.BodyValue)
-				f.ReqBody = r.BodyValue
+				prepared, _, err := PrepareReplaceBody(r.BodyType, r.BodyValue)
+				if err != nil {
+					f.AddNote(i18n.TActive(i18n.KeyCoreRewriteJsoncReqFallback, "err", err.Error()))
+					prepared = r.BodyValue
+				}
+				*body = []byte(prepared)
+				f.ReqBody = prepared
 			}
 		}
 		f.markInterceptor("rewrite", r.ID, interceptorNameFallback(r.Name, r.Filter, r.URLPattern), HitDirRequest)

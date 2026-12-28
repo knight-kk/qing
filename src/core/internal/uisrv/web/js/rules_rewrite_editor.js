@@ -26,6 +26,8 @@ let _reHdrRows = null;
 let _reHdrRowsSrc = null;
 // 修改项列表按部位记忆筛选关键字（切换规则时随 blankReDraft 重置）
 let _reModFilter = { query: '', header: '', body: '' };
+// 修改项备注按需展开态（WeakSet 绑定操作对象引用，拖拽调序不丢展开状态）
+let _reModRemarkOpen = new WeakSet();
 
 let reDraft = blankReDraft();
 // 唯一定义处是 blankReDraft（下面新增字段只改那一处，避免"重置漏字段"这类 bug）。
@@ -411,6 +413,7 @@ function reBodyPaneHTML(){
   return `<div class="re-toolbar u-mb8">
       <label class="u-muted-md">${esc(QI18N.t('fx.ah_type'))}</label>
       <select data-qsel class="re-type" id="reBodyType">${sel}</select>
+      <span class="re-mod-help" data-tip="${esc(QI18N.t('re.jsonc_hint_tip'))}" tabindex="0">?</span>
       <button class="btn sm re-dyn-btn" id="reDynAssistBtn" type="button"
               data-tip="${esc(QI18N.t('re.var_assist_tip'))}"${isDyn ? '' : ' hidden'}>${esc(QI18N.t('re.var_assist'))}</button>
       <div class="spacer"></div>
@@ -631,6 +634,7 @@ function createBlankModOp(scope, action){
       regex: false,
       caseSensitive: false,
       enabled: true,
+      remark: '',
     };
   }
   return {
@@ -646,6 +650,7 @@ function createBlankModOp(scope, action){
     regex: false,
     caseSensitive: false,
     enabled: true,
+    remark: '',
   };
 }
 
@@ -656,10 +661,11 @@ function isModOpBlank(m){
   const v = String(m.value || '').trim();
   const p = String(m.pattern || '').trim();
   const r = String(m.replace || '').trim();
+  const rm = String(m.remark || '').trim();
   if(m.scope === 'body' && (m.action === 'jsonSet' || m.action === 'formJsonSet')){
-    return !f && !k && !v && (m.valueType === '' || m.valueType === 'string');
+    return !f && !k && !v && !rm && (m.valueType === '' || m.valueType === 'string');
   }
-  return !f && !k && !v && !p && !r;
+  return !f && !k && !v && !p && !r && !rm;
 }
 
 function validateAndCleanMods(mods, typeId){
@@ -739,6 +745,8 @@ function validateAndCleanMods(mods, typeId){
       item.createMissing = m.createMissing !== false;
       if(item.valueType === 'null') item.value = '';
     }
+    const rm = String(m.remark || '').trim();
+    if(rm) item.remark = rm;
     cleaned.push(item);
   }
   return { ok: true, mods: cleaned };
@@ -966,19 +974,31 @@ function bindJsonValWidget(wrapEl, opts){
   if(String(ta.value || '').trim()) applyCheck();
 }
 
-function modRowActionsHTML(posInScope, scopeLen, isFiltered){
+function modRowActionsHTML(posInScope, scopeLen, isFiltered, hasRemark, isRemarkOpen){
   const filtTip = QI18N.t('re.filt_no_reorder');
   const upDis = (isFiltered || posInScope === 0) ? ' disabled' : '';
   const dnDis = (isFiltered || posInScope >= scopeLen - 1) ? ' disabled' : '';
   const upTitle = isFiltered ? filtTip : QI18N.t('rl.move_up');
   const dnTitle = isFiltered ? filtTip : QI18N.t('rl.move_down');
+  const rmkSvg = qSvg('ic_editor_chat', 'qi', 'aria-hidden="true"');
   const copySvg = qSvg('ic_action_copy', 'qi', 'aria-hidden="true"');
   const delSvg = qSvg('ic_close', 'qi', 'aria-hidden="true"');
   return `<div class="re-mod-ops">`
+    + `<button class="re-mod-ibtn re-mod-rmk-btn${(hasRemark || isRemarkOpen) ? ' on' : ''}" type="button" data-act="remark" data-tip="${esc(QI18N.t('re.mod_remark_btn_tip'))}">${rmkSvg}</button>`
     + `<button class="re-mod-ibtn" type="button" data-act="up" data-tip="${upTitle}"${upDis}>↑</button>`
     + `<button class="re-mod-ibtn" type="button" data-act="down" data-tip="${dnTitle}"${dnDis}>↓</button>`
     + `<button class="re-mod-ibtn" type="button" data-act="dup" data-tip="${esc(QI18N.t('re.dup_row'))}">${copySvg}</button>`
     + `<button class="re-mod-ibtn del" type="button" data-act="del" data-tip="${esc(QI18N.t('re.del_item'))}">${delSvg}</button>`
+    + `</div>`;
+}
+
+function renderModRemarkRowHTML(m, isKV){
+  const hasRmk = String((m && m.remark) || '').trim() !== '';
+  const open = hasRmk || (m && _reModRemarkOpen.has(m));
+  if(!open) return '';
+  return `<div class="re-mod-remark-row${isKV ? ' is-kv' : ''}">`
+    + `<span class="re-mod-remark-ico" aria-hidden="true">${qSvg('ic_editor_chat', 'qi')}</span>`
+    + `<input class="re-input re-mod-remark-in" data-f="remark" placeholder="${esc(QI18N.t('re.mod_remark_ph'))}" value="${esc((m && m.remark) || '')}" spellcheck="false">`
     + `</div>`;
 }
 
@@ -988,6 +1008,9 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
   const acts = [['set', QI18N.t('re.act_set')], ['replace', QI18N.t('re.act_replace')], ['remove', QI18N.t('common.delete')]]
     .map(([v, l]) => `<option value="${v}"${act === v ? ' selected' : ''}>${l}</option>`).join('');
   const gripTip = isFiltered ? QI18N.t('re.filt_no_drag') : QI18N.t('re.drag_reorder');
+  const hasRmk = String((m && m.remark) || '').trim() !== '';
+  const isRmkOpen = hasRmk || _reModRemarkOpen.has(m);
+  const remarkHTML = renderModRemarkRowHTML(m, true);
   if(act === 'replace'){
     const kPh = isQuery ? QI18N.t('re.param_name_ph') : QI18N.t('re.hdr_name_req_ph');
     return `<div class="re-mod-row is-kv-replace${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="${m.scope}">`
@@ -996,7 +1019,7 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
       + `<input type="checkbox" class="rwchk" data-act="en"${m.enabled === false ? '' : ' checked'} data-tip="${esc(QI18N.t('re.enable_toggle'))}">`
       + `<select data-qsel class="re-type re-mod-act" data-f="action">${acts}</select>`
       + `<input class="re-input re-mod-in re-mod-k-sm" data-f="key" placeholder="${kPh}" value="${esc(m.key || '')}" spellcheck="false">`
-      + modRowActionsHTML(posInScope, scopeLen, isFiltered)
+      + modRowActionsHTML(posInScope, scopeLen, isFiltered, hasRmk, isRmkOpen)
       + `</div>`
       + `<div class="re-mod-kv-sub">`
       + `<div class="re-mod-kv-repgrid">`
@@ -1008,6 +1031,7 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
       + `<input class="re-input re-mod-in re-mod-rep" data-f="replace" placeholder="${esc(QI18N.t('re.replace_with_ph'))}" value="${esc(m.replace || '')}" spellcheck="false">`
       + `</div>`
       + `</div>`
+      + remarkHTML
       + `<div class="re-mod-err" hidden></div>`
       + `</div>`;
   }
@@ -1028,8 +1052,9 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
     + `<input type="checkbox" class="rwchk" data-act="en"${m.enabled === false ? '' : ' checked'} data-tip="${esc(QI18N.t('re.enable_toggle'))}">`
     + `<select data-qsel class="re-type re-mod-act" data-f="action">${acts}</select>`
     + fieldsHTML
-    + modRowActionsHTML(posInScope, scopeLen, isFiltered)
+    + modRowActionsHTML(posInScope, scopeLen, isFiltered, hasRmk, isRmkOpen)
     + `</div>`
+    + remarkHTML
     + `<div class="re-mod-err" hidden></div>`
     + `</div>`;
 }
@@ -1150,6 +1175,8 @@ function renderBodyModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
       + `</div>`;
   }
   const gripTip = isFiltered ? QI18N.t('re.filt_no_drag') : QI18N.t('re.drag_reorder');
+  const hasRmk = String((m && m.remark) || '').trim() !== '';
+  const isRmkOpen = hasRmk || _reModRemarkOpen.has(m);
   return `<div class="re-mod-row re-mod-body-card${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="body">`
     + `<div class="re-mod-main re-mod-card-hd">`
     + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" data-tip="${esc(gripTip)}">⋮⋮</span>`
@@ -1158,9 +1185,10 @@ function renderBodyModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
     + hdField
     + `<span class="spacer"></span>`
     + hdExtra
-    + modRowActionsHTML(posInScope, scopeLen, isFiltered)
+    + modRowActionsHTML(posInScope, scopeLen, isFiltered, hasRmk, isRmkOpen)
     + `</div>`
     + bodyFields
+    + renderModRemarkRowHTML(m, false)
     + `<div class="re-mod-err" hidden></div>`
     + `</div>`;
 }
@@ -1169,7 +1197,7 @@ function modOpMatchesFilter(m, kw){
   const q = String(kw || '').trim().toLowerCase();
   if(!q) return true;
   const hay = [
-    m.field, m.key, m.value, m.pattern, m.replace, m.action, m.valueType, modOpSummary(m),
+    m.field, m.key, m.value, m.pattern, m.replace, m.action, m.valueType, m.remark, modOpSummary(m),
   ].map(x => String(x || '')).join(' ').toLowerCase();
   return hay.includes(q);
 }
@@ -1472,6 +1500,39 @@ function bindModifyPane(scope){
       syncModFilterControls(scope);
       notifyModChanged();
     };
+    const rmkBtn = rowEl.querySelector('[data-act="remark"]');
+    if(rmkBtn) rmkBtn.onclick = () => {
+      const hasRmk = String(op.remark || '').trim() !== '';
+      const existingIn = rowEl.querySelector('.re-mod-remark-in');
+      if(existingIn){
+        if(!hasRmk){
+          _reModRemarkOpen.delete(op);
+          replaceSingleRowInPlace(rowEl, gi);
+        } else {
+          existingIn.focus();
+          existingIn.select();
+        }
+        return;
+      }
+      _reModRemarkOpen.add(op);
+      replaceSingleRowInPlace(rowEl, gi);
+      const nextRow = list.querySelector(`.re-mod-row[data-gi="${gi}"]`);
+      const nextIn = nextRow && nextRow.querySelector('.re-mod-remark-in');
+      if(nextIn) nextIn.focus();
+    };
+    const rmkIn = rowEl.querySelector('.re-mod-remark-in');
+    if(rmkIn){
+      rmkIn.addEventListener('input', () => {
+        const hasRmk = String(rmkIn.value || '').trim() !== '';
+        if(rmkBtn) rmkBtn.classList.toggle('on', hasRmk || _reModRemarkOpen.has(op));
+      });
+      rmkIn.addEventListener('blur', () => {
+        if(String(op.remark || '').trim() === ''){
+          _reModRemarkOpen.delete(op);
+          if(rowEl.isConnected) replaceSingleRowInPlace(rowEl, gi);
+        }
+      });
+    }
     const cm = rowEl.querySelector('[data-act="cm"]');
     if(cm) cm.onchange = () => {
       op.createMissing = cm.checked;
@@ -1777,8 +1838,11 @@ function bindRePane(){
   if(sel) sel.onchange = ()=>{
     reDraft.bodyType = sel.value;
     if(dynBtn) dynBtn.hidden = (sel.value !== 'dynamic');
-    // 类型改了要重配语言：选 json/xml 立刻上色，不用等下一次输入
-    try{ if(window.EDX && EDX.setLang) EDX.setLang($('#reBodyVal')); }catch(e){}
+    // 类型改了要重配语言：选 json/xml/dynamic 立刻上色并刷新工具栏提示，不用等下一次输入
+    try{
+      if(window.EDX && EDX.setLang) EDX.setLang($('#reBodyVal'));
+      if(window.EDX && EDX.refresh) EDX.refresh($('#reBodyVal'));
+    }catch(e){}
   };
   const ta = $('#reBodyVal'), g = $('#reBodyGutter');
   if(ta){

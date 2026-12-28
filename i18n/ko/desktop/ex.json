@@ -5,6 +5,8 @@
   "desktop.ex.hit_pos": "{cur}/{total}{cap}번째",
   "desktop.ex.json_fmt_err": "JSON 형식 오류: {line}행 {col}열 · {msg}",
   "desktop.ex.json_syntax_err": "JSON 구문 오류",
+  "desktop.ex.jsonc_unclosed": "{line}행 {col}열에 닫히지 않은 블록 주석 /* 가 있습니다",
+  "desktop.ex.minified_stripped_comments": "주석을 제거하고 압축했습니다 (Ctrl+Z로 실행 취소 가능)",
   "desktop.ex.minify": "압축",
   "desktop.ex.minify_tip": "한 줄로 압축",
   "desktop.ex.not_json_xml": "JSON/XML 텍스트가 아니어서 처리하지 않음",

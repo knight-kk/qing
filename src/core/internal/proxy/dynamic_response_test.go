@@ -126,7 +126,7 @@ func TestRenderDynamic_MissingOrInvalid(t *testing.T) {
 	if _, err := renderDynamicResponse(`{"x":"{{req.data.nope}}"}`, f); err == nil {
 		t.Fatal("变量不存在时应报错")
 	}
-	if _, err := renderDynamicResponse(`{"x":1,}`, f); err == nil {
+	if _, err := renderDynamicResponse(`{"x":}`, f); err == nil {
 		t.Fatal("模板不是合法 JSON 时应报错")
 	}
 	if _, err := renderDynamicResponse(`{"x":"{{req.data.nope | upper}}"}`, f); err == nil {

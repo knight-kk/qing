@@ -71,6 +71,7 @@ type ModifyOpHit struct {
 	Scope   string `json:"scope"`
 	Action  string `json:"action"`
 	Summary string `json:"summary"`
+	Remark  string `json:"remark,omitempty"`
 	Enabled bool   `json:"enabled"`
 	Changed bool   `json:"changed"`
 	Error   string `json:"error,omitempty"`
@@ -604,6 +605,7 @@ func PreviewModifySample(flow *Flow, in ModifySampleInput, mods []ModifyOp) Modi
 			Scope:   op.Scope,
 			Action:  op.Action,
 			Summary: describeModOp(op),
+			Remark:  strings.TrimSpace(op.Remark),
 			Enabled: op.on(),
 		}
 		if !op.on() {

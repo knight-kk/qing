@@ -434,8 +434,8 @@ func (a *Server) aiToolRewriteRules() ai.Tool {
 			"独立模式（功能已勾选）下必须用 device 指定设备。" +
 			"规则示例（单目标）：{\"name\":\"加头\",\"kind\":\"response\",\"urlPattern\":\"*api.example.com*\",\"target\":\"header\",\"headerName\":\"X-Test\",\"op\":\"set\",\"value\":\"1\"}；" +
 			"新版 type 示例（redirect / replaceRequest / replaceResponse / modifyRequest / modifyResponse）：" +
-			"{\"name\":\"替换响应体\",\"type\":\"replaceResponse\",\"urlPattern\":\"*api.example.com/v1*\",\"statusValue\":\"200\",\"bodyValue\":\"{\\\"ok\\\":true}\"}；" +
-			"修改类 mods 字段项结构：{\"scope\":\"query|header|body\",\"action\":\"set|replace|remove|jsonSet|jsonRemove|textReplace\",\"key\":\"字段名或JSON路径\",\"value\":\"值\",\"valueType\":\"string|number|boolean|null|json\",\"createMissing\":true,\"pattern\":\"匹配串\",\"replace\":\"替换串\",\"regex\":false,\"caseSensitive\":false,\"enabled\":true}。",
+			"{\"name\":\"替换响应体\",\"remark\":\"联调用途备注\",\"type\":\"replaceResponse\",\"urlPattern\":\"*api.example.com/v1*\",\"statusValue\":\"200\",\"bodyValue\":\"{\\\"ok\\\":true}\"}；" +
+			"规则顶层支持 remark 字段填写备注；修改类 mods 字段项结构：{\"scope\":\"query|header|body\",\"action\":\"set|replace|remove|jsonSet|jsonRemove|textReplace\",\"key\":\"字段名或JSON路径\",\"value\":\"值\",\"valueType\":\"string|number|boolean|null|json\",\"createMissing\":true,\"pattern\":\"匹配串\",\"replace\":\"替换串\",\"regex\":false,\"caseSensitive\":false,\"enabled\":true,\"remark\":\"修改项备注\"}。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

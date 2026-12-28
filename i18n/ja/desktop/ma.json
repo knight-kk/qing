@@ -92,6 +92,8 @@
   "desktop.ma.quick_gen": "ルール簡単作成",
   "desktop.ma.raw_ta_ph": "HTTP / JSON / Query / Header を貼付…",
   "desktop.ma.refresh_flow_tip": "キャプチャ一覧を更新",
+  "desktop.ma.remark_lbl": "メモ",
+  "desktop.ma.remark_ph": "任意：この変更項目の用途を入力",
   "desktop.ma.req_resp_hdr": "ヘッダー",
   "desktop.ma.rule_err_line": "ルール「{sum}」エラー: {err}",
   "desktop.ma.sample_body_empty": "サンプルボディが空です",

@@ -43,6 +43,440 @@ var EDX = (function(){
   var FIND_DEBOUNCE_MS = 80;
   var _cmHighlightExt = null;
   var _cmPythonLang = null;
+  var _cmJsoncLang = null;
+
+  // ---------- JSONC 共享纯函数（高亮 / 剥离 / 保留注释美化 / 压缩 / 校验） ----------
+  function stripJSONC(src){
+    var raw = String(src == null ? '' : src);
+    if(!raw) return { ok: true, text: '', hadComments: false, hadTrailingComma: false };
+    var offset = 0;
+    if(raw.charCodeAt(0) === 0xFEFF) offset = 1;
+    var s = offset ? raw.slice(offset) : raw;
+    var n = s.length;
+    var parts = [];
+    var inStr = false;
+    var hadComments = false;
+    var line = 1, col = 1;
+    var adv = function(ch){
+      if(ch === '\n'){ line++; col = 1; } else { col++; }
+    };
+    for(var i = 0; i < n; ){
+      var ch = s[i];
+      if(inStr){
+        parts.push(ch);
+        adv(ch);
+        if(ch === '\\' && i + 1 < n){
+          i++;
+          parts.push(s[i]);
+          adv(s[i]);
+          i++;
+          continue;
+        }
+        if(ch === '"') inStr = false;
+        i++;
+        continue;
+      }
+      if(ch === '"'){
+        inStr = true;
+        parts.push(ch);
+        adv(ch);
+        i++;
+        continue;
+      }
+      if(ch === '/' && i + 1 < n && s[i + 1] === '/'){
+        hadComments = true;
+        i += 2; col += 2;
+        while(i < n && s[i] !== '\n' && s[i] !== '\r'){ i++; col++; }
+        continue;
+      }
+      if(ch === '/' && i + 1 < n && s[i + 1] === '*'){
+        hadComments = true;
+        var sl = line, sc = col, sp = i + offset;
+        i += 2; col += 2;
+        var closed = false, hasNl = false;
+        while(i < n){
+          if(s[i] === '*' && i + 1 < n && s[i + 1] === '/'){
+            i += 2; col += 2; closed = true; break;
+          }
+          if(s[i] === '\n') hasNl = true;
+          adv(s[i]);
+          i++;
+        }
+        if(!closed){
+          return { ok: false, unclosed: true, line: sl, col: sc, pos: sp, text: raw, hadComments: true, hadTrailingComma: false };
+        }
+        parts.push(hasNl ? '\n' : ' ');
+        continue;
+      }
+      parts.push(ch);
+      adv(ch);
+      i++;
+    }
+    var noC = parts.join('');
+    var out = [];
+    var m = noC.length;
+    inStr = false;
+    var hadTrailingComma = false;
+    for(var k = 0; k < m; k++){
+      var c = noC[k];
+      if(inStr){
+        out.push(c);
+        if(c === '\\' && k + 1 < m){ k++; out.push(noC[k]); continue; }
+        if(c === '"') inStr = false;
+        continue;
+      }
+      if(c === '"'){ inStr = true; out.push(c); continue; }
+      if(c === ','){
+        var j = k + 1;
+        while(j < m && (noC[j] === ' ' || noC[j] === '\t' || noC[j] === '\r' || noC[j] === '\n')) j++;
+        if(j < m && (noC[j] === '}' || noC[j] === ']')){
+          hadTrailingComma = true;
+          continue;
+        }
+      }
+      out.push(c);
+    }
+    if(!hadComments && !hadTrailingComma){
+      return { ok: true, text: s, hadComments: false, hadTrailingComma: false };
+    }
+    return { ok: true, text: out.join(''), hadComments: hadComments, hadTrailingComma: hadTrailingComma };
+  }
+
+  function skipLeadingJSONC(s){
+    var raw = String(s || '');
+    var i = 0, n = raw.length;
+    if(n > 0 && raw.charCodeAt(0) === 0xFEFF) i = 1;
+    while(i < n){
+      var c = raw[i];
+      if(c === ' ' || c === '\t' || c === '\r' || c === '\n'){ i++; continue; }
+      if(c === '/' && i + 1 < n && raw[i + 1] === '/'){
+        i += 2;
+        while(i < n && raw[i] !== '\n' && raw[i] !== '\r') i++;
+        continue;
+      }
+      if(c === '/' && i + 1 < n && raw[i + 1] === '*'){
+        i += 2;
+        var closed = false;
+        while(i < n){
+          if(raw[i] === '*' && i + 1 < n && raw[i + 1] === '/'){ i += 2; closed = true; break; }
+          i++;
+        }
+        if(!closed) return '';
+        continue;
+      }
+      return raw.slice(i);
+    }
+    return '';
+  }
+
+  function checkJSONCUnclosed(src, bodyType){
+    var bt = String(bodyType || '').toLowerCase();
+    if(bt !== 'json' && bt !== 'dynamic' && bt !== 'text' && bt !== '') return { ok: true };
+    var raw = String(src || '');
+    if(raw.indexOf('/*') < 0) return { ok: true };
+    if(bt === 'text' || bt === ''){
+      var head = skipLeadingJSONC(raw);
+      if(!head){
+        // 可能是顶部未闭合的 /*，仅当此前或后续明显像 JSON 时校验
+        var strippedWs = raw.replace(/^\uFEFF/, '').trimStart();
+        if(!strippedWs.startsWith('/*')) return { ok: true };
+      } else if(head[0] !== '{' && head[0] !== '['){
+        return { ok: true };
+      }
+    }
+    var res = stripJSONC(raw);
+    if(!res.ok && res.unclosed){
+      return { ok: false, unclosed: true, line: res.line, col: res.col, pos: res.pos };
+    }
+    return { ok: true };
+  }
+
+  function tokenizeJSONC(src, allowPlaceholder){
+    var s = String(src || '');
+    var n = s.length;
+    var toks = [];
+    var i = 0;
+    var nlBefore = false;
+    while(i < n){
+      var ch = s[i];
+      if(ch === ' ' || ch === '\t' || ch === '\r'){ i++; continue; }
+      if(ch === '\n'){ nlBefore = true; i++; continue; }
+      if(ch === '/' && i + 1 < n && s[i + 1] === '/'){
+        var start = i;
+        i += 2;
+        while(i < n && s[i] !== '\n' && s[i] !== '\r') i++;
+        toks.push({ type: 'lineComment', raw: s.slice(start, i), sameLine: !nlBefore && toks.length > 0 });
+        nlBefore = false;
+        continue;
+      }
+      if(ch === '/' && i + 1 < n && s[i + 1] === '*'){
+        var bstart = i;
+        i += 2;
+        while(i < n && !(s[i] === '*' && i + 1 < n && s[i + 1] === '/')) i++;
+        if(i < n) i += 2;
+        var braw = s.slice(bstart, i);
+        toks.push({ type: 'blockComment', raw: braw, sameLine: !nlBefore && toks.length > 0, multiline: braw.indexOf('\n') >= 0 });
+        nlBefore = false;
+        continue;
+      }
+      if(allowPlaceholder && ch === '{' && i + 1 < n && s[i + 1] === '{'){
+        var close = s.indexOf('}}', i + 2);
+        if(close >= 0){
+          toks.push({ type: 'atom', raw: s.slice(i, close + 2), sameLine: !nlBefore });
+          i = close + 2;
+          nlBefore = false;
+          continue;
+        }
+      }
+      if(ch === '"'){
+        var qstart = i;
+        i++;
+        while(i < n){
+          if(s[i] === '\\'){ i += 2; continue; }
+          if(s[i] === '"'){ i++; break; }
+          i++;
+        }
+        toks.push({ type: 'string', raw: s.slice(qstart, i), sameLine: !nlBefore });
+        nlBefore = false;
+        continue;
+      }
+      if(ch === '{' || ch === '}' || ch === '[' || ch === ']' || ch === ':' || ch === ','){
+        toks.push({ type: 'punct', raw: ch, sameLine: !nlBefore });
+        i++;
+        nlBefore = false;
+        continue;
+      }
+      var astart = i;
+      while(i < n && !/[\s{}\[\]:,"]/.test(s[i]) && !(s[i] === '/' && i + 1 < n && (s[i + 1] === '/' || s[i + 1] === '*'))){
+        i++;
+      }
+      toks.push({ type: 'atom', raw: s.slice(astart, i), sameLine: !nlBefore });
+      nlBefore = false;
+    }
+    return toks;
+  }
+
+  function formatJSONC(src, opts){
+    opts = opts || {};
+    var indentUnit = opts.indent || '  ';
+    var allowPlaceholder = !!opts.dynamic;
+    var toks = tokenizeJSONC(src, allowPlaceholder);
+    if(!toks.length) return '';
+    var out = [];
+    var depth = 0;
+    var atLineStart = true;
+    var rep = function(d){ var s = ''; for(var k = 0; k < d; k++) s += indentUnit; return s; };
+    var pushIndent = function(){
+      if(atLineStart){
+        if(depth > 0) out.push(rep(depth));
+        atLineStart = false;
+      }
+    };
+    var pushNL = function(){
+      if(!atLineStart){
+        out.push('\n');
+        atLineStart = true;
+      }
+    };
+    var isComment = function(t){ return t && (t.type === 'lineComment' || t.type === 'blockComment'); };
+    for(var i = 0; i < toks.length; i++){
+      var tok = toks[i];
+      var next = toks[i + 1];
+      if(tok.type === 'punct' && (tok.raw === '{' || tok.raw === '[')){
+        var closeCh = tok.raw === '{' ? '}' : ']';
+        pushIndent();
+        out.push(tok.raw);
+        if(next && next.type === 'punct' && next.raw === closeCh){
+          out.push(closeCh);
+          i++;
+          continue;
+        }
+        depth++;
+        if(next && isComment(next) && next.sameLine && !next.multiline){
+          out.push(' ' + next.raw);
+          i++;
+        }
+        pushNL();
+        continue;
+      }
+      if(tok.type === 'punct' && (tok.raw === '}' || tok.raw === ']')){
+        if(depth > 0) depth--;
+        pushNL();
+        pushIndent();
+        out.push(tok.raw);
+        continue;
+      }
+      if(tok.type === 'punct' && tok.raw === ':'){
+        out.push(': ');
+        continue;
+      }
+      if(tok.type === 'punct' && tok.raw === ','){
+        out.push(',');
+        if(next && isComment(next) && next.sameLine && !next.multiline){
+          out.push(' ' + next.raw);
+          i++;
+        }
+        pushNL();
+        continue;
+      }
+      if(isComment(tok)){
+        if(tok.sameLine && !atLineStart && !tok.multiline){
+          out.push(' ' + tok.raw);
+          if(tok.type === 'lineComment'){
+            pushNL();
+          } else if(next && !(next.type === 'punct' && (next.raw === ',' || next.raw === ':' || next.raw === '}' || next.raw === ']'))){
+            out.push(' ');
+          }
+        } else {
+          pushNL();
+          pushIndent();
+          if(tok.multiline){
+            var ind = rep(depth);
+            var lines = tok.raw.split(/\r?\n/);
+            out.push(lines.map(function(ln, idx){ return idx === 0 ? ln : (ind + ln.replace(/^\s*/, ' ')); }).join('\n'));
+          } else {
+            out.push(tok.raw);
+          }
+          pushNL();
+        }
+        continue;
+      }
+      pushIndent();
+      out.push(tok.raw);
+    }
+    return out.join('').replace(/\n+$/, '');
+  }
+
+  function minifyJSONCTokens(strippedText, allowPlaceholder){
+    var toks = tokenizeJSONC(strippedText, allowPlaceholder);
+    var out = [];
+    for(var i = 0; i < toks.length; i++){
+      var t = toks[i];
+      if(t.type === 'lineComment' || t.type === 'blockComment') continue;
+      out.push(t.raw);
+    }
+    return out.join('');
+  }
+
+  function getJsoncLang(Qc){
+    if(_cmJsoncLang) return _cmJsoncLang;
+    if(!Qc || !Qc.StreamLanguage || !Qc.tags) return null;
+    _cmJsoncLang = Qc.StreamLanguage.define({
+      name: 'jsonc',
+      languageData: { commentTokens: { line: '//', block: { open: '/*', close: '*/' } } },
+      tokenTable: {
+        comment: Qc.tags.lineComment,
+        blockComment: Qc.tags.blockComment,
+        property: Qc.tags.propertyName,
+        string: Qc.tags.string,
+        number: Qc.tags.number,
+        bool: Qc.tags.bool,
+        null: Qc.tags.null,
+        bracket: Qc.tags.bracket,
+        punctuation: Qc.tags.punctuation,
+        meta: Qc.tags.meta
+      },
+      startState: function(){ return { inBlock: false }; },
+      copyState: function(st){ return { inBlock: !!st.inBlock }; },
+      token: function(stream, state){
+        if(state.inBlock){
+          while(!stream.eol()){
+            if(stream.match('*/')){ state.inBlock = false; return 'blockComment'; }
+            stream.next();
+          }
+          return 'blockComment';
+        }
+        if(stream.eatSpace()) return null;
+        if(stream.match('//')){
+          stream.skipToEnd();
+          return 'comment';
+        }
+        if(stream.match('/*')){
+          state.inBlock = true;
+          while(!stream.eol()){
+            if(stream.match('*/')){ state.inBlock = false; return 'blockComment'; }
+            stream.next();
+          }
+          return 'blockComment';
+        }
+        if(stream.match(/^\{\{[^{}]*\}\}/)){
+          return 'meta';
+        }
+        if(stream.peek() === '"'){
+          stream.next();
+          while(!stream.eol()){
+            var ch = stream.next();
+            if(ch === '\\'){ if(!stream.eol()) stream.next(); }
+            else if(ch === '"') break;
+          }
+          var rest = stream.string.slice(stream.pos);
+          if(/^\s*:/.test(rest)) return 'property';
+          return 'string';
+        }
+        if(stream.match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/)){
+          return 'number';
+        }
+        if(stream.match(/^(?:true|false)\b/)) return 'bool';
+        if(stream.match(/^null\b/)) return 'null';
+        var c = stream.next();
+        if(c === '{' || c === '}' || c === '[' || c === ']') return 'bracket';
+        if(c === ':' || c === ',') return 'punctuation';
+        return null;
+      }
+    });
+    return _cmJsoncLang;
+  }
+
+  function toggleLineCommentCmd(view, st){
+    if(!view || !st || st.readOnly) return false;
+    var lang = '';
+    try{ lang = detectType(st); }catch(e){}
+    var prefix = (lang === 'python') ? '#' : (lang === 'json' ? '//' : '');
+    if(!prefix) return false;
+    var doc = view.state.doc;
+    var sel = view.state.selection.main;
+    var fromLine = doc.lineAt(sel.from).number;
+    var toPos = sel.to;
+    if(toPos > sel.from){
+      var endLn = doc.lineAt(toPos);
+      if(toPos === endLn.from && endLn.number > fromLine) toPos = toPos - 1;
+    }
+    var toLine = doc.lineAt(toPos).number;
+    var lines = [];
+    for(var ln = fromLine; ln <= toLine; ln++) lines.push(doc.line(ln));
+    var nonEmpty = lines.filter(function(l){ return l.text.trim().length > 0; });
+    var targets = nonEmpty.length ? nonEmpty : [lines[0]];
+    var rx = (prefix === '#') ? /^(\s*)# ?/ : /^(\s*)\/\/ ?/;
+    var allCommented = targets.every(function(l){ return rx.test(l.text); });
+    var changes = [];
+    if(allCommented){
+      for(var i = 0; i < targets.length; i++){
+        var m = targets[i].text.match(rx);
+        if(m){
+          var start = targets[i].from + m[1].length;
+          var rmLen = m[0].length - m[1].length;
+          changes.push({ from: start, to: start + rmLen, insert: '' });
+        }
+      }
+    } else {
+      var minIndent = Infinity;
+      for(var j = 0; j < targets.length; j++){
+        var indM = targets[j].text.match(/^(\s*)/);
+        var indLen = indM ? indM[1].length : 0;
+        if(indLen < minIndent) minIndent = indLen;
+      }
+      if(!isFinite(minIndent)) minIndent = 0;
+      for(var k = 0; k < targets.length; k++){
+        var insPos = targets[k].from + Math.min(minIndent, targets[k].text.length);
+        changes.push({ from: insPos, to: insPos, insert: prefix + ' ' });
+      }
+    }
+    if(changes.length){
+      view.dispatch({ changes: changes });
+      return true;
+    }
+    return false;
+  }
 
   var PY_KEYWORDS = {
     and: 1, as: 1, assert: 1, async: 1, await: 1, break: 1, case: 1, class: 1,
@@ -546,22 +980,28 @@ var EDX = (function(){
   // 点美化只会弹「非 JSON，不处理」（用户截图那个 bug）。
   // · 嗅探口径与详情视图同一个入口 bodySniffHead（去 BOM / )]}' / for(;;); / while(1);）。
   function sniff(v){
-    var s = bodySniffHead(String(v || '').slice(0, 256));
+    var s = bodySniffHead(String(v || '').slice(0, 512));
     if(!s) return 'text';
+    var afterC = skipLeadingJSONC(s);
+    if(afterC && (afterC[0] === '{' || afterC[0] === '[')) return 'json';
     if(s[0] === '{' || s[0] === '[') return 'json';
     if(s[0] === '<') return 'xml';
     return 'text';
   }
+  function declaredTypeOf(st){
+    try{ if(typeof st.opts.type === 'function') return String(st.opts.type() || '').toLowerCase(); }catch(e){}
+    return '';
+  }
   function detectType(st){
-    var declared = '';
-    try{ if(typeof st.opts.type === 'function') declared = String(st.opts.type() || '').toLowerCase(); }catch(e){}
+    var declared = declaredTypeOf(st);
     if(declared === 'python' || declared === 'py') return 'python';
+    if(declared === 'dynamic') return 'json';
     if(declared === 'json' || declared === 'xml' || declared === 'html') return declared;
-    // 只取前 256 字符做嗅探：CM6 的 doc.toString 是整篇复制（2.5MB 正文 × 每次 attach 太多）
+    // 只取前 512 字符做嗅探（兼容开头带注释的 JSONC）：CM6 的 doc.toString 是整篇复制
     var head = '';
     try{
       var view = st.h && st.h.view;
-      head = view ? view.state.doc.sliceString(0, 256) : String(st.h.get() || '').slice(0, 256);
+      head = view ? view.state.doc.sliceString(0, 512) : String(st.h.get() || '').slice(0, 512);
     }catch(e){ head = ''; }
     return sniff(head);                            // 'json' / 'xml' / 'text'
   }
@@ -649,15 +1089,59 @@ var EDX = (function(){
       updCount(st);
       return;
     }
-    // JSON（剥掉 BOM / 反 XSSI 前缀再解析，避免合法内容被挡）
+    // JSON / JSONC / 动态模板（剥掉 BOM / 反 XSSI 前缀再解析，避免合法内容被挡）
+    var isDyn = (declaredTypeOf(st) === 'dynamic');
     var pre = stripJsonPrefix(v), obj;
+    var stripped = stripJSONC(pre.text);
+    if(!stripped.ok && stripped.unclosed){
+      var uAt = Math.min(v.length, (stripped.pos || 0) + pre.offset);
+      selectRange(st, uAt, Math.min(v.length, uAt + 2));
+      toast(QI18N.t('ex.jsonc_unclosed', { line: stripped.line, col: stripped.col }));
+      return;
+    }
+    var probeText = isDyn ? stripped.text.replace(/\{\{[^{}]*\}\}/g, 'null') : stripped.text;
+    var hasJsoncSyntax = !!(stripped.hadComments || stripped.hadTrailingComma);
+    if(kind === 'max' && (hasJsoncSyntax || isDyn)){
+      try{ JSON.parse(probeText); }
+      catch(e){
+        var p1 = jsonErrPos(probeText, e);
+        var at1 = Math.min(v.length, p1.pos + pre.offset);
+        selectRange(st, at1, Math.min(v.length, at1 + 1));
+        toast(QI18N.t('ex.json_fmt_err', { line: p1.line, col: p1.column, msg: p1.msg }));
+        return;
+      }
+      var prettyOut = formatJSONC(pre.text, { dynamic: isDyn, indent: '  ' });
+      if(prettyOut === v){ toast(QI18N.t('ex.already_pretty')); return; }
+      if(!applyText(st, 0, v.length, prettyOut)) return;
+      if(st.open){ compute(st, true); paintHits(st); syncGeom(st); }
+      updCount(st);
+      return;
+    }
+    if(kind === 'min' && isDyn){
+      try{ JSON.parse(probeText); }
+      catch(e){
+        var p2 = jsonErrPos(probeText, e);
+        var at2 = Math.min(v.length, p2.pos + pre.offset);
+        selectRange(st, at2, Math.min(v.length, at2 + 1));
+        toast(QI18N.t('ex.json_fmt_err', { line: p2.line, col: p2.column, msg: p2.msg }));
+        return;
+      }
+      var minDyn = minifyJSONCTokens(stripped.text, true);
+      if(minDyn === v){ toast(QI18N.t('ex.already_minified')); return; }
+      if(!applyText(st, 0, v.length, minDyn)) return;
+      if(st.open){ compute(st, true); paintHits(st); syncGeom(st); }
+      updCount(st);
+      if(stripped.hadComments) toast(QI18N.t('ex.minified_stripped_comments'));
+      return;
+    }
     // ：美化/压缩是 parse→stringify（重排 token，不是只重排空白），会**静默改值**：
     // {"id":1234567890123456789} → …800、1e400 → null。这是要重发出去的请求体 ⇒ 先拦。
-    var risky = jsonNumberRisk(pre.text);
+    var parseSrc = hasJsoncSyntax ? stripped.text : pre.text;
+    var risky = jsonNumberRisk(parseSrc);
     if(risky){ toast(QI18N.t('ex.risky_number', { val: risky })); return; }
-    try{ obj = JSON.parse(pre.text); }
+    try{ obj = JSON.parse(parseSrc); }
     catch(e){
-      var p = jsonErrPos(pre.text, e);
+      var p = jsonErrPos(parseSrc, e);
       var at = Math.min(v.length, p.pos + pre.offset);
       selectRange(st, at, Math.min(v.length, at + 1));
       toast(QI18N.t('ex.json_fmt_err', { line: p.line, col: p.column, msg: p.msg }));
@@ -669,6 +1153,7 @@ var EDX = (function(){
     if(!applyText(st, 0, v.length, out)) return;
     if(st.open){ compute(st, true); paintHits(st); syncGeom(st); }
     updCount(st);
+    if(kind === 'min' && stripped.hadComments) toast(QI18N.t('ex.minified_stripped_comments'));
   }
 
   function updActs(st){
@@ -840,13 +1325,14 @@ var EDX = (function(){
     // ：未声明 / 声明 text 时按内容嗅探（与 detectType 同口径）。
     // 以前只认声明 ⇒「类型=文本」的重写正文、断点执行器正文、WS 消息、重发正文全无色，
     // 而同一份 JSON 在详情视图有色 —— 旧的上色兜底（codeHL / paintReBodyHL）已被 CM6 短路。
+    if(t === 'dynamic') t = 'json';
     if(t !== 'json' && t !== 'xml' && t !== 'html'){
       var sn = sniff(String(head == null ? '' : head));
       if(sn === 'json') t = 'json';
       else if(sn === 'xml') t = 'xml';
     }
     try{
-      if(t === 'json') return Q.json();
+      if(t === 'json') return getJsoncLang(Q) || Q.json();
       if((t === 'xml' || t === 'html') && typeof Q.xml === 'function') return Q.xml();
     }catch(e){}
     return [];
@@ -987,6 +1473,7 @@ var EDX = (function(){
             Qc.historyKeymap,
             [
               Qc.indentWithTab,
+              { key: 'Mod-/', run: function(v){ return toggleLineCommentCmd(v, v._edxSt); } },
               { key: 'Mod-f', run: function(v){ var s = v._edxSt; if(s){ open(s, false); return true; } return false; } },
               { key: 'Mod-h', run: function(v){ var s = v._edxSt; if(s){ open(s, true); return true; } return false; } },
               { key: 'F3', run: function(v){ var s = v._edxSt; if(s && s.open){ step(s, 1); return true; } return false; } },
@@ -1041,9 +1528,10 @@ var EDX = (function(){
       try{ t = (typeof st.opts.type === 'function') ? String(st.opts.type() || '') : ''; }catch(e){}
       t = String(t || '').toLowerCase();
       if(t === 'python' || t === 'py') return 'python';
+      if(t === 'dynamic') return 'json';
       if(t === 'json' || t === 'xml' || t === 'html') return (t === 'html') ? 'xml' : t;
       try{
-        var sn = sniff(view.state.doc.sliceString(0, 256));
+        var sn = sniff(view.state.doc.sliceString(0, 512));
         return (sn === 'json' || sn === 'xml') ? sn : 'text';
       }catch(e){ return 'text'; }
     }
@@ -1308,6 +1796,7 @@ var EDX = (function(){
   return { attach: attach, refresh: refresh, sync: sync, flush: flush, flushAll: flushAll, openForElement: openForElement,
            setWrap: setWrap, setReadOnly: setReadOnly, setLang: setLang,
            nextDiagnostic: nextDiagnostic, triggerLint: triggerLint,
+           stripJSONC: stripJSONC, checkJSONCUnclosed: checkJSONCUnclosed, formatJSONC: formatJSONC,
            getValue: getValue, setValue: setValue, getSelection: getSelection, insertAtCursor: insertAtCursor, focus: focus,
            autoRpd: autoRpd, autoRe: autoRe, autoBp: autoBp, autoWs: autoWs, autoQs: autoQs };
 })();

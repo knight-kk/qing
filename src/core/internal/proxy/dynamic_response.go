@@ -19,6 +19,7 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -27,19 +28,29 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"qing/core/internal/i18n"
 )
 
 // dynamicPlaceholder 匹配 {{ ... }}；不允许嵌套花括号，避免把 JSON 对象吞进去。
 var dynamicPlaceholder = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
 
 // renderDynamicResponse 渲染响应体模板。返回的字符串保证是合法 JSON。
+// 先剥离标准 JSONC 注释（//、/* */）与尾逗号，避免注释中的占位符触发误解析。
 func renderDynamicResponse(template string, f *Flow) (string, error) {
 	if strings.TrimSpace(template) == "" {
-		return "", fmt.Errorf("模板为空")
+		return "", errors.New(i18n.TActive(i18n.KeyCoreRewriteDynTplEmpty))
+	}
+	cleaned, _, err := StripJSONC(template)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(cleaned) == "" {
+		return "", errors.New(i18n.TActive(i18n.KeyCoreRewriteDynTplEmpty))
 	}
 	ctx := newReqContext(f)
 	var renderErr error
-	out := dynamicPlaceholder.ReplaceAllStringFunc(template, func(m string) string {
+	out := dynamicPlaceholder.ReplaceAllStringFunc(cleaned, func(m string) string {
 		if renderErr != nil {
 			return m
 		}

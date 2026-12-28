@@ -35,6 +35,12 @@
       "web"
     ]
   },
+  "desktop.ex.jsonc_unclosed": {
+    "desc": "JSONC 编辑器遇到未闭合块注释时的错误提示"
+  },
+  "desktop.ex.minified_stripped_comments": {
+    "desc": "压缩含注释 JSON 后的轻提示"
+  },
   "desktop.ex.minify": {
     "desc": "Group 2C: 压缩",
     "platforms": [

@@ -53,6 +53,9 @@
       "web"
     ]
   },
+  "desktop.fcp.err_body_unclosed_comment": {
+    "desc": "保存替换规则时正文存在未闭合块注释的拦截提示"
+  },
   "desktop.fcp.err_enable_one_side": {
     "desc": "请至少启用一项：{side}行 / {side}头 / {side}体",
     "platforms": [
@@ -100,6 +103,9 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.fcp.err_tpl_unclosed_comment": {
+    "desc": "保存动态模板时存在未闭合块注释的拦截提示"
   },
   "desktop.fcp.err_url_match": {
     "desc": "请填写 URL 匹配",
