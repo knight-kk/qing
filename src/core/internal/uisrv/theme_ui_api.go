@@ -329,8 +329,8 @@ func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 }
 
 const (
-	// DefaultAccentHex 是全新安装的默认主题强调色（DESIGN.md 电光科技蓝）。
-	DefaultAccentHex = "#0066ff"
+	// DefaultAccentHex 是全新安装的默认主题强调色（清透天空蓝）。
+	DefaultAccentHex = "#38bdf8"
 	// LegacyAccentHex 是历史版本默认强调色（琥珀黄），用于老用户无感保留。
 	LegacyAccentHex = "#fcb334"
 )
@@ -354,12 +354,15 @@ func NormalizeAccentHex(raw string) (string, bool) {
 }
 
 // EffectiveAccentOrDefault 返回当前应生效的强调色：
-// 已显式配置合法色值 → 配置值；其余（含未含 accent 的老配置或非法值）→ 默认电光科技蓝 #0066ff。
+// 已显式配置 → 配置值；老配置文件未含 accent → #fcb334；全新安装 → #38bdf8。
 func (a *Server) EffectiveAccentOrDefault() string {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
 	if norm, ok := NormalizeAccentHex(a.cfg.Accent); ok {
 		return norm
+	}
+	if a.configExisted {
+		return LegacyAccentHex
 	}
 	return DefaultAccentHex
 }
@@ -372,7 +375,10 @@ func (a *Server) accentSSRState() (accent string, explicit, legacy bool) {
 	if norm, ok := NormalizeAccentHex(a.cfg.Accent); ok {
 		return norm, explicit, legacy
 	}
-	return DefaultAccentHex, false, legacy
+	if legacy {
+		return LegacyAccentHex, false, true
+	}
+	return DefaultAccentHex, false, false
 }
 
 var (
@@ -401,7 +407,11 @@ func injectInitialTheme(data []byte, effectiveTheme string) []byte {
 func injectInitialAccent(data []byte, effectiveAccent string, explicit, legacy bool) []byte {
 	norm, ok := NormalizeAccentHex(effectiveAccent)
 	if !ok {
-		norm = DefaultAccentHex
+		if legacy {
+			norm = LegacyAccentHex
+		} else {
+			norm = DefaultAccentHex
+		}
 	}
 	expAttr := "0"
 	if explicit {

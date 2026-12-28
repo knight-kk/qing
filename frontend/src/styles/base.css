@@ -32,10 +32,6 @@
   /* 字面量（路径 / 命令 / 代码 / PEM）：一律可复制 */
   code,kbd,samp,pre{user-select:text;-webkit-user-select:text}
 
-  /* ---------- 数值等宽工具类（DESIGN.md：ID / 状态码 / 耗时 / 字节数 / 计数器） ---------- */
-  .tabular-nums{font-variant-numeric:tabular-nums}
-  .mono-num{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
-
   /* ---------- 滚动条：统一 8px + thumb 默认恒透明 ----------
      --sb-thumb 在 CSS 里从不赋值 ⇒ 滚动条常驻不可见；「可见」滚动条 = .sb-fade 机制：
      @property 注册的 --sb-fade-y/-x 做 <color> 过渡，滚动时 JS 加/移 .sb-shown-* 淡入淡出。

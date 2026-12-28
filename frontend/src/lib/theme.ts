@@ -18,7 +18,22 @@ import { defineSignal, stringCodec } from './xwin';
 
 const THEME_KEY = 'qing.theme';
 const ACCENT_KEY = 'qing.accent';
-const ACCENT_DEFAULT = '#0066ff';
+const ACCENT_DEFAULT = '#38bdf8';
+const ACCENT_LEGACY_DEFAULT = '#fcb334';
+
+function hasLegacyQingLocalStorage(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('qing.') && k !== ACCENT_KEY) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+const HAD_LEGACY_LS = hasLegacyQingLocalStorage();
 
 // ---------- 代码配色（bootCodeTheme / applyCodeTheme，移植自 caption_theme_edx.js:1025-1075） ----------
 
@@ -68,7 +83,7 @@ function bootCodeTheme(): void {
 
 const UI_FONT_KEY = 'qing.uifont';
 const UI_FONT_DEFAULT_STACK =
-  '"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
+  '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 const UI_FONT_SYSTEM_STACK =
   'system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 
@@ -222,97 +237,12 @@ function adaptiveAccentText(hex: string, dark: boolean): string {
   return rgb2hex(best);
 }
 
-function ensureContrast(hex: string, bgHex: string, target: number, lighten: boolean): string {
-  const c = hex2rgb(hex);
-  const bg = hex2rgb(bgHex);
-  if (!c || !bg) return hex;
-  if (contrastRatio(c, bg) >= target) return hex;
-  const hsl = rgb2hsl(c);
-  const sat = lighten
-    ? hsl[1] > 0.08
-      ? Math.min(0.92, hsl[1] * 0.95)
-      : hsl[1]
-    : hsl[1] > 0.08
-      ? Math.min(1, hsl[1] * 1.06)
-      : hsl[1];
-  let lo = lighten ? hsl[2] : 0.08;
-  let hi = lighten ? 0.94 : hsl[2];
-  let best = hsl2rgb(hsl[0], sat, lighten ? hi : lo);
-  for (let i = 0; i < 16; i++) {
-    const mid = (lo + hi) / 2;
-    const cand = hsl2rgb(hsl[0], sat, mid);
-    if (contrastRatio(cand, bg) >= target) {
-      best = cand;
-      if (lighten) hi = mid;
-      else lo = mid;
-    } else {
-      if (lighten) lo = mid;
-      else hi = mid;
-    }
-  }
-  return rgb2hex(best);
-}
-
-function pickInkOn(hex: string): string {
-  const c = hex2rgb(hex);
-  if (!c) return '#090c12';
-  const lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-  return lum > 170 ? '#090c12' : '#ffffff';
-}
-
-interface PrimaryTokens {
-  brandAccent: string;
-  primary: string;
-  onPrimary: string;
-  primaryContainer: string;
-  onPrimaryContainer: string;
-  btnPriHover: string;
-  btnPriActive: string;
-}
-
-function computePrimaryTokens(c: string, dark: boolean): PrimaryTokens {
-  if (c === ACCENT_DEFAULT) {
-    if (dark) {
-      return {
-        brandAccent: '#0066ff',
-        primary: '#5e9bff',
-        onPrimary: '#001b4d',
-        primaryContainer: '#0f2547',
-        onPrimaryContainer: '#c7deff',
-        btnPriHover: '#78acff',
-        btnPriActive: '#4789f5',
-      };
-    }
-    return {
-      brandAccent: '#0066ff',
-      primary: '#0050cb',
-      onPrimary: '#ffffff',
-      primaryContainer: '#e8f1ff',
-      onPrimaryContainer: '#002b75',
-      btnPriHover: '#0044b0',
-      btnPriActive: '#003894',
-    };
-  }
-  const primary = dark
-    ? ensureContrast(c, '#090c12', 4.5, true)
-    : ensureContrast(c, '#ffffff', 2.3, false);
-  const onPrimary = pickInkOn(primary);
-  const primaryContainer = dark ? mixRgb(c, '#090c12', 0.2) : mixRgb(c, '#ffffff', 0.12);
-  const onPrimaryContainer = ensureContrast(c, primaryContainer, 7.0, dark);
-  return {
-    brandAccent: c,
-    primary,
-    onPrimary,
-    primaryContainer,
-    onPrimaryContainer,
-    btnPriHover: dark ? shade(primary, 0.12) : shade(primary, -0.07),
-    btnPriActive: dark ? shade(primary, -0.09) : shade(primary, -0.14),
-  };
-}
-
-/** 强调色当底色时，其上文字该用深色还是白色（按感知亮度 YIQ luma） */
+/** 强调色当底色时，其上文字该用深色还是白色（按亮度；浅强调色→深字，避免发淡） */
 function inkTextOn(hex: string): string {
-  return pickInkOn(hex);
+  const c = hex2rgb(hex);
+  if (!c) return '#1c1c1c';
+  const lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+  return lum > 150 ? '#1c1c1c' : '#ffffff';
 }
 
 // ---------- 强调色应用（applyAccent，逐字移植） ----------
@@ -325,22 +255,16 @@ export function applyAccent(hex: string, persist: boolean): void {
   const c = hex2rgb(hex) ? '#' + String(hex).replace('#', '').toLowerCase() : ACCENT_DEFAULT;
   const dark = !document.body.classList.contains('light');
   const bg = dark ? '#2b2b2b' : '#ffffff';
-  const pt = computePrimaryTokens(c, dark);
-  const accText = c === ACCENT_DEFAULT ? pt.primary : adaptiveAccentText(c, dark);
+  const accText = adaptiveAccentText(c, dark);
   const rootSt = document.documentElement ? document.documentElement.style : null;
   const st = document.body ? document.body.style : null;
   const setVar = (k: string, v: string): void => {
     if (rootSt) rootSt.setProperty(k, v);
     if (st) st.setProperty(k, v);
   };
-  setVar('--brand-accent', pt.brandAccent);
-  setVar('--primary', pt.primary);
-  setVar('--on-primary', pt.onPrimary);
-  setVar('--primary-container', pt.primaryContainer);
-  setVar('--on-primary-container', pt.onPrimaryContainer);
   setVar('--accent', c);
   setVar('--accent2', dark ? shade(c, 0.08) : shade(c, -0.07));
-  // 强调色当文字色：默认电光蓝对齐 DESIGN.md primary，其余宽松保原色自适应
+  // 强调色当文字色：宽松保原色自适应（避免二次加深发黑，仅救极浅/极暗色）
   setVar('--accent-text', accText);
   setVar('--sel', dark ? mixRgb(c, '#2b2b2b', 0.26) : mixRgb(c, '#ffffff', 0.22));
   setVar('--chipbg', mixRgb(c, bg, 0.16));
@@ -350,16 +274,15 @@ export function applyAccent(hex: string, persist: boolean): void {
   setVar('--hitbg', mixRgb(c, bg, 0.4));
   setVar('--hitfg', dark ? '#dfdfe0' : '#575859');
   // 半透明强调色（焦点光晕这类"只要 alpha 不要叠底"的场景）
-  const rgb = hex2rgb(c) ?? [0, 102, 255];
+  const rgb = hex2rgb(c) ?? [56, 189, 248];
   setVar('--accent-a15', 'rgba(' + rgb.join(',') + ',.15)');
   setVar('--accent-a10', 'rgba(' + rgb.join(',') + ',.10)');
   const ink = inkTextOn(c);
   setVar('--accent-ink', ink); // 强调色底上的文字色（菜单悬停用）
-  setVar('--badge-on-accent-fg', ink);
-  setVar('--btn-pri-solid', pt.primary);
-  setVar('--btn-pri-solid-hover', pt.btnPriHover);
-  setVar('--btn-pri-solid-active', pt.btnPriActive);
-  setVar('--btn-pri-ink', pt.onPrimary);
+  setVar('--btn-pri-solid', c);
+  setVar('--btn-pri-solid-hover', dark ? shade(c, 0.12) : shade(c, -0.07));
+  setVar('--btn-pri-solid-active', dark ? shade(c, -0.09) : shade(c, -0.14));
+  setVar('--btn-pri-ink', ink);
   setVar('--list-sel', dark ? mixRgb(c, '#2b2b2b', 0.2) : mixRgb(c, '#ffffff', 0.13));
   setVar(
     '--list-sel-press',
@@ -414,6 +337,9 @@ function initAccent(): void {
   let persistLocal = false;
   if (ssr.explicit && ssr.accent) {
     fallback = ssr.accent;
+    persistLocal = true;
+  } else if (ssr.legacy || HAD_LEGACY_LS) {
+    fallback = ACCENT_LEGACY_DEFAULT;
     persistLocal = true;
   } else {
     fallback = ACCENT_DEFAULT;

@@ -858,16 +858,7 @@ function syncKindBar(animate){
     });
     const clearBtn = bar.querySelector('[data-qfclear]');
     if(clearBtn) clearBtn.disabled = qfIsEmpty();
-    syncFindToggleBtn();
   });
-}
-
-function syncFindToggleBtn(){
-  const btn = document.getElementById('btnToggleFind');
-  if(!btn) return;
-  const open = !!(state && state.findRowsOpen);
-  btn.classList.toggle('is-active', open);
-  btn.setAttribute('aria-pressed', open ? 'true' : 'false');
 }
 
 function renderKindBar(){
@@ -877,17 +868,11 @@ function renderKindBar(){
   if(window.QMSEL) QMSEL.close();
   // 原地更新分支：结构已存在时直接更新标签文案与提示，避免切语言/切 Tab 时整栏销毁重建闪烁，
   // 且字数变化时复用 animateKindWidths 平滑伸缩宽度（对齐全局 --m-base / --ease-move 动效）。
-  const existingFindBtn = bar.querySelector('#btnToggleFind');
   const existingGroupBtns = Array.from(bar.querySelectorAll('.kind-filter-btn[data-qfgroup]'));
   const existingClearBtn = bar.querySelector('[data-qfclear]');
   const existingSavedBtn = bar.querySelector('[data-qfsaved-btn]');
   const existingSaveBtn = bar.querySelector('[data-qfsave]');
-  if(existingFindBtn && existingGroupBtns.length === KIND_QF_GROUPS.length && existingClearBtn && existingSavedBtn && existingSaveBtn){
-    const searchTip = QI18N.t('common.search');
-    existingFindBtn.setAttribute('data-tip', searchTip);
-    existingFindBtn.setAttribute('aria-label', searchTip);
-    const findKey = (window.QSC && typeof QSC.getTextPlain === 'function') ? QSC.getTextPlain('flow.find') : 'Ctrl+F';
-    if(findKey) existingFindBtn.setAttribute('data-tip-k', findKey);
+  if(existingGroupBtns.length === KIND_QF_GROUPS.length && existingClearBtn && existingSavedBtn && existingSaveBtn){
     const allBtns = Array.from(bar.querySelectorAll('.kind-filter-btn'));
     const animateResize = !!window.__qingLangSwitching && !kindMotionReduced();
     const beforeW = animateResize ? allBtns.map(b => b.getBoundingClientRect().width) : null;
@@ -923,13 +908,7 @@ function renderKindBar(){
   const focusSaved = !!(focused && focused.dataset.qfsavedBtn);
   const prevLeft = bar.querySelector('.kindbar-left');
   const scroll = prevLeft ? prevLeft.scrollLeft : 0;
-  const searchTip = QI18N.t('common.search');
-  const findKey = (window.QSC && typeof QSC.getTextPlain === 'function') ? QSC.getTextPlain('flow.find') : 'Ctrl+F';
-  let html = `<button type="button" class="qicon sm kind-find-btn${state.findRowsOpen ? ' is-active' : ''}" id="btnToggleFind" aria-pressed="${state.findRowsOpen ? 'true' : 'false'}" aria-controls="findRows" aria-label="${esc(searchTip)}" data-tip="${esc(searchTip)}"${findKey ? ` data-tip-k="${esc(findKey)}"` : ''}>`
-    + `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ui_search"/></svg>`
-    + `</button>`
-    + `<span class="ksep kind-find-sep" aria-hidden="true"></span>`;
-  html += '<div class="kindbar-left">';
+  let html = '<div class="kindbar-left">';
   KIND_QF_GROUPS.forEach(([g, title]) => {
     html += `<span class="kind-dd-anchor">`
       + `<button type="button" class="qsel-btn kind-filter-btn" data-qfgroup="${g}" aria-haspopup="listbox" aria-expanded="false" aria-controls="qmselPop" aria-label="${esc(QI18N.t('ms.filter_aria', { title: title }))}">`
@@ -949,13 +928,6 @@ function renderKindBar(){
   html += '<button type="button" class="btn sm kind-save-btn" data-qfsave="1" data-tip="' + esc(window.QPLAT && QPLAT.formatShortcutText ? QPLAT.formatShortcutText(QI18N.t('ms.save_cond_tip')) : QI18N.t('ms.save_cond_tip')) + '">' + esc(QI18N.t('ms.save_cond')) + '</button>';
   html += '</div>';
   bar.innerHTML = html;
-  const findBtn = bar.querySelector('#btnToggleFind');
-  if(findBtn){
-    findBtn.onclick = (ev) => {
-      ev.stopPropagation();
-      toggleListFind();
-    };
-  }
   const leftBox = bar.querySelector('.kindbar-left');
   if(leftBox){
     bindHorizontalWheel(leftBox);
@@ -1247,15 +1219,13 @@ function applyListFind(){}
 
 function renderFindRows(){
   const box = $('#findRows');
-  if(!box){ syncFindToggleBtn(); return; }
+  if(!box) return;
   if(!state.findRowsOpen){
     // 收起交由 CSS .findrows[hidden] 的真实高度 + allow-discrete 过渡平滑收拢（不立刻清空 innerHTML，避免退场变空闪）
     box.hidden = true;
-    syncFindToggleBtn();
     return;
   }
   box.hidden = false;
-  syncFindToggleBtn();
   // （需求③）：开着就必须**至少一条**条件行，否则会留下一段只有 padding 的空白条；
   // 而 Ctrl+F（openListFind）见「已打开」就不会重建它 ⇒ 搜索框唤不出来。
   if(!(state.findRules || []).length) state.findRules = [newFindRule()];
@@ -1295,7 +1265,7 @@ function renderFindRow(r, i){
         // 2026-10-30（需求4）：有 2 条以上条件时，**第一行**的「＋」换成「或」开关；
         // 打开后条件之间改成「任一命中」（见 passFindRulesAny），其余行仍保留「＋」继续加条件。
         ? `<button class="fr-btn${state.findOrMode ? ' on' : ''}" type="button" data-or="1" data-tip="${esc(QI18N.t('ms.or_mode_tip'))}">${qSvg('ic_editor_or')}</button>`
-        : `<button class="fr-btn" type="button" data-add="1"${atMax ? ' disabled' : ''} data-tip="${esc(atMax ? QI18N.t('ms.max_rules_tip', { max: FIND_MAX_RULES }) : QI18N.t('ms.add_cond_tip'))}">${qSvg('ic_action_add')}</button>`}
+        : `<button class="fr-btn" type="button" data-add="1"${atMax ? ' disabled' : ''} data-tip="${esc(atMax ? QI18N.t('ms.max_rules_tip', { max: FIND_MAX_RULES }) : QI18N.t('ms.add_cond_tip'))}">＋</button>`}
     </div>
   </div>`;
 }
@@ -1800,19 +1770,7 @@ function bindFindRowEvents(){
     const op = row.querySelector('.fr-op');
     if(op) op.onchange = () => { r.op = op.value; onFindRuleChange(); };
     const inp = row.querySelector('.fr-input');
-    if(inp){
-      inp.oninput = () => { r.value = inp.value; onFindRuleChange(); };
-      inp.onkeydown = (e) => {
-        if(e.key === 'Escape'){
-          const v = String(inp.value || '').trim();
-          if(v){
-            e.preventDefault();
-            e.stopPropagation();
-            inp.blur();
-          }
-        }
-      };
-    }
+    if(inp) inp.oninput = () => { r.value = inp.value; onFindRuleChange(); };
     const pick = row.querySelector('[data-pick]');
     if(pick){
       pick.onclick = (e) => { e.stopPropagation(); openFindPicker(pick, r); };

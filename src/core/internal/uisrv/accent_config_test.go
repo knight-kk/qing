@@ -35,7 +35,7 @@ func TestNormalizeAccentHex(t *testing.T) {
 }
 
 func TestAccentDefaultsAndLegacyLock(t *testing.T) {
-	// 1. 全新安装（无 config.json）：默认电光科技蓝 #0066ff
+	// 1. 全新安装（无 config.json）：默认天空蓝 #38bdf8
 	freshDir := t.TempDir()
 	fresh := newConfigServerIn(t, freshDir)
 	if got := fresh.EffectiveAccentOrDefault(); got != DefaultAccentHex {
@@ -53,14 +53,14 @@ func TestAccentDefaultsAndLegacyLock(t *testing.T) {
 		t.Fatalf("fresh GET /api/theme = %v", out)
 	}
 
-	// 2. 老配置文件（存在 config.json 但无 accent 键）：统一默认电光科技蓝 #0066ff
+	// 2. 老配置文件（存在 config.json 但无 accent 键）：严格锁定旧默认琥珀黄 #fcb334
 	legacyDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(legacyDir, "config.json"), []byte(`{"theme":"light"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	legacy := newConfigServerIn(t, legacyDir)
-	if got := legacy.EffectiveAccentOrDefault(); got != DefaultAccentHex {
-		t.Fatalf("legacy accent = %q, want %q", got, DefaultAccentHex)
+	if got := legacy.EffectiveAccentOrDefault(); got != LegacyAccentHex {
+		t.Fatalf("legacy accent = %q, want %q", got, LegacyAccentHex)
 	}
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/theme", nil)
@@ -70,21 +70,21 @@ func TestAccentDefaultsAndLegacyLock(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if out["accent"] != DefaultAccentHex || out["accentExplicit"] != false || out["legacyConfig"] != true {
+	if out["accent"] != LegacyAccentHex || out["accentExplicit"] != false || out["legacyConfig"] != true {
 		t.Fatalf("legacy GET /api/theme = %v", out)
 	}
 
-	// 3. 损坏的老配置/非法 accent 值：回退到默认电光科技蓝 #0066ff
+	// 3. 损坏的老配置/非法 accent 值：回退到旧默认琥珀黄 #fcb334
 	badAccDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(badAccDir, "config.json"), []byte(`{"theme":"dark","accent":"not-a-color"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	badAcc := newConfigServerIn(t, badAccDir)
-	if got := badAcc.EffectiveAccentOrDefault(); got != DefaultAccentHex {
-		t.Fatalf("invalid accent in legacy config = %q, want %q", got, DefaultAccentHex)
+	if got := badAcc.EffectiveAccentOrDefault(); got != LegacyAccentHex {
+		t.Fatalf("invalid accent in legacy config = %q, want %q", got, LegacyAccentHex)
 	}
 
-	// 4. 显式配置合法 accent（含短格式 #3af 与琥珀黄 #fcb334）
+	// 4. 显式配置合法 accent（含短格式 #3af）
 	expDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(expDir, "config.json"), []byte(`{"theme":"light","accent":"#3AF"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -92,14 +92,6 @@ func TestAccentDefaultsAndLegacyLock(t *testing.T) {
 	exp := newConfigServerIn(t, expDir)
 	if got := exp.EffectiveAccentOrDefault(); got != "#33aaff" {
 		t.Fatalf("explicit accent = %q, want #33aaff", got)
-	}
-	amberDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(amberDir, "config.json"), []byte(`{"theme":"light","accent":"#fcb334"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	amber := newConfigServerIn(t, amberDir)
-	if got := amber.EffectiveAccentOrDefault(); got != "#fcb334" {
-		t.Fatalf("explicit amber accent = %q, want #fcb334", got)
 	}
 }
 
@@ -172,8 +164,8 @@ func TestInjectInitialAccent_SSR(t *testing.T) {
 		t.Fatalf("render fresh: %v", err)
 	}
 	html := string(htmlBytes)
-	if !strings.Contains(html, `<meta name="qing-ssr-accent" content="`+DefaultAccentHex+`" data-explicit="0" data-legacy="0">`) {
-		t.Errorf("fresh SSR html missing default accent meta (%s)", DefaultAccentHex)
+	if !strings.Contains(html, `<meta name="qing-ssr-accent" content="#38bdf8" data-explicit="0" data-legacy="0">`) {
+		t.Errorf("fresh SSR html missing default sky accent meta")
 	}
 	if strings.Contains(html, `--boot-ac`) {
 		t.Errorf("fresh SSR html should not bind boot spinner to accent")
@@ -221,12 +213,6 @@ func TestAccentDerivedTokensNotPinnedToRootDefault(t *testing.T) {
 		"document.body.style",
 		"rootSt.setProperty(k, v)",
 		"st.setProperty(k, v)",
-		"'--brand-accent'",
-		"'--primary'",
-		"'--on-primary'",
-		"'--primary-container'",
-		"'--on-primary-container'",
-		"'--badge-on-accent-fg'",
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("child_shared.js applyAccent missing %q", want)

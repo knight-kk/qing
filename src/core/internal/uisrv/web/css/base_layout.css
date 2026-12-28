@@ -38,7 +38,7 @@ body.zen #histSplitter{display:none}
   .menubar{
     position:relative;
     display:flex; align-items:stretch; height:36px; padding:0 0 0 6px;
-    background:var(--surface-lowest); border-bottom:1px solid var(--outline-variant); flex:0 0 auto;
+    background:var(--surface-1); border-bottom:1px solid var(--hairline); flex:0 0 auto;
     -webkit-user-select:none;user-select:none; z-index:var(--z-panel); cursor:default;
   }
   /* 缺陷修复：任一蒙版打开时，顶栏不得再参与命中。
@@ -50,18 +50,8 @@ body.zen #histSplitter{display:none}
   .menubar-left{display:flex;align-items:center;gap:2px;flex:0 0 auto}
   .menubar-right{flex:0 0 auto;display:flex;align-items:stretch;margin-left:auto}
   .menubar-right[hidden]{display:none}
-  .menubar-ver{
-    display:inline-flex;align-items:center;align-self:center;
-    margin-left:auto;margin-right:12px;padding:1px 7px;
-    border-radius:var(--r-pill);
-    font-family:var(--font-mono);font-size:11px;line-height:18px;
-    color:var(--on-surface-variant);font-variant-numeric:tabular-nums;
-    white-space:nowrap;pointer-events:none;
-  }
-  .menubar-ver[hidden]{display:none}
-  .menubar-ver:not([hidden]) ~ .menubar-right{margin-left:0}
   html.mac-shell .menubar{padding-left:78px}
-  html.mac-shell .menubar .mb-icon,html.mac-shell #winControls,html.mac-shell .menubar-ver{display:none}
+  html.mac-shell .menubar .mb-icon,html.mac-shell #winControls{display:none}
   html.mac-shell .menubar .menubar-left,
   html.mac-shell #menuDrop,
   html.mac-shell #menuSub,
@@ -159,10 +149,9 @@ body.zen #histSplitter{display:none}
 
   /* ---------- 顶栏 ---------- */
   .topbar{
-    display:flex; align-items:center; gap:8px;
-    min-height:44px; padding:8px 16px;
-    background:var(--surface-low); border-bottom:1px solid var(--outline-variant);
-    flex-wrap:nowrap; flex:0 0 auto;
+    display:flex; align-items:center; gap:12px;
+    min-height:42px; padding:0 14px; background:var(--bg); border-bottom:1px solid var(--line); flex-wrap:wrap;
+    flex:0 0 auto;   /* 窄窗允许折行（白盒回归 D1）；底部分隔线让工具条与列表分开 */
   }
 
 
@@ -234,6 +223,7 @@ body.zen #histSplitter{display:none}
   /* j版：水平/垂直布局只影响「会话详情浮窗」的停靠与内部方向；
      工具轨 / 历史面板 / 会话列表在两种布局下恒定：永远纵向全高、永远靠左。 */
   .bodyrow{flex:1;display:flex;flex-direction:row;min-width:0;min-height:0}
+  .appcol{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   .main{flex:1;display:flex;flex-direction:row;min-height:0;position:relative;overflow:hidden}
   .listcol{display:flex;flex-direction:row;flex:1 1 auto;min-width:0;min-height:0;align-items:stretch;overflow:hidden}
 
@@ -242,7 +232,7 @@ body.zen #histSplitter{display:none}
      定位几何挂在 .detailpane 本身，摘 .open 播 allow-discrete 退场过渡期间不失位。 */
   .detailpane{
     display:none;flex-direction:column;position:absolute;z-index:var(--z-sticky);
-    background:transparent;min-width:0;min-height:0;contain:layout style;
+    background:var(--bg);min-width:0;min-height:0;contain:layout style;
   }
   /* 浮层内部方向（仅此处随布局切换）：
      水平布局（详情靠右）→  请求在上、响应在下；
@@ -269,10 +259,10 @@ body.zen #histSplitter{display:none}
   /* 详情浮窗边缘拖线热区（左缘竖线=水平布局调宽；上缘横线=垂直布局调高） */
   .det-edge{position:absolute;z-index:calc(var(--z-sticky) + 1);display:none;background:transparent}
   .det-edge::before{content:"";position:absolute;background:var(--accent);border-radius:0;opacity:0;pointer-events:none;transition:opacity var(--m-micro) var(--ease-enter)}
-  .main[data-layout="horizontal"] #detEdgeL{display:block;left:-8px;top:0;bottom:0;width:8px;cursor:col-resize}
+  .main[data-layout="horizontal"] #detEdgeL{display:block;left:-4px;top:0;bottom:0;width:7px;cursor:col-resize}
   .main[data-layout="horizontal"] #detEdgeL::before{left:50%;top:0;bottom:0;width:2px;transform:translateX(-50%)}
   .main[data-layout="horizontal"] #detEdgeL.drag::before{opacity:1}
-  .main[data-layout="vertical"] #detEdgeT{display:block;left:0;right:0;top:-8px;height:8px;cursor:row-resize}
+  .main[data-layout="vertical"] #detEdgeT{display:block;left:0;right:0;top:-4px;height:7px;cursor:row-resize}
   .main[data-layout="vertical"] #detEdgeT::before{top:50%;left:0;right:0;height:2px;transform:translateY(-50%)}
   .main[data-layout="vertical"] #detEdgeT.drag::before{opacity:1}
   /* 浮层标题条：仅展示当前会话与关闭按钮（不支持拖动；Esc 亦可关闭） */
@@ -422,21 +412,24 @@ body.zen #histSplitter{display:none}
   #flowBody td{font-family:var(--font-ui);font-size:var(--fs-2);font-weight:350;font-variant-numeric:tabular-nums}
   #flowBody .m{background:none;color:inherit;font:inherit;font-weight:inherit;letter-spacing:0;padding:0}
   #flowBody .fico{color:var(--fg2)}
-  /* 首页抓包列表选中态（DESIGN.md）：
-     统一使用微妙 --primary-container 淡底 + 左侧 2px --brand-accent 强调细条，取代实心色块。 */
-  #flowBody tr.sel,#flowBody tr.multi,#flowBody tr.find-hit.sel{background-color:var(--primary-container)}
-  #flowBody tr.sel td,#flowBody tr.multi td,#flowBody tr.find-hit.sel td{background-color:transparent;color:var(--on-primary-container);border-bottom-color:var(--outline-variant)}
-  #flowBody tr.sel .fico,#flowBody tr.multi .fico,#flowBody tr.sel .cell-interceptor .fico,#flowBody tr.multi .cell-interceptor .fico{color:var(--on-primary-container)}
-  #flowBody tr.sel td:first-child,#flowBody tr.multi td:first-child,#flowBody tr.find-hit.sel td:first-child{box-shadow:inset 2px 0 0 var(--brand-accent)}
-  #flowBody tr.sel .rdot,#flowBody tr.multi .rdot{box-shadow:none}
-  #flowBody tr.sel .rdot-tunnel,#flowBody tr.multi .rdot-tunnel{border-color:var(--on-primary-container);box-shadow:none}
-  /* 失焦态（点击列表外任意区域/输入聚焦/窗口失焦）：保留同一淡化底 + 左侧强调细条 */
-  #flowBody.sel-dimmed tr.sel,#flowBody.sel-dimmed tr.multi,#flowBody.sel-dimmed tr.find-hit.sel{background-color:var(--primary-container)}
-  #flowBody.sel-dimmed tr.sel td,#flowBody.sel-dimmed tr.multi td,#flowBody.sel-dimmed tr.find-hit.sel td{background-color:transparent;color:var(--on-primary-container);border-bottom-color:var(--outline-variant)}
-  #flowBody.sel-dimmed tr.sel .fico,#flowBody.sel-dimmed tr.multi .fico,#flowBody.sel-dimmed tr.sel .cell-interceptor .fico,#flowBody.sel-dimmed tr.multi .cell-interceptor .fico{color:var(--on-primary-container)}
+  /* 首页抓包列表四态选中规范：
+     1. 选中（聚焦）：实心强调色底 var(--accent) + 反色字 var(--accent-ink)
+     2. 失焦（#flowBody.sel-dimmed）：强调色+淡化底 var(--list-sel) + 左侧强调细条
+     3. 点击未松开（:active:hover，见 detail_rules.css）：统一中性底 var(--btn-press) + 正常字色
+     4. 未选中：无底色 */
+  #flowBody tr.sel,#flowBody tr.multi,#flowBody tr.find-hit.sel{background-color:var(--accent)}
+  #flowBody tr.sel td,#flowBody tr.multi td,#flowBody tr.find-hit.sel td{background-color:transparent;color:var(--accent-ink);border-bottom-color:color-mix(in srgb, var(--accent-ink) 14%, transparent)}
+  #flowBody tr.sel .fico,#flowBody tr.multi .fico,#flowBody tr.sel .cell-interceptor .fico,#flowBody tr.multi .cell-interceptor .fico{color:var(--accent-ink)}
+  #flowBody tr.sel td:first-child,#flowBody tr.multi td:first-child,#flowBody tr.find-hit.sel td:first-child{box-shadow:none}
+  #flowBody tr.sel .rdot,#flowBody tr.multi .rdot{box-shadow:0 0 0 1.5px var(--tbl-sel-ink)}
+  #flowBody tr.sel .rdot-tunnel,#flowBody tr.multi .rdot-tunnel{border-color:var(--tbl-sel-ink);box-shadow:none}
+  /* 失焦态（点击列表外任意区域/输入聚焦/窗口失焦）：保留选中但降为「强调色+淡化」+ 左侧强调细条 */
+  #flowBody.sel-dimmed tr.sel,#flowBody.sel-dimmed tr.multi,#flowBody.sel-dimmed tr.find-hit.sel{background-color:var(--list-sel)}
+  #flowBody.sel-dimmed tr.sel td,#flowBody.sel-dimmed tr.multi td,#flowBody.sel-dimmed tr.find-hit.sel td{background-color:transparent;color:var(--list-sel-ink);border-bottom-color:var(--list-sel-line)}
+  #flowBody.sel-dimmed tr.sel .fico,#flowBody.sel-dimmed tr.multi .fico,#flowBody.sel-dimmed tr.sel .cell-interceptor .fico,#flowBody.sel-dimmed tr.multi .cell-interceptor .fico{color:var(--list-sel-ink)}
   #flowBody.sel-dimmed tr.sel .rdot,#flowBody.sel-dimmed tr.multi .rdot{box-shadow:none}
   #flowBody.sel-dimmed tr.sel .rdot-tunnel,#flowBody.sel-dimmed tr.multi .rdot-tunnel{border-color:var(--rdot-tunnel)}
-  #flowBody.sel-dimmed tr.sel td:first-child,#flowBody.sel-dimmed tr.multi td:first-child,#flowBody.sel-dimmed tr.find-hit.sel td:first-child{box-shadow:inset 2px 0 0 var(--brand-accent)}
+  #flowBody.sel-dimmed tr.sel td:first-child,#flowBody.sel-dimmed tr.multi td:first-child,#flowBody.sel-dimmed tr.find-hit.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 
   .path{color:var(--fg)}
   .host{color:var(--fg2)}
@@ -799,35 +792,16 @@ body.zen #histSplitter{display:none}
   /* ---------- 底部状态栏 ---------- */
   .statusbar{
     position:relative;
-    height:26px;display:flex;align-items:center;gap:14px;padding:0 16px;
-    background:var(--surface-lowest);border-top:1px solid var(--outline-variant);
-    font-size:var(--fs-1);color:var(--on-surface-variant);flex:0 0 auto;
+    height:26px;display:flex;align-items:center;gap:16px;padding:0 14px;
+    background:var(--bg);border-top:1px solid var(--hairline);font-size:var(--fs-1);color:var(--fg3);flex:0 0 auto;
     font-variant-numeric:tabular-nums;
   }
   /* 状态栏中间：当前列表的「共 N 项（选择 M 项）」—— 绝对居中，不受左右内容宽度影响 */
   .statusbar .st-center{
     position:absolute;left:50%;transform:translateX(-50%);
-    white-space:nowrap;color:var(--on-surface-variant);pointer-events:none;font-variant-numeric:tabular-nums;
+    white-space:nowrap;color:var(--fg3);pointer-events:none;font-variant-numeric:tabular-nums;
   }
-  .statusbar .st-center b{color:var(--primary);font-weight:600}
-  .statusbar .st-right{
-    margin-left:auto;display:inline-flex;align-items:center;gap:10px;
-    white-space:nowrap;min-width:0;
-  }
-  .statusbar .st-ssl{
-    display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;
-    color:var(--on-surface-variant);
-  }
-  .statusbar .st-ssl .st-ssl-dot{
-    width:6px;height:6px;border-radius:var(--r-pill);background:var(--outline);flex:0 0 auto;
-  }
-  .statusbar .st-ssl.is-on{color:var(--success)}
-  .statusbar .st-ssl.is-on .st-ssl-dot{background:var(--success)}
-  .statusbar .st-sep{width:1px;height:12px;background:var(--outline-variant);flex:0 0 auto}
-  .statusbar .st-proto{
-    font-family:var(--font-mono);font-size:11px;color:var(--on-surface-variant);
-    font-variant-numeric:tabular-nums;
-  }
+  .statusbar .st-center b{color:var(--accent-text);font-weight:600}
 
   /* ---------- 规则面板（抽屉） ---------- */
   .overlay{position:fixed;inset:0;background:var(--mask-modal);display:none;z-index:var(--z-drawer)}
@@ -962,8 +936,8 @@ body.zen #histSplitter{display:none}
     .menuitem{padding:4px 7px}
     .statusbar{gap:10px;padding:0 10px}
   }
-  @media (max-width: 900px){
-    .menubar-title,.menubar-ver{display:none}
+  @media (max-width: 780px){
+    .menubar-title{display:none}
   }
   @media (max-height: 600px){
     #certDlg.cert-dlg{height:calc(100vh - 28px);max-height:calc(100vh - 28px)}

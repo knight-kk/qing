@@ -554,7 +554,7 @@ function closeDetail(){
   const wrap = $('.tablewrap');
   const fb = $('#flowBody');
   const stBefore = wrap ? (wrap.scrollTop || 0) : 0;
-  const padB = (lp && state.layout === 'vertical') ? (parseFloat(getComputedStyle(lp).marginBottom) || 0) : 0;
+  const padB = (lp && state.layout === 'vertical') ? (parseFloat(getComputedStyle(lp).paddingBottom) || 0) : 0;
 
   if(lp) lp.classList.add('det-closing');
   applyListDock();
@@ -618,9 +618,10 @@ function closeDetailForRemoved(ids){
 // 不碰 scrollTop，浏览器在容器尺寸变化时也不会主动滚动，除非滚动位置越界被 clamp）。
 // 早期版本试过「让位量只减不增」（列表长度不跟随拖动），用户否掉了。
 //
-// 做法：给 **#listPane** 加动态外边距（marginRight / marginBottom = detailPx + 8px）。
-// 这样 .listpane 的圆角卡片本身会真实收窄并闭合，与 #detailPane 之间露出 8px (--gutter-xs)
-// 的 --surface-canvas 空间留白，而左侧工作台/历史面板仍保持全高不变。
+// 做法：给 **#listPane** 加动态内边距。详情是 absolute 定位的浮层，内边距不会挪动它，
+// 只会把列表可视区（.tablewrap）从对应一侧收窄。
+// 为什么加在 #listPane 而不是 #mainArea：详情只覆盖列表区，
+// 左侧历史面板不在覆盖范围内，加在 mainArea 上会把历史面板一起压短。
 function applyListDock(mrect, opts){
   const lp = $('#listPane'), m = $('#mainArea');
   const skipFiller = !!(opts && opts.skipFiller);
@@ -629,8 +630,6 @@ function applyListDock(mrect, opts){
   // 最大化时详情本就铺满主区 —— 此时不能让位，否则列表宽度会被压到 0
   const docked = state.detailOpen && !solo && !state.detailMax;
   if(!docked){
-    if(lp.style.marginRight) lp.style.marginRight = '';
-    if(lp.style.marginBottom) lp.style.marginBottom = '';
     if(lp.style.paddingRight) lp.style.paddingRight = '';
     if(lp.style.paddingBottom) lp.style.paddingBottom = '';
     if(!skipFiller) syncFlowFillerWidth();
@@ -639,17 +638,14 @@ function applyListDock(mrect, opts){
   const r = mrect || m.getBoundingClientRect();
   const vertical = state.layout === 'vertical';
   // 详情尺寸 = 主区尺寸 × 百分比（与 syncDetailGeom 写入的 % 同源），
-  // 额外留出 --gutter-xs (8px) 作为卡片间距。
+  // 所以内边距取同一个值，列表边界就正好贴在详情边缘。
   const pct = vertical ? state.detailH : state.detailW;
-  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter-xs')) || 8;
   const px = Math.max(0, Math.round((vertical ? r.height : r.width) * pct / 100));
-  const marginRight  = vertical ? '0px' : (px + gap) + 'px';
-  const marginBottom = vertical ? (px + gap) + 'px' : '0px';
-  if(lp.style.paddingRight) lp.style.paddingRight = '';
-  if(lp.style.paddingBottom) lp.style.paddingBottom = '';
+  const padRight  = vertical ? '0px' : px + 'px';
+  const padBottom = vertical ? px + 'px' : '0px';
   // 只在值变化时写，避免每帧无谓触发 ResizeObserver
-  if(lp.style.marginRight !== marginRight) lp.style.marginRight = marginRight;
-  if(lp.style.marginBottom !== marginBottom) lp.style.marginBottom = marginBottom;
+  if(lp.style.paddingRight !== padRight) lp.style.paddingRight = padRight;
+  if(lp.style.paddingBottom !== padBottom) lp.style.paddingBottom = padBottom;
   if(!skipFiller) syncFlowFillerWidth();   // 列表可视宽度变了，填充列要跟着重算
 }
 

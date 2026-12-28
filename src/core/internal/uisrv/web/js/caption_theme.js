@@ -430,7 +430,7 @@ function initCodeTheme(){
 //  挂不了搜索框），做成与面板风格一致的自定义下拉；位置与行为对齐「代码配色」。
 // ============================================================
 const UI_FONT_KEY = 'qing.uifont';
-const UI_FONT_DEFAULT_STACK = '"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
+const UI_FONT_DEFAULT_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 const UI_FONT_SYSTEM_STACK = 'system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 // 枚举不可用（web 壳 / 壳枚举失败 / 空表）时的精选回退（2026-11-21 定板清单）。
 // family 是 CSS 值（本平台没有该字体时回退链兜底），name 用于展示。

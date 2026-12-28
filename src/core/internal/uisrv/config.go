@@ -43,7 +43,7 @@ type Config struct {
 	AutoDecrypt    bool   `json:"autoDecrypt"`              // 是否自动解密 HTTPS
 	Theme          string `json:"theme"`                    // dark | light | system（用户选择的模式）
 	EffectiveTheme string `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
-	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=默认电光科技蓝 #0066ff）
+	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
 	Locale         string `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
 	Capturing      bool   `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
 

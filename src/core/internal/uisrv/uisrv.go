@@ -81,8 +81,9 @@ type Server struct {
 	// 老配置没有该字段时，沿用旧的"启动即抓包"行为，避免升级后行为突变。
 	autoDebugExplicit bool
 
-	// configExisted / accentExplicit 标记配置文件是否存在以及是否显式保存过合法 accent；
-	// 未显式保存 accent 时统一默认使用 DESIGN.md 电光科技蓝 #0066ff。
+	// configExisted / accentExplicit 用于严格保护老用户默认强调色：
+	// 旧版本未主动换色时不写入 accent，因此磁盘已存在 config.json 且未含合法 accent 时
+	// 视为老用户锁定旧默认琥珀黄 #fcb334，仅全新安装默认使用天空蓝 #38bdf8。
 	configExisted  bool
 	accentExplicit bool
 

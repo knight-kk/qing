@@ -190,7 +190,6 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <button class="menuitem" data-menu="help" data-i18n="menu.help">Help</button>
   </div>
   <div class="menubar-title" id="appTitle">qing</div>
-  <span class="menubar-ver" id="mbCoreVer" hidden></span>
   <div class="menubar-right" id="winControls" hidden>
     <button class="win-btn" id="winMin" type="button" tabindex="-1" data-i18n-tip="win.minimize" data-i18n-aria-label="win.minimize"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><use href="/web/icons/sprite.svg#ic_windows_minimum"/></svg>
     </button>
@@ -456,66 +455,6 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
 </div>
 
-<div class="topbar">
-  <!-- 见 SPEC/ref §10 -->
-  <!-- 见 SPEC/ref §10 -->
-
-  <div class="tb-group tb-listener-pill" id="tbGroupLeft">
-  <div class="pill-capture paused" id="capturePill">
-    <span class="dot-live"></span>
-    <span id="captureText" data-i18n="cap.paused">Paused</span>
-  </div>
-  <!-- 监听地址：面板内连续文字（h 版去掉独立灰底小框） -->
-  <span class="tb-addr" id="captureAddr">127.0.0.1:9000</span>
-
-  <!-- 地址旁小图标：刷新 / 编辑监听配置 -->
-  <button class="qicon" id="btnRefreshAddr" data-i18n-tip="tb.refresh_port" data-tip="Refresh Port" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_refresh"/></svg>
-  </button>
-  <!-- 「编辑监听配置」：改监听端口，弹窗里带「随机」与常用端口快捷项 -->
-  <button class="qicon" id="btnEditPort" data-i18n-tip="tb.edit_listen_cfg" data-tip="Edit Listen Config" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_edit"/></svg>
-  </button>
-  </div><!-- /tbGroupLeft -->
-
-  <!-- 快捷操作图标栏（支持 auto/icon/text 三模式、胶囊分组与自定义弹窗） -->
-  <div class="tb-center" id="tbCenter">
-  <div class="quickbar" id="quickBar" data-display-mode="auto" data-grouped="true">
-    <button class="qicon qicon-ai" id="tbAI" data-i18n-tip="tb.ai" data-tip="AI Actions" data-tip-k="Ctrl+Shift+I" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_ai"/></svg></button>
-    <button class="qicon" id="tbThrottle" data-i18n-tip="rule.speed_disabled" data-tip="Throttling disabled" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_network_throttling"/></svg></button>
-    <button class="qicon" id="tbQr" data-i18n-tip="tb.qr" data-tip="Certificate QR Code" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_device_qrcode"/></svg></button>
-    <button class="qicon" id="tbGateway" data-i18n-tip="tb.gw_off" data-tip="Gateway disabled" data-tip-k="Ctrl+Shift+G" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_gateway"/></svg></button>
-    <button class="qicon" id="tbRewrite" data-i18n-tip="tb.rw_off" data-tip="Rewrite disabled" data-tip-k="Ctrl+Shift+K" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_rewrite"/></svg></button>
-    <button class="qicon" id="tbBreakpoint" data-i18n-tip="tb.bp_off" data-tip="Breakpoint disabled" data-tip-k="Ctrl+Shift+B / Alt+B" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_breakpoint"/></svg></button>
-    <span id="bpPause" data-i18n-tip="tb.bp_pause_tip">
-      <span class="bp-pause-dot"></span>
-      <span data-i18n="cap.btn_pause">Pause</span> <span class="n">0</span>
-    </span>
-    <!-- 拦截器（镜像 / 脚本）：打开独立列表窗口。 -->
-    <button class="qicon" id="tbMirror" data-i18n-tip="tb.mirror_off" data-tip="Mirror disabled" data-tip-k="Ctrl+Shift+M" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbMirrorPath" href="/web/icons/sprite.svg#ic_capture_mirror"/></svg></button>
-    <button class="qicon" id="tbScript" data-i18n-tip="tb.script_off" data-tip="Script disabled" data-tip-k="Shift+Ctrl+Alt+P" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbScriptPath" href="/web/icons/sprite.svg#ic_capture_script"/></svg></button>
-    <!-- MCP 服务器：单击开配置窗口 -->
-    <button class="qicon" id="tbMcp" data-i18n-tip="tb.mcp_none" data-tip="No running MCP servers" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_mcp"/></svg></button>
-    <!-- 二级代理状态图标：单字形，以颜色区分四态：灰=未启用 / 绿=正常 / 橙黄=不可达已降级直连 / 红=不可达失败 -->
-    <button class="qicon" id="tbUpstream" data-i18n-tip="tb.upstream_off_tip" data-tip="Upstream proxy off" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbUpstreamPath" href="/web/icons/sprite.svg#ic_upstream_plane_on"/></svg></button>
-    <button class="qicon badge-x" id="tbSysproxy" data-i18n-tip="tb.sysproxy_off" data-tip="System proxy off" data-tip-k="F12" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbSysproxyPath" href="/web/icons/sprite.svg#ic_state_network_off"/></svg></button>
-    <button class="qicon on" id="tbSsl" data-i18n-tip="tb.ssl_on" data-tip="SSL enabled" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_ssl_proxying"/></svg><span class="q-badge" id="tbSslAbBadge" hidden></span></button>
-  </div>
-  <button class="qicon tb-customize-btn" id="btnQuickBarCustomize" type="button" data-i18n-tip="qb.title" data-i18n-aria-label="qb.title" aria-haspopup="true" aria-expanded="false" aria-controls="quickBarPopover"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_tune"/></svg></button>
-  </div><!-- /tbCenter -->
-
-
-  <!-- h 版：右侧合并为一个白色圆角面板：调试/暂停主按钮 + 分隔线 + 清空 -->
-  <div class="tb-group" id="tbGroupRight">
-  <!-- 调试 / 暂停 主按钮（抓包中显示"暂停"，暂停时显示"调试"，与官方一致） -->
-  <button class="btn cap-main" id="btnSim" type="button"><svg class="ic-play" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_play"/></svg><svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" hidden><use href="/web/icons/sprite.svg#ui_pause"/></svg>
-    <span id="btnSimLabel" data-i18n="cap.btn_debug">Capture</span>
-  </button>
-  <span class="tb-sep" aria-hidden="true"></span>
-  <button class="qicon qicon-clear" id="btnClear" data-i18n-tip="tb.clear_flows" data-tip="Clear sessions" data-tip-k="Ctrl+Shift+R" type="button">
-    <svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_clean"/></svg>
-  </button>
-  </div><!-- /tbGroupRight -->
-</div>
-
 <div class="bodyrow" id="bodyRow">
   <div class="toolrail" id="toolRail">
     <div class="tool" id="toolWorkbench" data-i18n-tip="tool.workbench" data-tool="workbench"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tab_capture"/></svg>
@@ -545,6 +484,80 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <div class="tool" id="toolSettings" data-i18n-tip="tool.settings" data-tool="settings"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tab_settings"/></svg>
     </div>
   </div>
+<div class="appcol" id="appCol">
+<div class="topbar">
+  <!-- 见 SPEC/ref §10 -->
+  <!-- 见 SPEC/ref §10 -->
+
+  <div class="tb-group" id="tbGroupLeft">
+  <div class="pill-capture paused" id="capturePill">
+    <span class="dot-live"></span>
+    <span id="captureText" data-i18n="cap.paused">Paused</span>
+  </div>
+  <!-- 监听地址：面板内连续文字（h 版去掉独立灰底小框） -->
+  <span class="tb-addr" id="captureAddr">127.0.0.1:9000</span>
+
+  <!-- 地址旁小图标：刷新 / 改端口 -->
+  <!-- 见 SPEC/ref §10 -->
+  <button class="qicon" id="btnRefreshAddr" data-i18n-tip="tb.switch_ip" data-tip="Switch IP" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_refresh"/></svg>
+    
+  </button>
+  <!-- 「修改端口号」：改监听端口，弹窗里带「随机」与常用端口快捷项 -->
+  <button class="qicon" id="btnEditPort" data-i18n-tip="tb.edit_port" data-tip="Change Port" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_edit"/></svg>
+  </button>
+  <span class="tb-flex"></span>
+  <!-- 快捷操作图标栏（对齐官方：网速限制 / 证书二维码 / 网关 / 重写 / 断点 / 系统代理 / SSL） -->
+  <div class="quickbar" id="quickBar">
+    <button class="qicon qicon-ai" id="tbAI" data-i18n-tip="tb.ai" data-tip="AI Actions" data-tip-k="Ctrl+Shift+I" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_ai"/></svg></button>
+    <button class="qicon" id="tbThrottle" data-i18n-tip="rule.speed_disabled" data-tip="Throttling disabled" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_network_throttling"/></svg>
+      
+    </button>
+    <button class="qicon" id="tbQr" data-i18n-tip="tb.qr" data-tip="Certificate QR Code" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_device_qrcode"/></svg>
+      
+    </button>
+    <button class="qicon" id="tbGateway" data-i18n-tip="tb.gw_off" data-tip="Gateway disabled" data-tip-k="Ctrl+Shift+G" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_gateway"/></svg>
+      
+    </button>
+    <button class="qicon" id="tbRewrite" data-i18n-tip="tb.rw_off" data-tip="Rewrite disabled" data-tip-k="Ctrl+Shift+K" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_rewrite"/></svg>
+      
+    </button>
+    <button class="qicon" id="tbBreakpoint" data-i18n-tip="tb.bp_off" data-tip="Breakpoint disabled" data-tip-k="Ctrl+Shift+B / Alt+B" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_breakpoint"/></svg>
+      
+    </button>
+    <span id="bpPause" data-i18n-tip="tb.bp_pause_tip">
+      <span class="bp-pause-dot"></span>
+      <span data-i18n="cap.btn_pause">Pause</span> <span class="n">0</span>
+    </span>
+    <!-- 拦截器（镜像 / 脚本）：打开独立列表窗口。 -->
+    <button class="qicon" id="tbMirror" data-i18n-tip="tb.mirror_off" data-tip="Mirror disabled" data-tip-k="Ctrl+Shift+M" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbMirrorPath" href="/web/icons/sprite.svg#ic_capture_mirror"/></svg></button>
+  <button class="qicon" id="tbScript" data-i18n-tip="tb.script_off" data-tip="Script disabled" data-tip-k="Shift+Ctrl+Alt+P" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbScriptPath" href="/web/icons/sprite.svg#ic_capture_script"/></svg></button>
+  <!-- MCP 服务器：单击开配置窗口 -->
+  <button class="qicon" id="tbMcp" data-i18n-tip="tb.mcp_none" data-tip="No running MCP servers" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_mcp"/></svg>
+    
+  </button>
+    <!-- 二级代理状态图标：单字形，以颜色区分四态：灰=未启用 / 绿=正常 / 橙黄=不可达已降级直连 / 红=不可达失败 -->
+    <button class="qicon" id="tbUpstream" data-i18n-tip="tb.upstream_off_tip" data-tip="Upstream proxy off" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbUpstreamPath" href="/web/icons/sprite.svg#ic_upstream_plane_on"/></svg></button>
+    <button class="qicon badge-x" id="tbSysproxy" data-i18n-tip="tb.sysproxy_off" data-tip="System proxy off" data-tip-k="F12" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use id="tbSysproxyPath" href="/web/icons/sprite.svg#ic_state_network_off"/></svg>
+      
+    </button>
+    <button class="qicon on" id="tbSsl" data-i18n-tip="tb.ssl_on" data-tip="SSL enabled" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_ssl_proxying"/></svg><span class="q-badge" id="tbSslAbBadge" hidden></span></button>
+  </div>
+  </div><!-- /tbGroupLeft -->
+
+
+  <!-- h 版：右侧合并为一个白色圆角面板：调试/暂停主按钮 + 分隔线 + 清空 -->
+  <div class="tb-group" id="tbGroupRight">
+  <!-- 调试 / 暂停 主按钮（抓包中显示"暂停"，暂停时显示"调试"，与官方一致） -->
+  <button class="btn cap-main" id="btnSim" type="button"><svg class="ic-play" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_play"/></svg><svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" hidden><use href="/web/icons/sprite.svg#ui_pause"/></svg>
+    <span id="btnSimLabel" data-i18n="cap.btn_debug">Capture</span>
+  </button>
+  <span class="tb-sep" aria-hidden="true"></span>
+  <button class="qicon qicon-clear" id="btnClear" data-i18n-tip="tb.clear_flows" data-tip="Clear sessions" data-tip-k="Ctrl+Shift+R" type="button">
+    <svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_clean"/></svg>
+  </button>
+  </div><!-- /tbGroupRight -->
+</div>
+
 <!-- 主体 -->
 <div class="main" id="mainArea">
     <!-- 左侧工具列表：工作台、历史记录与设置 -->
@@ -774,8 +787,6 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
 </div>
 
-</div><!-- /bodyrow -->
-
 <!-- 状态栏 -->
 <div class="statusbar">
   <span id="stTotal" data-i18n="status.total_0">Total: 0</span>
@@ -787,12 +798,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <!-- ：「载入更早」按钮已移除 —— 首屏一次取全量（见 loadInitialFlows）。 -->
   <!-- 当前列表（调试 / 历史批次）的总项数与选中数；绝对居中 -->
   <span id="stSelCount" class="st-center" data-i18n-html="status.sel_init_html"><b>0</b> items (<b>0</b> selected)</span>
-  <div class="st-right" id="stRight">
-    <span class="st-ssl is-on" id="stSslStatus"><span class="st-ssl-dot" aria-hidden="true"></span><span id="stSslText" data-i18n="status.ssl_on">SSL Decryption On</span></span>
-    <span class="st-sep" aria-hidden="true"></span>
-    <span class="st-proto">HTTP/2 · WebSocket · gRPC</span>
-  </div>
 </div>
+</div><!-- /appcol -->
+</div><!-- /bodyrow -->
 
 <!-- 重写规则独立窗口容器（仅 /rewrite 独立窗口展示） -->
 <div class="win-page" id="drawer">
@@ -986,43 +994,6 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div class="colmenu sub" id="detMenuSub"></div>
 <div class="colmenu" id="tabMenu"></div>
 <div class="colmenu" id="quickBarMenu"></div>
-<div class="qb-popover" id="quickBarPopover" role="dialog" aria-modal="false" aria-labelledby="qbPopTitle" hidden>
-  <div class="qb-pop-head">
-    <svg class="qb-pop-head-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_tune"/></svg>
-    <span class="qb-pop-title" id="qbPopTitle" data-i18n="qb.title">Customize Toolbar</span>
-    <span class="spacer"></span>
-    <button class="btn sm ghost qb-pop-reset" id="qbPopReset" type="button" data-i18n="sc.reset_tip">Reset Defaults</button>
-    <button class="qicon sm qb-pop-close" id="qbPopClose" type="button" data-i18n-tip="common.close" data-i18n-aria-label="common.close"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button>
-  </div>
-  <div class="qb-pop-mode">
-    <div class="qb-pop-mode-top">
-      <span class="qb-pop-live-pill" id="qbPopLiveHint" data-i18n="qb.hint_auto_wide">Auto · Expanded Labels</span>
-    </div>
-    <div class="qb-mode-seg" role="radiogroup" aria-labelledby="qbPopTitle" id="qbModeSeg">
-      <button type="button" class="qb-mode-btn" role="radio" aria-checked="true" data-qb-mode="auto" data-i18n="qb.mode_auto">Auto</button>
-      <button type="button" class="qb-mode-btn" role="radio" aria-checked="false" data-qb-mode="icon" data-i18n="qb.mode_icon">Icons Only</button>
-      <button type="button" class="qb-mode-btn" role="radio" aria-checked="false" data-qb-mode="text" data-i18n="qb.mode_text">Icons + Text</button>
-    </div>
-    <p class="qb-pop-mode-desc" data-i18n="qb.mode_desc">Auto shows icons and text on wide screens, collapsing to icons when narrow</p>
-  </div>
-  <div class="qb-pop-list-wrap">
-    <div class="qb-pop-list" id="qbPopList"></div>
-  </div>
-  <div class="qb-pop-foot">
-    <label class="qb-group-chk">
-      <input type="checkbox" id="qbChkGroupPills" checked>
-      <span data-i18n="qb.group_pills">Group tools into pills</span>
-    </label>
-    <span class="qb-count-pill" id="qbPopCount">12 / 12</span>
-  </div>
-</div>
-<div class="qb-tooltip" id="qbTooltip" role="tooltip" hidden>
-  <div class="qb-tt-row">
-    <span class="qb-tt-name" id="qbTtName"></span>
-    <kbd class="qb-tt-key" id="qbTtKey" hidden></kbd>
-  </div>
-  <div class="qb-tt-state" id="qbTtState"></div>
-</div>
 <!-- 结构化搜索里「点击添加值」的下拉（方法/状态码/高亮/拦截器） -->
 <div class="colmenu" id="pickMenu"></div>
 <!-- 见 SPEC/ref §10 -->
@@ -1765,7 +1736,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
       </button>
       <div class="set-nav-sep" role="separator"></div>
       <button class="set-nav-item set-nav-parent" id="setNavAiToggle" type="button" aria-expanded="false" aria-controls="setNavAiSub" aria-label="AI 设置" data-i18n-aria-label="htmlui.set_nav_ai">
-        <svg class="set-nav-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_tool_ai"/></svg><span data-i18n="htmlui.set_nav_ai">AI 设置</span><svg class="set-nav-chev" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ui_chevron_down"/></svg>
+        <svg class="set-nav-ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.2 18.5L7.9 5.5L12.6 18.5M4.9 14.3H10.9M17.1 5.5H20.7M18.9 5.5V18.5M17.1 18.5H20.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="htmlui.set_nav_ai">AI 设置</span><svg class="set-nav-chev" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ui_chevron_down"/></svg>
       </button>
       <div class="set-nav-sub is-collapsed" id="setNavAiSub" role="group" aria-label="AI 设置子菜单" data-i18n-aria-label="htmlui.set_ai_submenu_aria">
         <div class="set-nav-sub-inner">
@@ -1894,7 +1865,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   </div>
                 </div>
                 <div class="set-item-body">
-                  <!-- ssot-allow: 17色强调色板数据色 --><div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#0066ff" data-tip="默认色" aria-label="默认色" style="background:#0066FF" data-i18n-aria-label="htmlui.acc_default" data-i18n-tip="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" data-tip="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-tip="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" data-tip="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-tip="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" data-tip="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-tip="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" data-tip="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-tip="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#38bdf8" data-tip="蓝色" aria-label="蓝色" style="background:#38BDF8" data-i18n-aria-label="fl.hl_blue" data-i18n-tip="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" data-tip="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-tip="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#fcb334" data-tip="琥珀黄" aria-label="琥珀黄" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_amber" data-i18n-tip="htmlui.acc_amber"></button><button class="acc-sw" type="button" data-acc="#ffc726" data-tip="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-tip="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" data-tip="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-tip="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" data-tip="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-tip="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" data-tip="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-tip="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" data-tip="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-tip="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" data-tip="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-tip="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" data-tip="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-tip="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" data-tip="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-tip="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" data-tip="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-tip="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
+                  <!-- ssot-allow: 17色强调色板数据色 --><div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#38bdf8" data-tip="默认色" aria-label="默认色" style="background:#38BDF8" data-i18n-aria-label="htmlui.acc_default" data-i18n-tip="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" data-tip="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-tip="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" data-tip="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-tip="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" data-tip="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-tip="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" data-tip="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-tip="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#057aff" data-tip="蓝色" aria-label="蓝色" style="background:#057AFF" data-i18n-aria-label="fl.hl_blue" data-i18n-tip="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" data-tip="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-tip="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#fcb334" data-tip="琥珀黄" aria-label="琥珀黄" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_amber" data-i18n-tip="htmlui.acc_amber"></button><button class="acc-sw" type="button" data-acc="#ffc726" data-tip="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-tip="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" data-tip="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-tip="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" data-tip="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-tip="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" data-tip="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-tip="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" data-tip="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-tip="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" data-tip="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-tip="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" data-tip="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-tip="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" data-tip="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-tip="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" data-tip="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-tip="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
                 </div>
               </div>
             </div>

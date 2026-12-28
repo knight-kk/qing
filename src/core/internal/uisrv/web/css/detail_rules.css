@@ -2,28 +2,28 @@
   /* （需求）：详情两条操作栏统一 —— 底色与响应侧同 var(--bg)（浅色=白、深色随主题），
      固定 38px 高、垂直 padding 收成 2px（页签自身 31.5px；38-1 边框后内容区 33px，不溢出）。 */
   .det-head{
-    display:flex;align-items:center;gap:10px;padding:0 12px;height:34px;
-    border-bottom:1px solid var(--outline-variant);background:var(--surface-lowest);flex:0 0 auto;contain:layout style;
+    display:flex;align-items:center;gap:10px;padding:0 12px;height:30px;
+    border-bottom:1px solid var(--divider);background:var(--bg);flex:0 0 auto;contain:layout style;
   }
   .det-tabs{position:relative;display:flex;gap:2px}
   #respSubTabs{display:contents}
   /* 子页签选中态：中性浅底 + 前景色文字、不加粗、无边框；
-     未选中用 --on-surface-variant。字号 12px。 */
+     未选中用 --fg3。字号 12px（实测「Text」页签 33×23px）。 */
   .det-tab{
-    position:relative;padding:4px 8px;border-radius:var(--r-xs);cursor:pointer;font-size:var(--fs-1);color:var(--on-surface-variant);
+    position:relative;padding:4px 8px;border-radius:var(--r-xs);cursor:pointer;font-size:var(--fs-1);color:var(--fg3);
     border:none;background:none;white-space:nowrap;
   }
-  .det-tab:hover{color:var(--on-surface)}
-  .det-tab.active{background:var(--surface-lowest);color:var(--on-surface);border:none;box-shadow:var(--sh-1)}
-  .det-tab:active{background:var(--btn-press);color:var(--on-surface)}
+  .det-tab:hover{color:var(--fg)}
+  .det-tab.active{background:var(--tabsel);color:var(--fg);border:none}
+  .det-tab:active{background:var(--btn-press);color:var(--fg)}
   .det-badges{display:flex;align-items:center;gap:6px;margin-left:auto}
   .badge-proto{
-    padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;font-family:var(--font-mono);
-    background:var(--tertiary-container);color:var(--on-tertiary-container);font-variant-numeric:tabular-nums;
+    padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;
+    background:var(--pill);color:var(--pillfg);font-variant-numeric:tabular-nums;
   }
-  /* 协议 / 用时 / 大小等元信息复用语义 tonal container + mono tabular-nums */
-  .badge-meta{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:500;font-family:var(--font-mono);background:var(--surface-container);color:var(--on-surface-variant);font-variant-numeric:tabular-nums}
-  .badge-status{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;font-family:var(--font-mono);background:var(--success-container);color:var(--on-success-container);font-variant-numeric:tabular-nums}
+  /* 协议 / 用时 / 大小等元信息复用 --pill / --pillfg 绿色语义系，外形与方法/状态徽标统一为紧凑微圆角 */
+  .badge-meta{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;background:var(--pill);color:var(--pillfg);font-variant-numeric:tabular-nums}
+  .badge-status{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;background:var(--pill);color:var(--pillfg);font-variant-numeric:tabular-nums}
   /* 需求4：页签行右侧的「重写/断点/脚本/网关/镜像」命中徽章（只显示本侧命中；可点 → 跳该侧拦截器页签） */
   .det-itc-badges{display:inline-flex;align-items:center;gap:4px}
   .badge-itc{
@@ -35,10 +35,10 @@
   /* 见 SPEC/ref §10 */
   .det-more,.det-close{margin-left:6px}
   .det-close:hover{color:var(--mdelf)}
-  .badge-status.s0{background:var(--surface-container);color:var(--on-surface-variant)}
-  .badge-status.s3{background:var(--tertiary-container);color:var(--on-tertiary-container)}
-  .badge-status.s4{background:var(--warning-container);color:var(--on-warning-container)}
-  .badge-status.s5{background:var(--error-container);color:var(--on-error-container)}
+  .badge-status.s0{background:var(--bg3);color:var(--fg3)}
+  .badge-status.s3{background:var(--mget);color:var(--mgetf)}
+  .badge-status.s4{background:var(--mput);color:var(--mputf)}
+  .badge-status.s5{background:var(--mdel);color:var(--mdelf)}
   .det-tools{display:flex;gap:2px;margin-left:8px}
   .det-head .det-tools{margin-left:auto}
   .det-tools .tb{
@@ -104,10 +104,10 @@
   }
 
   /* 方法徽章（请求区右上角） */
-  .badge-method{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;font-family:var(--font-mono);background:var(--tertiary-container);color:var(--on-tertiary-container)}
-  .badge-method.POST{background:var(--success-container);color:var(--on-success-container)}
-  .badge-method.PUT{background:var(--warning-container);color:var(--on-warning-container)}
-  .badge-method.DELETE{background:var(--error-container);color:var(--on-error-container)}
+  .badge-method{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;background:var(--mget);color:var(--mgetf)}
+  .badge-method.POST{background:var(--mpost);color:var(--mpostf)}
+  .badge-method.PUT{background:var(--mput);color:var(--mputf)}
+  .badge-method.DELETE{background:var(--mdel);color:var(--mdelf)}
   .badge-method.PATCH{background:var(--mpatch);color:var(--mpatchf)}
   .badge-method.OPTIONS{background:var(--mopt);color:var(--moptf)}
   .badge-method.HEAD{background:var(--mhead);color:var(--mheadf)}
@@ -244,19 +244,22 @@
 
   /* 视图切换（JSON / Raw / Hex） */
   .viewbar{
-    position:relative;display:flex;align-items:center;gap:4px;padding:0 12px;height:34px;border-bottom:1px solid var(--outline-variant);
-    background:var(--surface-lowest);flex:0 0 auto;contain:layout style;
+    position:relative;display:flex;align-items:center;gap:4px;padding:0 12px;height:30px;border-bottom:1px solid var(--divider);
+    background:var(--bg);flex:0 0 auto;contain:layout style;
   }
   /* 子视图行右侧：vsearch + 工具组 + 图片操作，整组靠右 */
   .viewbar .vb-right{margin-left:auto;display:flex;align-items:center;gap:6px}
-  /* 与 .det-tab 同口径（分段胶囊选中态） */
+  /* （需求）：响应体子视图（JSON/Tree/Raw/Hex）与请求体子视图（Text/Hex）
+     用同一套字体与选中样式 —— 原来是等宽 12px 加粗 + 写死的浅灰底（深色主题下很突兀）。
+     这里直接对齐 .det-tab 的口径（系统字体 13px / 选中=强调色 + 底部强调色描边）。 */
+  /* ：与 .det-tab 同口径（中性选中底 + 前景色文字、无边框、不加粗） */
   .viewtab{
-    position:relative;padding:4px 8px;border-radius:var(--r-xs);cursor:pointer;font-size:var(--fs-1);color:var(--on-surface-variant);
+    position:relative;padding:4px 8px;border-radius:var(--r-xs);cursor:pointer;font-size:var(--fs-1);color:var(--fg3);
     border:none;background:none;white-space:nowrap;
   }
-  .viewtab:hover{color:var(--on-surface)}
-  .viewtab.active{background:var(--surface-lowest);color:var(--on-surface);border:none;box-shadow:var(--sh-1)}
-  .viewtab:active{background:var(--btn-press);color:var(--on-surface)}
+  .viewtab:hover{color:var(--fg)}
+  .viewtab.active{background:var(--tabsel);color:var(--fg);border:none}
+  .viewtab:active{background:var(--btn-press);color:var(--fg)}
 
   /* 响应体「图片」视图：工具条状态机 + 显示边界 + 解码失败态 */
   .img-view{display:flex;flex-direction:column;height:100%;min-height:0}

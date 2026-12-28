@@ -14,9 +14,6 @@
   "desktop.qb.gateway_desc": {
     "desc": "快捷栏项说明：网关"
   },
-  "desktop.qb.group_pills": {
-    "desc": "自定义工具栏底部分组开关：按功能区胶囊分组"
-  },
   "desktop.qb.grpc_desc": {
     "desc": "快捷栏 gRPC 按钮说明"
   },
@@ -25,15 +22,6 @@
   },
   "desktop.qb.hide_icon": {
     "desc": "隐藏快捷栏图标提示"
-  },
-  "desktop.qb.hint_auto_compact": {
-    "desc": "工具栏自动模式实时状态提示：当前窄屏仅展示图标"
-  },
-  "desktop.qb.hint_auto_wide": {
-    "desc": "工具栏自动模式实时状态提示：当前宽屏展示图标与文字"
-  },
-  "desktop.qb.hint_text": {
-    "desc": "工具栏图文模式实时状态提示：图标 + 文字"
   },
   "desktop.qb.main_only": {
     "desc": "非主窗口打开快捷栏自定义提示"
@@ -46,18 +34,6 @@
   },
   "desktop.qb.mirror_desc": {
     "desc": "快捷栏项说明：镜像"
-  },
-  "desktop.qb.mode_auto": {
-    "desc": "工具栏显示模式分段按钮：自动"
-  },
-  "desktop.qb.mode_desc": {
-    "desc": "工具栏自动显示模式说明文案"
-  },
-  "desktop.qb.mode_icon": {
-    "desc": "工具栏显示模式分段按钮及状态提示：仅图标"
-  },
-  "desktop.qb.mode_text": {
-    "desc": "工具栏显示模式分段按钮：图标+文字"
   },
   "desktop.qb.pb_desc": {
     "desc": "快捷栏 Protobuf 按钮说明"
@@ -100,9 +76,6 @@
   },
   "desktop.qb.throttle_lbl": {
     "desc": "快捷栏项：网速限制"
-  },
-  "desktop.qb.title": {
-    "desc": "自定义工具栏浮层标题与入口提示"
   },
   "desktop.qb.upstream_desc": {
     "desc": "快捷栏项说明：二级代理"
