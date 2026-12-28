@@ -28,10 +28,10 @@ const (
 	jsdelivrGcore  = "gcore.jsdelivr.net"
 	cnbHost        = "cnb.cool"
 	mirrorHost1    = "gh-proxy.org"
-	mirrorHost2    = "edgeone.gh-proxy.org"
-	mirrorHost3    = "cdn.gh-proxy.org"
-	mirrorHost4    = "hk.gh-proxy.org"
-	mirrorHost5    = "gh-proxy.com"
+	mirrorHost2    = "cdn.gh-proxy.org"
+	mirrorHost3    = "hk.gh-proxy.org"
+	mirrorHost4    = "gh-proxy.com"
+	mirrorHost5    = "ghproxy.net"
 )
 
 // Version 为编译期通过 -ldflags "-X qing/core/internal/appver.Version=vX.Y.Z" 注入的版本号。

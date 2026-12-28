@@ -45,10 +45,10 @@ object UpdateManager {
     private const val HOST_GITHUB_RAW = "raw.githubusercontent.com"
     private const val HOST_GITHUB_API = "api.github.com"
     private const val HOST_MIRROR_1 = "gh-proxy.org"
-    private const val HOST_MIRROR_2 = "edgeone.gh-proxy.org"
-    private const val HOST_MIRROR_3 = "cdn.gh-proxy.org"
-    private const val HOST_MIRROR_4 = "hk.gh-proxy.org"
-    private const val HOST_MIRROR_5 = "gh-proxy.com"
+    private const val HOST_MIRROR_2 = "cdn.gh-proxy.org"
+    private const val HOST_MIRROR_3 = "hk.gh-proxy.org"
+    private const val HOST_MIRROR_4 = "gh-proxy.com"
+    private const val HOST_MIRROR_5 = "ghproxy.net"
 
     private const val PER_SOURCE_TIMEOUT_MS = 4_000
     private const val MIRROR_PROBE_TIMEOUT_MS = 2_000L

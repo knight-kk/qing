@@ -293,7 +293,7 @@ function initCopyButtons() {
   });
 }
 
-const DEFAULT_SITE_MIRROR = "https://ghfast.top/";
+const DEFAULT_SITE_MIRROR = "https://gh-proxy.org/";
 
 function normalizeSiteRelease(raw) {
   if (!raw || typeof raw !== "object") return null;

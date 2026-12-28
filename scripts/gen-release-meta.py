@@ -31,10 +31,10 @@ GITHUB_BASE = f"https://github.com/{REPO_OWNER}/{REPO_NAME}"
 
 DEFAULT_MIRRORS = [
     "https://gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
     "https://cdn.gh-proxy.org/",
     "https://hk.gh-proxy.org/",
     "https://gh-proxy.com/",
+    "https://ghproxy.net/",
 ]
 
 SEMVER_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
