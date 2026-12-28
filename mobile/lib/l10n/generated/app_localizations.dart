@@ -4196,6 +4196,12 @@ abstract class AppLocalizations {
   /// **'已复制地址：{addr}'**
   String certAddrCopiedToast(Object addr);
 
+  /// 模块已安装时将直装证书热追加进模块按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'加入证书模块（永久）'**
+  String get certAppendToModuleBtn;
+
   /// No description provided for @certBadgeModule.
   ///
   /// In zh, this message translates to:
@@ -4213,6 +4219,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'系统生效'**
   String get certBadgeSystem;
+
+  /// 非模块 Root 直装系统证书的状态徽章
+  ///
+  /// In zh, this message translates to:
+  /// **'系统直装（重启失效）'**
+  String get certBadgeSystemDirect;
+
+  /// 非本模块且非本工具直装记录的系统级证书徽章
+  ///
+  /// In zh, this message translates to:
+  /// **'系统生效（外部）'**
+  String get certBadgeSystemOther;
 
   /// No description provided for @certBadgeUser.
   ///
@@ -4304,6 +4322,30 @@ abstract class AppLocalizations {
   /// **'本机证书详情与模块内共存证书'**
   String get certDetailsTitle;
 
+  /// 本机证书卡片在非模块直装状态下的副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'非模块 Root 系统直装（重启失效 · SHA-256 已核验）'**
+  String get certDirectActiveVerified;
+
+  /// Hint on direct install card when module is already active
+  ///
+  /// In zh, this message translates to:
+  /// **'提示：证书模块已生效，推荐优先使用上方「加入证书模块」免重启热追加（重启后依然保留）；临时直装仅在本次开机有效。'**
+  String get certDirectModuleActiveHint;
+
+  /// 直装部分生效提示
+  ///
+  /// In zh, this message translates to:
+  /// **'已对核心进程与新启动应用生效，有 {count} 个已运行应用未同步，请强停重启对应目标应用。'**
+  String certDirectPartialHint(Object count);
+
+  /// Badge shown on direct install card when root has no module framework
+  ///
+  /// In zh, this message translates to:
+  /// **'当前环境推荐'**
+  String get certDirectRecommendedTag;
+
   /// 复制日志成功后的短暂提示文案
   ///
   /// In zh, this message translates to:
@@ -4333,6 +4375,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'退出码：{code}'**
   String certErrExitCodeFmt(Object code);
+
+  /// Optional action button label on module flash failure dialog to export the module ZIP to Downloads
+  ///
+  /// In zh, this message translates to:
+  /// **'导出模块包'**
+  String get certErrExportModuleZip;
+
+  /// Inline error message when exporting the certificate module ZIP from the error dialog fails
+  ///
+  /// In zh, this message translates to:
+  /// **'导出模块包失败'**
+  String get certErrExportModuleZipFailed;
+
+  /// Inline confirmation message after exporting the certificate module ZIP from the error dialog
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出模块包：{path}'**
+  String certErrExportedModuleZipFmt(Object path);
 
   /// 未选中有效证书文件错误建议
   ///
@@ -4519,6 +4579,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。'**
   String get certErrHintModReadOnly;
+
+  /// Actionable guidance when KernelSU kernel driver and ksud/manager UAPI versions mismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'设备的 KernelSU 内核驱动与管理器/ksud 版本不一致（kernel=0 通常因内核驱动过旧或分支不兼容所致）。请将 KernelSU 内核与管理器对齐到同一版本，或先改用「方案二：Root 系统证书直装」临时抓包；如需手动排查，也可点击下方导出模块包。'**
+  String get certErrHintModUapiMismatch;
 
   /// 模块压缩包损坏的处理建议
   ///
@@ -4748,6 +4814,12 @@ abstract class AppLocalizations {
   /// **'目标分区为只读文件系统'**
   String get certErrReasonModReadOnly;
 
+  /// Error title when ksud rejects module installation due to KernelSU UAPI version mismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'KernelSU 版本不匹配（UAPI 冲突）'**
+  String get certErrReasonModUapiMismatch;
+
   /// 模块刷入报错：模块压缩包损坏或解压失败
   ///
   /// In zh, this message translates to:
@@ -4922,17 +4994,53 @@ abstract class AppLocalizations {
   /// **'手机独立模式恒用本机专属根 CA，与下方桌面端协同证书彼此独立共存、互不覆盖。'**
   String get certLocalDecoupledNote;
 
+  /// 非模块直装状态下本机证书卡片说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'当前为非模块 Root 直装，仅在本次开机内生效（重启手机后需重新注入）。建议转为证书模块以实现重启后永久生效。'**
+  String get certLocalDirectNote;
+
+  /// 非模块直装状态下本机证书卡片标签
+  ///
+  /// In zh, this message translates to:
+  /// **'本次开机可用'**
+  String get certLocalDirectTag;
+
   /// No description provided for @certLocalExpiredWarn.
   ///
   /// In zh, this message translates to:
   /// **'本机独立根 CA 已过期，HTTPS 解密不可用，请重新生成并安装证书。'**
   String get certLocalExpiredWarn;
 
+  /// 外部系统级安装状态下本机证书卡片说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'系统信任库已命中本机根 CA，但不在 qing-cert-magisk 模块内，也不是本工具本次开机直装记录（可能来自手动导入或第三方模块）。'**
+  String get certLocalOtherSystemNote;
+
   /// No description provided for @certLocalReady.
   ///
   /// In zh, this message translates to:
   /// **'本机独立证书已就绪'**
   String get certLocalReady;
+
+  /// Hero title when local CA is active via temporary Root direct install
+  ///
+  /// In zh, this message translates to:
+  /// **'本机独立证书已临时直装'**
+  String get certLocalReadyDirect;
+
+  /// Hero title when local CA is active via permanent cert module
+  ///
+  /// In zh, this message translates to:
+  /// **'本机独立证书已生效（永久）'**
+  String get certLocalReadyModule;
+
+  /// Hero title when local CA is active via external or legacy system install
+  ///
+  /// In zh, this message translates to:
+  /// **'本机独立证书已生效（外部/旧版）'**
+  String get certLocalReadyOther;
 
   /// No description provided for @certManualRebootHint.
   ///
@@ -4964,6 +5072,12 @@ abstract class AppLocalizations {
   /// **'模块内共存证书（{count}）'**
   String certModuleCertsSec(int count);
 
+  /// Warning banner when cert module is disabled or pending removal
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到证书模块在 Root 管理器中处于已禁用或待卸载状态：重启后模块证书不会生效，请先在管理器中重新启用模块。'**
+  String get certModuleDisabledWarn;
+
   /// No description provided for @certModuleNotMounted.
   ///
   /// In zh, this message translates to:
@@ -4975,6 +5089,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'证书模块已刷入，重启设备后即可永久生效。'**
   String get certModuleRebootHint;
+
+  /// Explanation when root environment lacks module manager
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 Root 环境未检测到 Magisk / KernelSU / APatch 模块框架（如模拟器自带 Root 或 SuperSU），不支持自动刷入模块，建议直接使用上方「Root 系统证书直装」。'**
+  String get certNoModuleFrameworkHint;
 
   /// No description provided for @certNoRootDetected.
   ///
@@ -5077,6 +5197,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'方案三：免 Root 用户级证书'**
   String get certOpt3Title;
+
+  /// 本机证书卡片在外部系统级安装状态下的副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'外部系统级证书生效（非本模块安装 · SHA-256 已核验）'**
+  String get certOtherSystemActiveVerified;
 
   /// No description provided for @certPairedDeskSec.
   ///
@@ -5215,6 +5341,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'系统直装 · {pct}%'**
   String certProgPillSystemInstall(Object pct);
+
+  /// 移除直装证书最小化进度胶囊文案
+  ///
+  /// In zh, this message translates to:
+  /// **'移除直装 · {pct}%'**
+  String certProgPillSystemRemove(Object pct);
 
   /// 移除证书阶段：校验本机与已配对桌面端受保护证书
   ///
@@ -5498,6 +5630,12 @@ abstract class AppLocalizations {
   /// **'正在直装系统证书'**
   String get certProgTitleSystemInstall;
 
+  /// 移除直装证书进度浮窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'正在移除直装证书'**
+  String get certProgTitleSystemRemove;
+
   /// No description provided for @certRebootBtn.
   ///
   /// In zh, this message translates to:
@@ -5557,6 +5695,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'重新生成本机根 CA'**
   String get certRegenTitle;
+
+  /// 移除非模块 Root 直装系统证书按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'移除直装证书'**
+  String get certRemoveDirectBtn;
+
+  /// 移除直装系统证书失败提示
+  ///
+  /// In zh, this message translates to:
+  /// **'移除直装证书失败：{err}'**
+  String certRemoveDirectFail(Object err);
+
+  /// 移除直装系统证书确认对话框正文
+  ///
+  /// In zh, this message translates to:
+  /// **'确定从系统实时挂载中移除直装证书「{name}」吗？移除后相关 HTTPS 抓包将失效（不会影响证书模块内其他证书）。'**
+  String certRemoveDirectMsg(Object name);
+
+  /// 移除直装系统证书成功提示
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除直装系统证书'**
+  String get certRemoveDirectOk;
+
+  /// 移除直装系统证书确认对话框标题
+  ///
+  /// In zh, this message translates to:
+  /// **'移除直装系统证书'**
+  String get certRemoveDirectTitle;
+
+  /// Button to remove external/legacy system cert
+  ///
+  /// In zh, this message translates to:
+  /// **'移除系统证书'**
+  String get certRemoveSystemCertBtn;
+
+  /// Confirm message when removing external/legacy system cert
+  ///
+  /// In zh, this message translates to:
+  /// **'确定尝试从系统信任库中移除「{name}」吗？（不会影响 qing-cert-magisk 模块内证书；若该证书由第三方只读模块挂载，可能需在对应模块中清理）'**
+  String certRemoveSystemOtherMsg(Object name);
 
   /// No description provided for @certRoleExpired.
   ///
@@ -5641,6 +5821,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无主/旧版遗留'**
   String get certStaleOrphanTag;
+
+  /// 从直装或外部系统状态切换为证书模块安装按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'转为模块安装（永久）'**
+  String get certSwitchToModuleBtn;
 
   /// No description provided for @certSysFileLabel.
   ///

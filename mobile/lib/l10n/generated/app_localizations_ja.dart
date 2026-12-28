@@ -2322,6 +2322,9 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get certAppendToModuleBtn => 'モジュールへ追加（永続）';
+
+  @override
   String get certBadgeModule => 'モジュール';
 
   @override
@@ -2329,6 +2332,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certBadgeSystem => 'システム';
+
+  @override
+  String get certBadgeSystemDirect => '直接注入（再起動で失効）';
+
+  @override
+  String get certBadgeSystemOther => 'システム（外部）';
 
   @override
   String get certBadgeUser => 'ユーザー';
@@ -2384,6 +2393,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certDetailsTitle => 'ローカル詳細とモジュール内証明書';
 
   @override
+  String get certDirectActiveVerified => '非モジュール Root 直接注入（再起動で失効・SHA-256 確認済）';
+
+  @override
+  String get certDirectModuleActiveHint =>
+      'ヒント：証明書モジュールが有効です。再起動不要で永続反映される上の「モジュールに追加」を推奨します（直接注入は再起動で失効します）。';
+
+  @override
+  String certDirectPartialHint(Object count) {
+    return '主要プロセスと新規起動アプリに有効です。実行中の $count 個のアプリは未同期のため、対象アプリを強制停止して再起動してください。';
+  }
+
+  @override
+  String get certDirectRecommendedTag => 'この環境で推奨';
+
+  @override
   String get certErrCopiedLog => 'コピーしました';
 
   @override
@@ -2398,6 +2422,17 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String certErrExitCodeFmt(Object code) {
     return '終了コード: $code';
+  }
+
+  @override
+  String get certErrExportModuleZip => 'モジュール ZIP 出力';
+
+  @override
+  String get certErrExportModuleZipFailed => 'モジュール ZIP の出力に失敗しました';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return 'モジュール ZIP を出力しました：$path';
   }
 
   @override
@@ -2523,6 +2558,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '/data/adb 等が読み取り専用です。エミュレータでは書き込み可能システムを有効にして再起動してください。';
 
   @override
+  String get certErrHintModUapiMismatch =>
+      '端末の KernelSU カーネルドライバとマネージャー/ksud のバージョンが一致していません（kernel=0 は通常カーネル側が古い、または別フォークとの不整合が原因です）。KernelSU のカーネルとマネージャーを同一バージョンに揃えるか、一時的に「方法 2：Root システム証明書直接インストール」をご利用ください。必要に応じて下からモジュール ZIP を出力できます。';
+
+  @override
   String get certErrHintModZipCorrupt =>
       '空き容量を確認して再試行してください。繰り返す場合は最新の Qing APK を再インストールしてください。';
 
@@ -2646,6 +2685,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certErrReasonModReadOnly => '書き込み先が読み取り専用ファイルシステムです';
 
   @override
+  String get certErrReasonModUapiMismatch => 'KernelSU バージョン不一致（UAPI 競合）';
+
+  @override
   String get certErrReasonModZipCorrupt => 'モジュール ZIP が破損しているか展開に失敗しました';
 
   @override
@@ -2751,10 +2793,30 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certLocalDecoupledNote => '単体モードは専用 CA を使用し、デスクトップ CA と共存します';
 
   @override
+  String get certLocalDirectNote =>
+      '現在は非モジュール Root 直接注入のため、今回の起動中のみ有効です（再起動後は再注入が必要）。永続化には証明書モジュールへの切り替えを推奨します。';
+
+  @override
+  String get certLocalDirectTag => '今回の起動のみ有効';
+
+  @override
   String get certLocalExpiredWarn => 'ローカルルート CA が期限切れです。再生成してください';
 
   @override
+  String get certLocalOtherSystemNote =>
+      'システム信頼ストアに本端末のルート CA が存在しますが、qing-cert-magisk モジュール外かつ本ツールの今回起動の直接注入記録にもありません（手動または他モジュール由来）。';
+
+  @override
   String get certLocalReady => 'ローカル証明書準備完了';
+
+  @override
+  String get certLocalReadyDirect => 'ローカル証明書を一時直接注入済';
+
+  @override
+  String get certLocalReadyModule => 'ローカル証明書有効（永続）';
+
+  @override
+  String get certLocalReadyOther => 'ローカル証明書有効（外部/旧版）';
 
   @override
   String get certManualRebootHint => '手動で再起動してください';
@@ -2776,10 +2838,18 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get certModuleDisabledWarn =>
+      '証明書モジュールが Root マネージャーで無効または削除待ちです。再起動後は永続適用されないため、先にマネージャーで有効化してください。';
+
+  @override
   String get certModuleNotMounted => 'モジュールが存在しますが未マウントです。再起動または再適用してください';
 
   @override
   String get certModuleRebootHint => 'モジュール書込完了。再起動後に恒久反映されます';
+
+  @override
+  String get certNoModuleFrameworkHint =>
+      'Magisk / KernelSU / APatch モジュール環境が検出されませんでした（エミュレーター Root / SuperSU など）。自動導入に非対応のため、上の「Root 直接注入」をご利用ください。';
 
   @override
   String get certNoRootDetected => 'Root 未検出';
@@ -2835,6 +2905,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certOpt3Title => '方法 3：非 Root ユーザー証明書';
+
+  @override
+  String get certOtherSystemActiveVerified =>
+      '外部システム証明書が有効（本モジュール外・SHA-256 確認済）';
 
   @override
   String get certPairedDeskSec => 'ペアリング済みデスクトップ CA';
@@ -2935,6 +3009,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String certProgPillSystemInstall(Object pct) {
     return 'システム導入 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemRemove(Object pct) {
+    return '削除中 · $pct%';
   }
 
   @override
@@ -3079,6 +3158,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgTitleSystemInstall => 'システム証明書をインストール中';
 
   @override
+  String get certProgTitleSystemRemove => '直接注入証明書を削除中';
+
+  @override
   String get certRebootBtn => '再起動';
 
   @override
@@ -3109,6 +3191,33 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certRegenTitle => 'ローカルルート CA 再生成';
+
+  @override
+  String get certRemoveDirectBtn => '直接注入証明書を削除';
+
+  @override
+  String certRemoveDirectFail(Object err) {
+    return '直接注入証明書の削除に失敗しました：$err';
+  }
+
+  @override
+  String certRemoveDirectMsg(Object name) {
+    return '直接注入証明書「$name」を現在のシステムマウントから削除しますか？該当の HTTPS キャプチャは機能しなくなります（モジュール内の他証明書には影響しません）。';
+  }
+
+  @override
+  String get certRemoveDirectOk => '直接注入システム証明書を削除しました';
+
+  @override
+  String get certRemoveDirectTitle => '直接注入システム証明書を削除';
+
+  @override
+  String get certRemoveSystemCertBtn => 'システム証明書を削除';
+
+  @override
+  String certRemoveSystemOtherMsg(Object name) {
+    return '「$name」をシステム信頼ストアから削除しますか？（qing-cert-magisk モジュール内の証明書には影響しません。他社製読み取り専用モジュール由来の場合はそちらで削除が必要です）';
+  }
 
   @override
   String get certRoleExpired => '期限切れ証明書';
@@ -3159,6 +3268,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certStaleOrphanTag => '孤立/旧版';
+
+  @override
+  String get certSwitchToModuleBtn => 'モジュール導入へ切替（永続）';
 
   @override
   String certSysFileLabel(String file) {

@@ -8,6 +8,7 @@ class CertErrorInfo {
   final String detail;
   final bool isManualFallback;
   final bool isPartial;
+  final bool canExportModule;
 
   const CertErrorInfo({
     required this.code,
@@ -16,6 +17,7 @@ class CertErrorInfo {
     this.detail = '',
     this.isManualFallback = false,
     this.isPartial = false,
+    this.canExportModule = false,
   });
 
   bool get isWarning => isManualFallback || isPartial;
@@ -63,6 +65,7 @@ CertErrorInfo resolveCertError(
       res['manualFallback'] == true || rawCode == 'module_no_cli';
   final partialFailure =
       res['partialFailure'] == true || rawCode == 'delete_partial';
+  final canExportModule = res['canExportModule'] == true && !manualFallback;
   final savedPath = ((res['savedPath'] as String?) ?? '').trim();
   final rawDetail = ((res['errorDetail'] as String?) ?? '').trim();
   final rawError = ((res['error'] as String?) ?? '').trim();
@@ -186,6 +189,10 @@ CertErrorInfo resolveCertError(
         l10n.certErrReasonModPermDenied,
         l10n.certErrHintModPermDenied,
       ),
+    'module_uapi_mismatch' => (
+        l10n.certErrReasonModUapiMismatch,
+        l10n.certErrHintModUapiMismatch,
+      ),
     'module_flash_failed' => (
         l10n.certErrReasonModFlashFailed,
         l10n.certErrHintModFlashFailed,
@@ -263,5 +270,6 @@ CertErrorInfo resolveCertError(
     detail: detailLines.join('\n'),
     isManualFallback: manualFallback,
     isPartial: partialFailure,
+    canExportModule: canExportModule,
   );
 }

@@ -50,6 +50,7 @@ void main() {
       'module_zip_corrupt',
       'module_pending_reboot',
       'module_perm_denied',
+      'module_uapi_mismatch',
       'module_flash_failed',
       'module_not_installed',
       'module_bad_action',
@@ -458,5 +459,71 @@ void main() {
     ctrl.dismiss();
     await tester.pumpAndSettle();
     expect(ctrl.guardBusy(capturedCtx), isTrue);
+  });
+
+  testWidgets(
+      'module_uapi_mismatch renders clear guidance and exports module ZIP only on tap',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final ctrl = CertProgressController();
+    addTearDown(ctrl.dispose);
+
+    var exportCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => CertProgressOverlayHost(
+          controller: ctrl,
+          onExportModuleZip: () async {
+            exportCalls++;
+            return {
+              'ok': true,
+              'savedPath': 'Download/qing-cert-module.zip',
+            };
+          },
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: const Scaffold(
+          body: Center(child: Text('Underlying Page')),
+        ),
+      ),
+    );
+
+    final l10n = await AppLocalizations.delegate.load(const Locale('zh'));
+    final errInfo = resolveCertError(l10n, {
+      'ok': false,
+      'errorCode': 'module_uapi_mismatch',
+      'exitCode': 1,
+      'canExportModule': true,
+      'errorDetail':
+          'Error: UAPI version mismatch: kernel=0, ksud=7. Please update KernelSU!\n[diag] framework=ksu cli=/data/adb/ksu/bin/ksud su=3.2.5:KernelSU',
+    });
+    expect(errInfo.code, 'module_uapi_mismatch');
+    expect(errInfo.canExportModule, isTrue);
+    expect(errInfo.isManualFallback, isFalse);
+
+    ctrl.start(opType: 'flash', listenProgressStream: false);
+    ctrl.finish(ok: false, error: errInfo);
+    await tester.pumpAndSettle();
+
+    expect(exportCalls, 0);
+    expect(find.text('KernelSU 版本不匹配（UAPI 冲突）'), findsOneWidget);
+    expect(find.textContaining('kernel=0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_prog_export_zip_btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cert_prog_export_zip_btn')));
+    await tester.pumpAndSettle();
+
+    expect(exportCalls, 1);
+    expect(find.byKey(const ValueKey('cert_prog_export_feedback')), findsOneWidget);
+    expect(find.textContaining('Download/qing-cert-module.zip'), findsOneWidget);
   });
 }

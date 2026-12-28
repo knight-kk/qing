@@ -2318,6 +2318,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get certAppendToModuleBtn => '加入证书模块（永久）';
+
+  @override
   String get certBadgeModule => '模块生效';
 
   @override
@@ -2325,6 +2328,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certBadgeSystem => '系统生效';
+
+  @override
+  String get certBadgeSystemDirect => '系统直装（重启失效）';
+
+  @override
+  String get certBadgeSystemOther => '系统生效（外部）';
 
   @override
   String get certBadgeUser => '仅用户证';
@@ -2380,6 +2389,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certDetailsTitle => '本机证书详情与模块内共存证书';
 
   @override
+  String get certDirectActiveVerified => '非模块 Root 系统直装（重启失效 · SHA-256 已核验）';
+
+  @override
+  String get certDirectModuleActiveHint =>
+      '提示：证书模块已生效，推荐优先使用上方「加入证书模块」免重启热追加（重启后依然保留）；临时直装仅在本次开机有效。';
+
+  @override
+  String certDirectPartialHint(Object count) {
+    return '已对核心进程与新启动应用生效，有 $count 个已运行应用未同步，请强停重启对应目标应用。';
+  }
+
+  @override
+  String get certDirectRecommendedTag => '当前环境推荐';
+
+  @override
   String get certErrCopiedLog => '已复制';
 
   @override
@@ -2394,6 +2418,17 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String certErrExitCodeFmt(Object code) {
     return '退出码：$code';
+  }
+
+  @override
+  String get certErrExportModuleZip => '导出模块包';
+
+  @override
+  String get certErrExportModuleZipFailed => '导出模块包失败';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return '已导出模块包：$path';
   }
 
   @override
@@ -2508,6 +2543,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get certErrHintModReadOnly =>
       '当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。';
+
+  @override
+  String get certErrHintModUapiMismatch =>
+      '设备的 KernelSU 内核驱动与管理器/ksud 版本不一致（kernel=0 通常因内核驱动过旧或分支不兼容所致）。请将 KernelSU 内核与管理器对齐到同一版本，或先改用「方案二：Root 系统证书直装」临时抓包；如需手动排查，也可点击下方导出模块包。';
 
   @override
   String get certErrHintModZipCorrupt =>
@@ -2633,6 +2672,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certErrReasonModReadOnly => '目标分区为只读文件系统';
 
   @override
+  String get certErrReasonModUapiMismatch => 'KernelSU 版本不匹配（UAPI 冲突）';
+
+  @override
   String get certErrReasonModZipCorrupt => '模块压缩包损坏或解压失败';
 
   @override
@@ -2740,10 +2782,30 @@ class AppLocalizationsZh extends AppLocalizations {
       '手机独立模式恒用本机专属根 CA，与下方桌面端协同证书彼此独立共存、互不覆盖。';
 
   @override
+  String get certLocalDirectNote =>
+      '当前为非模块 Root 直装，仅在本次开机内生效（重启手机后需重新注入）。建议转为证书模块以实现重启后永久生效。';
+
+  @override
+  String get certLocalDirectTag => '本次开机可用';
+
+  @override
   String get certLocalExpiredWarn => '本机独立根 CA 已过期，HTTPS 解密不可用，请重新生成并安装证书。';
 
   @override
+  String get certLocalOtherSystemNote =>
+      '系统信任库已命中本机根 CA，但不在 qing-cert-magisk 模块内，也不是本工具本次开机直装记录（可能来自手动导入或第三方模块）。';
+
+  @override
   String get certLocalReady => '本机独立证书已就绪';
+
+  @override
+  String get certLocalReadyDirect => '本机独立证书已临时直装';
+
+  @override
+  String get certLocalReadyModule => '本机独立证书已生效（永久）';
+
+  @override
+  String get certLocalReadyOther => '本机独立证书已生效（外部/旧版）';
 
   @override
   String get certManualRebootHint => '请手动重启设备以激活证书模块';
@@ -2765,11 +2827,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get certModuleDisabledWarn =>
+      '检测到证书模块在 Root 管理器中处于已禁用或待卸载状态：重启后模块证书不会生效，请先在管理器中重新启用模块。';
+
+  @override
   String get certModuleNotMounted =>
       '检测到证书模块目录已存在，但当前系统信任库未挂载生效。请重启设备或点击下方按钮重新热应用。';
 
   @override
   String get certModuleRebootHint => '证书模块已刷入，重启设备后即可永久生效。';
+
+  @override
+  String get certNoModuleFrameworkHint =>
+      '当前 Root 环境未检测到 Magisk / KernelSU / APatch 模块框架（如模拟器自带 Root 或 SuperSU），不支持自动刷入模块，建议直接使用上方「Root 系统证书直装」。';
 
   @override
   String get certNoRootDetected => '未检测到 Root';
@@ -2828,6 +2898,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certOpt3Title => '方案三：免 Root 用户级证书';
+
+  @override
+  String get certOtherSystemActiveVerified => '外部系统级证书生效（非本模块安装 · SHA-256 已核验）';
 
   @override
   String get certPairedDeskSec => '已配对桌面端证书（多电脑共存）';
@@ -2928,6 +3001,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String certProgPillSystemInstall(Object pct) {
     return '系统直装 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemRemove(Object pct) {
+    return '移除直装 · $pct%';
   }
 
   @override
@@ -3072,6 +3150,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgTitleSystemInstall => '正在直装系统证书';
 
   @override
+  String get certProgTitleSystemRemove => '正在移除直装证书';
+
+  @override
   String get certRebootBtn => '重启';
 
   @override
@@ -3103,6 +3184,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certRegenTitle => '重新生成本机根 CA';
+
+  @override
+  String get certRemoveDirectBtn => '移除直装证书';
+
+  @override
+  String certRemoveDirectFail(Object err) {
+    return '移除直装证书失败：$err';
+  }
+
+  @override
+  String certRemoveDirectMsg(Object name) {
+    return '确定从系统实时挂载中移除直装证书「$name」吗？移除后相关 HTTPS 抓包将失效（不会影响证书模块内其他证书）。';
+  }
+
+  @override
+  String get certRemoveDirectOk => '已移除直装系统证书';
+
+  @override
+  String get certRemoveDirectTitle => '移除直装系统证书';
+
+  @override
+  String get certRemoveSystemCertBtn => '移除系统证书';
+
+  @override
+  String certRemoveSystemOtherMsg(Object name) {
+    return '确定尝试从系统信任库中移除「$name」吗？（不会影响 qing-cert-magisk 模块内证书；若该证书由第三方只读模块挂载，可能需在对应模块中清理）';
+  }
 
   @override
   String get certRoleExpired => '已过期证书';
@@ -3153,6 +3261,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certStaleOrphanTag => '无主/旧版遗留';
+
+  @override
+  String get certSwitchToModuleBtn => '转为模块安装（永久）';
 
   @override
   String certSysFileLabel(String file) {
@@ -11145,6 +11256,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get certAppendToModuleBtn => '加入憑證模組（永久）';
+
+  @override
   String get certBadgeModule => '模組生效';
 
   @override
@@ -11152,6 +11266,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certBadgeSystem => '系統生效';
+
+  @override
+  String get certBadgeSystemDirect => '系統直裝（重啟失效）';
+
+  @override
+  String get certBadgeSystemOther => '系統生效（外部）';
 
   @override
   String get certBadgeUser => '僅使用者證';
@@ -11207,6 +11327,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certDetailsTitle => '本機憑證詳情與模組內共存憑證';
 
   @override
+  String get certDirectActiveVerified => '非模組 Root 系統直裝（重啟失效 · SHA-256 已核驗）';
+
+  @override
+  String get certDirectModuleActiveHint =>
+      '提示：憑證模組已生效，推薦優先使用上方「加入憑證模組」免重啟熱追加（重啟後依然保留）；臨時直裝僅在本次開機有效。';
+
+  @override
+  String certDirectPartialHint(Object count) {
+    return '已對核心程序與新啟動應用生效，有 $count 個已執行應用未同步，請強停重啟對應目標應用。';
+  }
+
+  @override
+  String get certDirectRecommendedTag => '目前環境推薦';
+
+  @override
   String get certErrCopiedLog => '已複製';
 
   @override
@@ -11221,6 +11356,17 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String certErrExitCodeFmt(Object code) {
     return '退出碼：$code';
+  }
+
+  @override
+  String get certErrExportModuleZip => '匯出模組包';
+
+  @override
+  String get certErrExportModuleZipFailed => '匯出模組包失敗';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return '已匯出模組包：$path';
   }
 
   @override
@@ -11333,6 +11479,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get certErrHintModReadOnly =>
       '目前 /data/adb 或目標掛載點無法寫入。若在模擬器中請開啟「可寫系統碟」並重啟，或檢查 Root 掛載模式。';
+
+  @override
+  String get certErrHintModUapiMismatch =>
+      '裝置的 KernelSU 核心驅動與管理器/ksud 版本不一致（kernel=0 通常因核心驅動過舊或分支不相容所致）。請將 KernelSU 核心與管理器對齊到同一版本，或先改用「方案二：Root 系統憑證直裝」臨時抓包；如需手動排查，也可點擊下方匯出模組包。';
 
   @override
   String get certErrHintModZipCorrupt =>
@@ -11458,6 +11608,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certErrReasonModReadOnly => '目標分區為唯讀檔案系統';
 
   @override
+  String get certErrReasonModUapiMismatch => 'KernelSU 版本不符合（UAPI 衝突）';
+
+  @override
   String get certErrReasonModZipCorrupt => '模組壓縮包損壞或解壓失敗';
 
   @override
@@ -11565,10 +11718,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '手機獨立模式恆用本機專屬根 CA，與下方桌面端協同憑證彼此獨立共存、互不覆蓋。';
 
   @override
+  String get certLocalDirectNote =>
+      '目前為非模組 Root 直裝，僅在本次開機內生效（重啟手機後需重新注入）。建議轉為憑證模組以實現重啟後永久生效。';
+
+  @override
+  String get certLocalDirectTag => '本次開機可用';
+
+  @override
   String get certLocalExpiredWarn => '本機獨立根 CA 已過期，HTTPS 解密不可用，請重新產生並安裝憑證。';
 
   @override
+  String get certLocalOtherSystemNote =>
+      '系統信任庫已命中本機根 CA，但不在 qing-cert-magisk 模組內，也不是本工具本次開機直裝記錄（可能來自手動匯入或第三方模組）。';
+
+  @override
   String get certLocalReady => '本機獨立憑證已就緒';
+
+  @override
+  String get certLocalReadyDirect => '本機獨立憑證已臨時直裝';
+
+  @override
+  String get certLocalReadyModule => '本機獨立憑證已生效（永久）';
+
+  @override
+  String get certLocalReadyOther => '本機獨立憑證已生效（外部/舊版）';
 
   @override
   String get certManualRebootHint => '請手動重啟裝置以啟用憑證模組';
@@ -11590,11 +11763,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get certModuleDisabledWarn =>
+      '偵測到憑證模組在 Root 管理器中處於已停用或待解除安裝狀態：重啟後模組憑證不會生效，請先在管理器中重新啟用模組。';
+
+  @override
   String get certModuleNotMounted =>
       '偵測到憑證模組目錄已存在，但目前系統信任庫未掛載生效。請重啟裝置或點擊下方按鈕重新熱套用。';
 
   @override
   String get certModuleRebootHint => '憑證模組已刷入，重啟裝置後即可永久生效。';
+
+  @override
+  String get certNoModuleFrameworkHint =>
+      '目前 Root 環境未偵測到 Magisk / KernelSU / APatch 模組框架（如模擬器自帶 Root 或 SuperSU），不支援自動刷入模組，建議直接使用上方「Root 系統憑證直裝」。';
 
   @override
   String get certNoRootDetected => '未偵測到 Root';
@@ -11653,6 +11834,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certOpt3Title => '方案三：免 Root 使用者級憑證';
+
+  @override
+  String get certOtherSystemActiveVerified => '外部系統級憑證生效（非本模組安裝 · SHA-256 已核驗）';
 
   @override
   String get certPairedDeskSec => '已配對桌面端憑證（多電腦共存）';
@@ -11753,6 +11937,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String certProgPillSystemInstall(Object pct) {
     return '系統直裝 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemRemove(Object pct) {
+    return '移除直裝 · $pct%';
   }
 
   @override
@@ -11897,6 +12086,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgTitleSystemInstall => '正在直裝系統憑證';
 
   @override
+  String get certProgTitleSystemRemove => '正在移除直裝憑證';
+
+  @override
   String get certRebootBtn => '重啟';
 
   @override
@@ -11928,6 +12120,33 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certRegenTitle => '重新產生本機根 CA';
+
+  @override
+  String get certRemoveDirectBtn => '移除直裝憑證';
+
+  @override
+  String certRemoveDirectFail(Object err) {
+    return '移除直裝憑證失敗：$err';
+  }
+
+  @override
+  String certRemoveDirectMsg(Object name) {
+    return '確定從系統即時掛載中移除直裝憑證「$name」嗎？移除後相關 HTTPS 抓包將失效（不會影響憑證模組內其他憑證）。';
+  }
+
+  @override
+  String get certRemoveDirectOk => '已移除直裝系統憑證';
+
+  @override
+  String get certRemoveDirectTitle => '移除直裝系統憑證';
+
+  @override
+  String get certRemoveSystemCertBtn => '移除系統憑證';
+
+  @override
+  String certRemoveSystemOtherMsg(Object name) {
+    return '確定嘗試從系統信任庫中移除「$name」嗎？（不會影響 qing-cert-magisk 模組內憑證；若該憑證由第三方唯讀模組掛載，可能需在對應模組中清理）';
+  }
 
   @override
   String get certRoleExpired => '已過期憑證';
@@ -11978,6 +12197,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certStaleOrphanTag => '無主/舊版遺留';
+
+  @override
+  String get certSwitchToModuleBtn => '轉為模組安裝（永久）';
 
   @override
   String certSysFileLabel(String file) {
