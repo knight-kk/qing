@@ -25,6 +25,8 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+
+	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -157,7 +159,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	// 脚本可改 method / URL / 头；镜像会在 f.URL 上改向。
 	reqRes := s.ApplyScriptRequest(f, r, empty, true)
 	if reqRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}

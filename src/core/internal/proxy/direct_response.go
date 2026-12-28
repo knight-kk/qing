@@ -209,7 +209,7 @@ func (s *Server) buildDirectResponse(f *Flow, trigger *Rule) (*http.Response, []
 	}
 	respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
 	if respRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		return nil, nil, false
 	}
 	bodyBytes = respRes.Body

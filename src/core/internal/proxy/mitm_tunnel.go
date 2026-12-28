@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -166,7 +168,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	reqRes := s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
 	reqBody = reqRes.Body
 	if reqRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		s.publish(f)
 		_ = clientConn.Close()
 		rb.drain()
@@ -437,7 +439,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		if haveFull {
 			respRes := s.ApplyScriptResponse(f, resp, full, true)
 			if respRes.Killed {
-				f.Error = "脚本中止"
+				f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 				s.publish(f)
 				_ = clientConn.Close()
 				return
@@ -531,7 +533,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		// 流式响应：正文无法整读，但仍执行响应脚本以支持头/状态修改与 kill。
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			_ = clientConn.Close()
 			return

@@ -17,6 +17,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+
+	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -477,7 +479,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	reqRes := s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
 	reqBody = reqRes.Body
 	if reqRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
@@ -639,7 +641,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		}
 		respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			panic(http.ErrAbortHandler)
 		}
@@ -686,7 +688,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	if s.HasScriptRule(f, phaseResponse) {
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			panic(http.ErrAbortHandler)
 		}

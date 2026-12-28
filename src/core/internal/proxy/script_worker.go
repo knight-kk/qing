@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"qing/core/internal/i18n"
 	"qing/core/internal/sysproc"
 )
 
@@ -200,7 +201,7 @@ func (p *scriptWorkerPool) resolvePythonLocked(customPython string) (string, err
 		return "", errors.New(errText)
 	}
 	if resolved == "" {
-		return "", fmt.Errorf("未找到可用的 Python 解释器")
+		return "", fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreScriptPythonNotFound))
 	}
 	changed := p.resolvedPython != "" && (p.resolvedPython != resolved || p.lastCustomPython != custom)
 	p.lastCustomPython = custom
@@ -446,7 +447,7 @@ func (p *scriptWorkerPool) exec(ctx context.Context, customPython string, req *s
 		if err := json.Unmarshal(ioRes.line, &resp); err != nil {
 			w.killAndClose()
 			p.release(w, false)
-			return nil, fmt.Errorf("脚本工作进程返回非法 JSON: %v", err)
+			return nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreScriptBadWorkerJson, "err", err))
 		}
 		p.release(w, true)
 		return &resp, nil

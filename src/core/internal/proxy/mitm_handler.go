@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -201,7 +203,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	reqRes := s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
 	reqBody = reqRes.Body
 	if reqRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		s.publish(f)
 		_ = conn.Close()
 		rb.drain()
@@ -552,7 +554,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		// 用户（以及后续的镜像/脚本）看到的应当是前序处理过的最终内容。
 		respRes := s.ApplyScriptResponse(f, resp, respBodyBytes, true)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			_ = conn.Close()
 			return
@@ -583,7 +585,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		if s.HasScriptRule(f, phaseResponse) {
 			respRes := s.ApplyScriptResponse(f, resp, nil, false)
 			if respRes.Killed {
-				f.Error = "脚本中止"
+				f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 				s.publish(f)
 				_ = conn.Close()
 				return

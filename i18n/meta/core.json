@@ -1748,6 +1748,114 @@
   "core.rest.ws_md_subproto": {
     "desc": "Markdown export subprotocols heading for WS node"
   },
+  "core.script.aborted": {
+    "desc": "Flow error label when a Python script kills/aborts a request or response",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.bad_phase": {
+    "desc": "Dry-run validation error for unsupported script phase",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.bad_runtime": {
+    "desc": "Error for unsupported script runtime setting",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.bad_worker_json": {
+    "desc": "Error when script worker returns invalid JSON",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.empty_code_or_path": {
+    "desc": "Dry-run validation error when both script code and path are empty",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.path_empty": {
+    "desc": "Error when script file path is empty",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_not_found": {
+    "desc": "Error when no usable Python interpreter is found",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_not_found_tried": {
+    "desc": "Error listing tried Python executable names when none is found",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_path_dir": {
+    "desc": "Error when configured Python path is a directory",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_path_err": {
+    "desc": "Error when configured Python executable cannot be located",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_path_missing": {
+    "desc": "Error when configured Python executable path does not exist",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.python_ver_timeout": {
+    "desc": "Error when running python --version times out",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.req_fail": {
+    "desc": "Flow note when a request script fails",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.req_killed": {
+    "desc": "Flow note when a request script kills a request",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.resp_fail": {
+    "desc": "Flow note when a response script fails",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.resp_killed": {
+    "desc": "Flow note when a response script kills a response",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.stat_fail": {
+    "desc": "Error when script file cannot be accessed",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.script.timeout": {
+    "desc": "Error when script execution exceeds timeout",
+    "platforms": [
+      "go"
+    ]
+  },
   "core.sysops.bad_proxy_addr": {
     "desc": "macOS 代理地址不是 host:port 形式"
   },

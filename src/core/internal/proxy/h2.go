@@ -55,6 +55,8 @@ import (
 	"time"
 
 	"golang.org/x/net/http2"
+
+	"qing/core/internal/i18n"
 )
 
 // h2ErrorWriter 把 h2 协议级错误转给 diagLog（GUI 版没有 stderr）。
@@ -279,7 +281,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	reqRes := s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
 	reqBody = reqRes.Body
 	if reqRes.Killed {
-		f.Error = "脚本中止"
+		f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
@@ -577,7 +579,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		// 用户（以及后续的镜像/脚本）看到的应当是前序处理过的最终内容。
 		respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			panic(http.ErrAbortHandler)
 		}
@@ -631,7 +633,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	if s.HasScriptRule(f, phaseResponse) {
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
 		if respRes.Killed {
-			f.Error = "脚本中止"
+			f.Error = i18n.TActive(i18n.KeyCoreScriptAborted)
 			s.publish(f)
 			panic(http.ErrAbortHandler)
 		}

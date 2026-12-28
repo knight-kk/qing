@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"qing/core/internal/atomicfile"
+	"qing/core/internal/i18n"
 	"qing/core/internal/sysproc"
 )
 
@@ -570,22 +571,22 @@ func ResolvePython(customPath string) (resolvedPath, version, errText string) {
 			}
 		}
 		if candidate == "" {
-			return "", "", "未找到 Python 解释器（已尝试 python3、python、py）"
+			return "", "", i18n.TActive(i18n.KeyCoreScriptPythonNotFoundTried)
 		}
 	} else {
 		if filepath.IsAbs(custom) {
 			st, err := os.Stat(custom)
 			if err != nil {
-				return "", "", fmt.Sprintf("Python 路径不存在：%s (%v)", custom, err)
+				return "", "", i18n.TActive(i18n.KeyCoreScriptPythonPathMissing, "path", custom, "err", err)
 			}
 			if st.IsDir() {
-				return "", "", fmt.Sprintf("Python 路径是目录：%s", custom)
+				return "", "", i18n.TActive(i18n.KeyCoreScriptPythonPathDir, "path", custom)
 			}
 			candidate = custom
 		} else {
 			p, err := exec.LookPath(custom)
 			if err != nil {
-				return "", "", fmt.Sprintf("找不到 Python 解释器：%s (%v)", custom, err)
+				return "", "", i18n.TActive(i18n.KeyCoreScriptPythonPathErr, "path", custom, "err", err)
 			}
 			candidate = p
 		}
@@ -601,7 +602,7 @@ func ResolvePython(customPath string) (resolvedPath, version, errText string) {
 		ver = strings.TrimSpace(ver[:i])
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return candidate, "", "执行 python --version 超时"
+		return candidate, "", i18n.TActive(i18n.KeyCoreScriptPythonVerTimeout)
 	}
 	if err != nil {
 		if ver != "" {
@@ -623,11 +624,11 @@ func scriptCommand(runtime, _ string, env ScriptEnv) (string, []string, error) {
 			return "", nil, errors.New(errText)
 		}
 		if resolved == "" {
-			return "", nil, errors.New("未找到可用的 Python 解释器")
+			return "", nil, errors.New(i18n.TActive(i18n.KeyCoreScriptPythonNotFound))
 		}
 		return resolved, nil, nil
 	default:
-		return "", nil, fmt.Errorf("不支持的脚本运行方式：%s（仅支持 auto / python / python3 / py）", runtime)
+		return "", nil, errors.New(i18n.TActive(i18n.KeyCoreScriptBadRuntime, "rt", runtime))
 	}
 }
 
@@ -725,16 +726,16 @@ func (s *Server) execScriptRule(rule *ExtRule, wreq *scriptWorkerReq) (*scriptWo
 	switch rt {
 	case "", "auto", "python", "python3", "py":
 	default:
-		return nil, "", 0, fmt.Errorf("不支持的脚本运行方式：%s（仅支持 auto / python / python3 / py）", rule.Runtime)
+		return nil, "", 0, errors.New(i18n.TActive(i18n.KeyCoreScriptBadRuntime, "rt", rule.Runtime))
 	}
 
 	absPath := s.resolveScriptPath(rule.Script)
 	if absPath == "" {
-		return nil, "", 0, fmt.Errorf("脚本路径为空")
+		return nil, "", 0, errors.New(i18n.TActive(i18n.KeyCoreScriptPathEmpty))
 	}
 	st, statErr := os.Stat(absPath)
 	if statErr != nil {
-		return nil, absPath, 0, fmt.Errorf("无法访问脚本文件：%v", statErr)
+		return nil, absPath, 0, errors.New(i18n.TActive(i18n.KeyCoreScriptStatFail, "err", statErr))
 	}
 	wreq.ScriptPath = absPath
 
@@ -747,7 +748,7 @@ func (s *Server) execScriptRule(rule *ExtRule, wreq *scriptWorkerReq) (*scriptWo
 	durMs := time.Since(start).Milliseconds()
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return nil, absPath, durMs, fmt.Errorf("超过 %s 未返回", timeout)
+			return nil, absPath, durMs, errors.New(i18n.TActive(i18n.KeyCoreScriptTimeout, "timeout", timeout))
 		}
 		return nil, absPath, durMs, err
 	}
@@ -793,7 +794,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		out, resolvedPath, durMs, err := s.execScriptRule(r, wreq)
 		if err != nil {
 			errMsg := err.Error()
-			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 执行失败：" + errMsg)
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptReqFail, "name", filepath.Base(r.Script), "err", errMsg))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
 				Action: "error", DurationMs: durMs, Error: errMsg,
@@ -806,7 +807,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 			continue
 		}
 		if !out.OK {
-			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 执行失败：" + truncateText(out.Error, 300))
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptReqFail, "name", filepath.Base(r.Script), "err", truncateText(out.Error, 300)))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
 				Action: "error", DurationMs: durMs, Logs: out.Logs, Error: out.Error,
@@ -825,7 +826,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 
 		if out.Killed {
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirRequest)
-			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 中止了请求")
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptReqKilled, "name", filepath.Base(r.Script)))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
 				Action: "killed", DurationMs: durMs, Logs: out.Logs,
@@ -986,7 +987,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 		out, resolvedPath, durMs, err := s.execScriptRule(r, wreq)
 		if err != nil {
 			errMsg := err.Error()
-			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 执行失败：" + errMsg)
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptRespFail, "name", filepath.Base(r.Script), "err", errMsg))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
 				Action: "error", DurationMs: durMs, Error: errMsg,
@@ -999,7 +1000,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 			continue
 		}
 		if !out.OK {
-			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 执行失败：" + truncateText(out.Error, 300))
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptRespFail, "name", filepath.Base(r.Script), "err", truncateText(out.Error, 300)))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
 				Action: "error", DurationMs: durMs, Logs: out.Logs, Error: out.Error,
@@ -1018,7 +1019,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 
 		if out.Killed {
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirResponse)
-			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 中止了响应")
+			f.AddNote(i18n.TActive(i18n.KeyCoreScriptRespKilled, "name", filepath.Base(r.Script)))
 			f.addScriptLog(FlowScriptLog{
 				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
 				Action: "killed", DurationMs: durMs, Logs: out.Logs,

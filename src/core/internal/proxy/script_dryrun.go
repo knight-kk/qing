@@ -3,7 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
+	"qing/core/internal/i18n"
 	nethttp "net/http"
 	"strings"
 	"time"
@@ -88,7 +88,7 @@ func (s *Server) DryRunScript(req ScriptDryRunRequest) ScriptDryRunResult {
 	if phase != "request" && phase != "response" && phase != "both" {
 		return ScriptDryRunResult{
 			Action: "error",
-			Error:  fmt.Sprintf("不支持的阶段：%s（可用 request / response / both）", req.Phase),
+			Error:  i18n.TActive(i18n.KeyCoreScriptBadPhase, "phase", req.Phase),
 		}
 	}
 
@@ -96,7 +96,7 @@ func (s *Server) DryRunScript(req ScriptDryRunRequest) ScriptDryRunResult {
 	if req.Code == "" && scriptPath == "" {
 		return ScriptDryRunResult{
 			Action: "error",
-			Error:  "脚本代码与脚本路径不能同时为空",
+			Error:  i18n.TActive(i18n.KeyCoreScriptEmptyCodeOrPath),
 		}
 	}
 
@@ -173,7 +173,7 @@ func (s *Server) DryRunScript(req ScriptDryRunRequest) ScriptDryRunResult {
 
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			out.Error = fmt.Sprintf("超过 %s 未返回", timeout)
+			out.Error = i18n.TActive(i18n.KeyCoreScriptTimeout, "timeout", timeout)
 		} else {
 			out.Error = err.Error()
 		}

@@ -138,8 +138,8 @@ def _strip_code_comments(text: str, ext: str) -> list[str]:
         # String literal skip so '//' or '/*' inside strings isn't treated as comment
         if ch in ('"', "'", "`"):
             quote = ch
-            # Go/JS/Dart triple quotes
-            if text.startswith(quote * 3, i) and ext == ".dart":
+            # Go/JS/Dart/Kotlin triple quotes
+            if text.startswith(quote * 3, i) and ext in (".dart", ".kt"):
                 end = text.find(quote * 3, i + 3)
                 i = n if end == -1 else end + 3
                 continue
