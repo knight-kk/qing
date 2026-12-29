@@ -138,7 +138,7 @@ SOFTWARE.
 <!-- BEGIN GENERATED DEPENDENCIES -->
 Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.json`](frontend/package-lock.json), [`tests/e2e/package-lock.json`](tests/e2e/package-lock.json), and [`mobile/pubspec.lock`](mobile/pubspec.lock) via `python3 scripts/gen-third-party-notices.py`.
 
-### 3.1 Go Modules (`src/core/go.mod`, 167 modules)
+### 3.1 Go Modules (`src/core/go.mod`, 169 modules)
 
 | Module | Version | Scope | License |
 |---|---|---|---|
@@ -148,7 +148,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `atomicgo.dev/schedule` | `v0.1.0` | transitive | See upstream repository |
 | `cloud.google.com/go/compute/metadata` | `v0.3.0` | transitive | See upstream repository |
 | `dario.cat/mergo` | `v1.0.2` | transitive | See upstream repository |
-| `git.sr.ht/~jackmordaunt/go-toast/v2` | `v2.0.3` | transitive | MIT |
+| `git.sr.ht/~jackmordaunt/go-toast/v2` | `v2.0.3` | transitive | See upstream repository |
 | `github.com/AlekSi/pointer` | `v1.2.0` | transitive | See upstream repository |
 | `github.com/BurntSushi/toml` | `v1.6.0` | transitive | See upstream repository |
 | `github.com/Ladicle/tabwriter` | `v1.0.0` | transitive | See upstream repository |
@@ -164,7 +164,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/aymanbagabas/go-osc52/v2` | `v2.0.1` | transitive | See upstream repository |
 | `github.com/aymerick/douceur` | `v0.2.0` | transitive | See upstream repository |
 | `github.com/blakesmith/ar` | `v0.0.0-20190502131153-809d4375e1fb` | transitive | See upstream repository |
-| `github.com/bufbuild/protocompile` | `v0.14.1` | transitive | Apache-2.0 |
+| `github.com/bufbuild/protocompile` | `v0.14.1` | direct | Apache-2.0 |
 | `github.com/catppuccin/go` | `v0.3.0` | transitive | See upstream repository |
 | `github.com/cavaliergopher/cpio` | `v1.0.1` | transitive | See upstream repository |
 | `github.com/chainguard-dev/git-urls` | `v1.0.2` | transitive | See upstream repository |
@@ -183,7 +183,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/clipperhouse/stringish` | `v0.1.1` | transitive | See upstream repository |
 | `github.com/clipperhouse/uax29/v2` | `v2.4.0` | transitive | See upstream repository |
 | `github.com/cloudflare/circl` | `v1.6.3` | transitive | See upstream repository |
-| `github.com/coder/websocket` | `v1.8.14` | transitive | See upstream repository |
+| `github.com/coder/websocket` | `v1.8.14` | direct | See upstream license file |
 | `github.com/containerd/console` | `v1.0.5` | transitive | See upstream repository |
 | `github.com/cyphar/filepath-securejoin` | `v0.6.1` | transitive | See upstream repository |
 | `github.com/danieljoos/wincred` | `v1.2.3` | transitive | See upstream repository |
@@ -191,20 +191,20 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/dlclark/regexp2` | `v1.11.5` | transitive | See upstream repository |
 | `github.com/dominikbraun/graph` | `v0.23.0` | transitive | See upstream repository |
 | `github.com/dustin/go-humanize` | `v1.0.1` | transitive | See upstream repository |
-| `github.com/ebitengine/purego` | `v0.11.1` | transitive | Apache-2.0 |
+| `github.com/ebitengine/purego` | `v0.11.1` | direct | Apache-2.0 |
 | `github.com/emirpasic/gods` | `v1.18.1` | transitive | See upstream repository |
 | `github.com/erikgeiser/coninput` | `v0.0.0-20211004153227-1c3628e74d0f` | transitive | See upstream repository |
 | `github.com/fatih/color` | `v1.18.0` | transitive | See upstream repository |
-| `github.com/fsnotify/fsnotify` | `v1.9.0` | transitive | BSD-3-Clause |
-| `github.com/fxamacker/cbor/v2` | `v2.10.0` | transitive | MIT |
+| `github.com/fsnotify/fsnotify` | `v1.9.0` | transitive | See upstream repository |
+| `github.com/fxamacker/cbor/v2` | `v2.10.0` | direct | MIT |
 | `github.com/go-git/gcfg` | `v1.5.1-0.20230307220236-3a3c6141e376` | transitive | See upstream repository |
 | `github.com/go-git/go-billy/v5` | `v5.9.0` | transitive | See upstream repository |
 | `github.com/go-git/go-git/v5` | `v5.19.2` | transitive | See upstream repository |
-| `github.com/go-ole/go-ole` | `v1.3.0` | transitive | See upstream repository |
+| `github.com/go-ole/go-ole` | `v1.3.0` | transitive | See upstream license file |
 | `github.com/go-task/slim-sprig/v3` | `v3.0.0` | transitive | See upstream repository |
 | `github.com/go-task/template` | `v0.2.0` | transitive | See upstream repository |
 | `github.com/gobwas/glob` | `v0.2.3` | transitive | See upstream repository |
-| `github.com/godbus/dbus/v5` | `v5.2.2` | transitive | See upstream repository |
+| `github.com/godbus/dbus/v5` | `v5.2.2` | transitive | BSD-2-Clause |
 | `github.com/golang-jwt/jwt/v5` | `v5.3.1` | transitive | MIT |
 | `github.com/golang/groupcache` | `v0.0.0-20241129210726-2c02b8208cf8` | transitive | See upstream repository |
 | `github.com/golang/protobuf` | `v1.5.0` | transitive | See upstream repository |
@@ -224,7 +224,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/joho/godotenv` | `v1.5.1` | transitive | See upstream repository |
 | `github.com/jordanlewis/gcassert` | `v0.0.0-20250430164644-389ef753e22e` | transitive | See upstream repository |
 | `github.com/kevinburke/ssh_config` | `v1.4.0` | transitive | See upstream repository |
-| `github.com/klauspost/compress` | `v1.18.7` | transitive | Apache-2.0 |
+| `github.com/klauspost/compress` | `v1.18.7` | direct | Apache-2.0 |
 | `github.com/klauspost/cpuid/v2` | `v2.3.0` | transitive | See upstream repository |
 | `github.com/klauspost/pgzip` | `v1.2.6` | transitive | See upstream repository |
 | `github.com/leaanthony/clir` | `v1.7.0` | transitive | See upstream repository |
@@ -232,12 +232,13 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/lithammer/fuzzysearch` | `v1.1.8` | transitive | See upstream repository |
 | `github.com/lmittmann/tint` | `v1.1.3` | transitive | See upstream repository |
 | `github.com/lucasb-eyer/go-colorful` | `v1.3.0` | transitive | See upstream repository |
+| `github.com/makiuchi-d/gozxing` | `v0.1.1` | transitive | Apache-2.0 |
 | `github.com/mattn/go-colorable` | `v0.1.14` | transitive | See upstream repository |
 | `github.com/mattn/go-isatty` | `v0.0.20` | transitive | See upstream repository |
 | `github.com/mattn/go-localereader` | `v0.0.1` | transitive | See upstream repository |
 | `github.com/mattn/go-runewidth` | `v0.0.19` | transitive | See upstream repository |
 | `github.com/mattn/go-zglob` | `v0.0.6` | transitive | See upstream repository |
-| `github.com/metacubex/gvisor` | `v0.0.0-20260922041103-e2cbcd6e7400` | transitive | Apache-2.0 |
+| `github.com/metacubex/gvisor` | `v0.0.0-20260922041103-e2cbcd6e7400` | direct | Apache-2.0 |
 | `github.com/microcosm-cc/bluemonday` | `v1.0.27` | transitive | See upstream repository |
 | `github.com/mitchellh/copystructure` | `v1.2.0` | transitive | See upstream repository |
 | `github.com/mitchellh/hashstructure/v2` | `v2.0.2` | transitive | See upstream repository |
@@ -252,9 +253,9 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/pjbgf/sha1cd` | `v0.6.0` | transitive | See upstream repository |
 | `github.com/pmezard/go-difflib` | `v1.0.0` | transitive | See upstream repository |
 | `github.com/pterm/pterm` | `v0.12.82` | transitive | See upstream repository |
-| `github.com/quic-go/go-ossfuzz-seeds` | `v0.1.0` | transitive | See upstream repository |
+| `github.com/quic-go/go-ossfuzz-seeds` | `v0.1.0` | transitive | MIT |
 | `github.com/quic-go/qpack` | `v0.6.0` | transitive | MIT |
-| `github.com/quic-go/quic-go` | `v0.66.0` | transitive | MIT |
+| `github.com/quic-go/quic-go` | `v0.66.0` | direct | MIT |
 | `github.com/radovskyb/watcher` | `v1.0.7` | transitive | See upstream repository |
 | `github.com/remyoudompheng/bigfft` | `v0.0.0-20230129092748-24d4a6f8daec` | transitive | See upstream repository |
 | `github.com/rivo/uniseg` | `v0.4.7` | transitive | See upstream repository |
@@ -267,7 +268,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/skeema/knownhosts` | `v1.3.2` | transitive | See upstream repository |
 | `github.com/spf13/cast` | `v1.10.0` | transitive | See upstream repository |
 | `github.com/spf13/pflag` | `v1.0.10` | transitive | See upstream repository |
-| `github.com/stretchr/testify` | `v1.12.1` | transitive | See upstream repository |
+| `github.com/stretchr/testify` | `v1.12.1` | transitive | MIT |
 | `github.com/tc-hib/winres` | `v0.3.1` | transitive | See upstream repository |
 | `github.com/ulikunitz/xz` | `v0.5.15` | transitive | See upstream repository |
 | `github.com/wailsapp/task/v3` | `v3.40.1-patched3` | transitive | See upstream repository |
@@ -276,15 +277,15 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `github.com/x448/float16` | `v0.8.4` | transitive | MIT |
 | `github.com/xanzy/ssh-agent` | `v0.3.3` | transitive | See upstream repository |
 | `github.com/xo/terminfo` | `v0.0.0-20220910002029-abceb7e1c41e` | transitive | See upstream repository |
-| `github.com/xyproto/randomstring` | `v1.0.5` | transitive | See upstream repository |
+| `github.com/xyproto/randomstring` | `v1.0.5` | transitive | BSD-3-Clause |
 | `github.com/yosida95/uritemplate/v3` | `v3.0.2` | transitive | BSD-3-Clause |
 | `github.com/yuin/goldmark` | `v1.7.17` | transitive | See upstream repository |
 | `github.com/yuin/goldmark-emoji` | `v1.0.6` | transitive | See upstream repository |
 | `github.com/zalando/go-keyring` | `v0.2.6` | transitive | See upstream repository |
 | `github.com/zeebo/xxh3` | `v1.1.0` | transitive | See upstream repository |
 | `gitlab.com/digitalxero/go-conventional-commit` | `v1.0.7` | transitive | See upstream repository |
-| `go.uber.org/mock` | `v0.5.2` | transitive | See upstream repository |
-| `go.yaml.in/yaml/v3` | `v3.0.5` | transitive | See upstream repository |
+| `go.uber.org/mock` | `v0.5.2` | transitive | Apache-2.0 |
+| `go.yaml.in/yaml/v3` | `v3.0.5` | transitive | Apache-2.0 |
 | `golang.org/x/crypto` | `v0.58.0` | transitive | BSD-3-Clause |
 | `golang.org/x/exp` | `v0.0.0-20260410095643-746e56fc9e2f` | transitive | BSD-3-Clause |
 | `golang.org/x/image` | `v0.45.0` | transitive | BSD-3-Clause |
@@ -294,11 +295,12 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `golang.org/x/sync` | `v0.24.0` | transitive | BSD-3-Clause |
 | `golang.org/x/sys` | `v0.49.0` | direct | BSD-3-Clause |
 | `golang.org/x/term` | `v0.47.0` | transitive | BSD-3-Clause |
-| `golang.org/x/text` | `v0.43.0` | transitive | BSD-3-Clause |
+| `golang.org/x/text` | `v0.43.0` | direct | BSD-3-Clause |
 | `golang.org/x/time` | `v0.15.0` | direct | BSD-3-Clause |
 | `golang.org/x/tools` | `v0.51.0` | transitive | BSD-3-Clause |
-| `golang.zx2c4.com/wintun` | `v0.0.0-20230126152724-0fa3db229ce2` | transitive | MIT |
-| `google.golang.org/protobuf` | `v1.36.12` | transitive | BSD-3-Clause |
+| `golang.org/x/xerrors` | `v0.0.0-20200804184101-5ec99f83aff1` | transitive | BSD-3-Clause |
+| `golang.zx2c4.com/wintun` | `v0.0.0-20230126152724-0fa3db229ce2` | direct | MIT |
+| `google.golang.org/protobuf` | `v1.36.12` | direct | BSD-3-Clause |
 | `gopkg.in/warnings.v0` | `v0.1.2` | transitive | See upstream repository |
 | `gopkg.in/yaml.v2` | `v2.4.0` | transitive | See upstream repository |
 | `gopkg.in/yaml.v3` | `v3.0.1` | transitive | See upstream repository |
@@ -308,7 +310,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `modernc.org/memory` | `v1.11.0` | transitive | See upstream repository |
 | `modernc.org/sqlite` | `v1.44.3` | transitive | See upstream repository |
 | `mvdan.cc/sh/v3` | `v3.12.0` | transitive | See upstream repository |
-| `software.sslmate.com/src/go-pkcs12` | `v0.8.0` | transitive | BSD-3-Clause |
+| `software.sslmate.com/src/go-pkcs12` | `v0.8.0` | direct | BSD-3-Clause |
 
 ### 3.2 Frontend npm Packages (`frontend/package-lock.json`, 212 packages)
 
@@ -539,7 +541,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `typescript` | `5.9.3` | Apache-2.0 |
 | `undici-types` | `6.21.0` | MIT |
 
-### 3.4 Flutter / Dart Packages (`mobile/pubspec.lock`, 56 packages)
+### 3.4 Flutter / Dart Packages (`mobile/pubspec.lock`, 59 packages)
 
 | Package | Version | Dependency | Source |
 |---|---|---|---|
@@ -547,6 +549,7 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `async` | `2.13.1` | transitive | hosted |
 | `boolean_selector` | `2.1.2` | transitive | hosted |
 | `characters` | `1.4.1` | transitive | hosted |
+| `cli_util` | `0.6.2` | transitive | hosted |
 | `clock` | `1.1.3` | transitive | hosted |
 | `code_assets` | `2.2.0` | transitive | hosted |
 | `collection` | `1.19.1` | transitive | hosted |
@@ -556,11 +559,13 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `file` | `7.0.1` | transitive | hosted |
 | `flutter` | `0.0.0` | direct main | sdk |
 | `flutter_lints` | `6.0.0` | direct dev | hosted |
+| `flutter_localizations` | `0.0.0` | direct main | sdk |
 | `flutter_test` | `0.0.0` | direct dev | sdk |
 | `flutter_web_plugins` | `0.0.0` | transitive | sdk |
 | `hooks` | `2.2.0` | transitive | hosted |
-| `jni` | `1.2.1` | transitive | hosted |
-| `jni_util` | `1.0.0` | transitive | hosted |
+| `intl` | `0.20.3` | direct main | hosted |
+| `jni` | `1.3.0` | transitive | hosted |
+| `jni_util` | `1.0.1` | transitive | hosted |
 | `leak_tracker` | `11.0.2` | transitive | hosted |
 | `leak_tracker_flutter_testing` | `3.0.10` | transitive | hosted |
 | `leak_tracker_testing` | `3.0.2` | transitive | hosted |
@@ -573,9 +578,9 @@ Generated from [`src/core/go.mod`](src/core/go.mod), [`frontend/package-lock.jso
 | `objective_c` | `9.6.4` | transitive | hosted |
 | `package_config` | `3.0.0` | transitive | hosted |
 | `path` | `1.9.1` | transitive | hosted |
-| `path_provider_linux` | `2.2.2` | transitive | hosted |
+| `path_provider_linux` | `2.2.3` | transitive | hosted |
 | `path_provider_platform_interface` | `2.1.3` | transitive | hosted |
-| `path_provider_windows` | `2.3.0` | transitive | hosted |
+| `path_provider_windows` | `2.3.1` | transitive | hosted |
 | `platform` | `3.2.0` | transitive | hosted |
 | `plugin_platform_interface` | `2.1.8` | transitive | hosted |
 | `pub_semver` | `2.2.1` | transitive | hosted |

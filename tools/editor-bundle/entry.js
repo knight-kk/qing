@@ -91,6 +91,28 @@ import {
 } from "@codemirror/lang-json";
 
 import {
+  javascript,
+  javascriptLanguage,
+  typescriptLanguage,
+  jsxLanguage,
+} from "@codemirror/lang-javascript";
+
+import {
+  html,
+  htmlLanguage,
+} from "@codemirror/lang-html";
+
+import {
+  css,
+  cssLanguage,
+} from "@codemirror/lang-css";
+
+import {
+  yaml,
+  yamlLanguage,
+} from "@codemirror/lang-yaml";
+
+import {
   xml,
   xmlLanguage,
 } from "@codemirror/lang-xml";
@@ -99,6 +121,13 @@ import {
   python,
   pythonLanguage,
 } from "@codemirror/lang-python";
+
+import { shell as legacyShell } from "@codemirror/legacy-modes/mode/shell";
+import { standardSQL as legacySql } from "@codemirror/legacy-modes/mode/sql";
+import { protobuf as legacyProtobuf } from "@codemirror/legacy-modes/mode/protobuf";
+import { diff as legacyDiff } from "@codemirror/legacy-modes/mode/diff";
+import { properties as legacyProperties } from "@codemirror/legacy-modes/mode/properties";
+import { http as legacyHttp } from "@codemirror/legacy-modes/mode/http";
 
 import {
   LanguageSupport,
@@ -113,6 +142,15 @@ import {
   indentUnit,
   foldGutter,
   foldKeymap,
+  foldAll,
+  unfoldAll,
+  foldCode,
+  unfoldCode,
+  foldService,
+  codeFolding,
+  foldedRanges,
+  foldEffect,
+  unfoldEffect,
   syntaxTree,
   ensureSyntaxTree,
 } from "@codemirror/language";
@@ -198,12 +236,35 @@ const QCM = {
   json,
   jsonLanguage,
   jsonParseLinter,
+  // @codemirror/lang-javascript
+  javascript,
+  javascriptLanguage,
+  typescriptLanguage,
+  jsxLanguage,
+  // @codemirror/lang-html
+  html,
+  htmlLanguage,
+  // @codemirror/lang-css
+  css,
+  cssLanguage,
+  // @codemirror/lang-yaml
+  yaml,
+  yamlLanguage,
   // @codemirror/lang-xml
   xml,
   xmlLanguage,
   // @codemirror/lang-python
   python,
   pythonLanguage,
+  // @codemirror/legacy-modes (tree-shaken single-mode stream parsers)
+  legacyModes: {
+    shell: legacyShell,
+    sql: legacySql,
+    protobuf: legacyProtobuf,
+    diff: legacyDiff,
+    properties: legacyProperties,
+    http: legacyHttp,
+  },
   // @codemirror/language
   LanguageSupport,
   Language,
@@ -217,6 +278,15 @@ const QCM = {
   indentUnit,
   foldGutter,
   foldKeymap,
+  foldAll,
+  unfoldAll,
+  foldCode,
+  unfoldCode,
+  foldService,
+  codeFolding,
+  foldedRanges,
+  foldEffect,
+  unfoldEffect,
   syntaxTree,
   ensureSyntaxTree,
   // @lezer/highlight

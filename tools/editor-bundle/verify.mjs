@@ -207,6 +207,28 @@ const expectedExports = {
   ensureSyntaxTree: "function",
   showTooltip: "object",
   getTooltip: "function",
+
+  // Detail read-only viewer language & folding exports
+  javascript: "function",
+  javascriptLanguage: "object",
+  typescriptLanguage: "object",
+  jsxLanguage: "object",
+  html: "function",
+  htmlLanguage: "object",
+  css: "function",
+  cssLanguage: "object",
+  yaml: "function",
+  yamlLanguage: "object",
+  legacyModes: "object",
+  foldAll: "function",
+  unfoldAll: "function",
+  foldCode: "function",
+  unfoldCode: "function",
+  foldService: "object",
+  codeFolding: "function",
+  foldedRanges: "function",
+  foldEffect: "object",
+  unfoldEffect: "object",
 };
 
 const actualKeys = Object.keys(QCM);
@@ -291,6 +313,33 @@ const xmlState = QCM.EditorState.create({
   extensions: [QCM.xml()],
 });
 assert.equal(xmlState.doc.lines, 1);
+
+const jsState = QCM.EditorState.create({
+  doc: "const x: number = 1;",
+  extensions: [QCM.javascript({ typescript: true }), QCM.foldGutter(), QCM.codeFolding()],
+});
+assert.equal(jsState.doc.lines, 1);
+
+const htmlState = QCM.EditorState.create({
+  doc: "<html><body><style>a{color:red}</style><script>1+1</script></body></html>",
+  extensions: [QCM.html()],
+});
+assert.equal(htmlState.doc.lines, 1);
+
+const yamlState = QCM.EditorState.create({
+  doc: "key: value\nlist:\n  - item\n",
+  extensions: [QCM.yaml()],
+});
+assert.equal(yamlState.doc.lines, 4);
+
+for (const modeName of ["shell", "sql", "protobuf", "diff", "properties", "http"]) {
+  assert.ok(QCM.legacyModes[modeName], `Missing legacyModes.${modeName}`);
+  const ms = QCM.EditorState.create({
+    doc: "test",
+    extensions: [QCM.StreamLanguage.define(QCM.legacyModes[modeName])],
+  });
+  assert.equal(ms.doc.lines, 1);
+}
 
 console.log(`PASS: All ${Object.keys(expectedExports).length} exports verified (QCM has ${actualKeys.length} keys)`);
 console.log(`PASS: EditorState created with python(), autocompletion(), linter(), lintGutter(), closeBrackets(), keymaps`);
