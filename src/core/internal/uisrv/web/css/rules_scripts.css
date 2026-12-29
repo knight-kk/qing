@@ -33,15 +33,15 @@ body.scriptwin #itcTabs{display:none}
 /* 表 */
 #qsRoot .qs-body{flex:1;min-height:0;overflow:auto}
 #qsRoot table.qs-table tbody.rwoff tr{opacity:.5}
-#qsRoot tr.qs-row{transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
-#qsRoot tr.qs-row td{color:var(--fg-row);font-variant-numeric:tabular-nums;background:transparent}
-body.motion-reduced #qsRoot tr.qs-row{transition:none}
+#qsRoot tr.qs-row{background-repeat:no-repeat;transition:background-color var(--m-list-settle) var(--ql-ease-out)}
+#qsRoot tr.qs-row td{color:var(--fg-row);font-variant-numeric:tabular-nums;background:transparent;transition:color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out)}
+body.motion-reduced #qsRoot tr.qs-row,body.motion-reduced #qsRoot tr.qs-row td{transition:none}
 #qsRoot tr.qs-row.odd,#qsRoot tr.qs-row.even{background-color:var(--bg)}
 #qsRoot tr.qs-row:hover{background-color:transparent}
 #qsRoot tr.qs-row.focus,#qsRoot tr.qs-row.focus:hover,
 #qsRoot tr.qs-row.sel,#qsRoot tr.qs-row.sel:hover{background-color:var(--tbl-sel-bg)}
 #qsRoot tr.qs-row.focus td,
-#qsRoot tr.qs-row.sel td{color:var(--tbl-sel-ink);border-bottom-color:var(--tbl-sel-line)}
+#qsRoot tr.qs-row.sel td{color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line)}
 #qsRoot tr.qs-row.focus td:first-child,
 #qsRoot tr.qs-row.sel td:first-child{box-shadow:var(--tbl-sel-bar)}
 #qsRoot tr.qs-row.off{background-color:var(--bg-dis)}
@@ -52,25 +52,23 @@ body.motion-reduced #qsRoot tr.qs-row{transition:none}
 #qsRoot tr.qs-row.off.sel td{color:var(--tbl-sel-ink-muted);border-bottom-color:var(--tbl-sel-line)}
 #qsRoot tr.qs-row.off.focus td:first-child,
 #qsRoot tr.qs-row.off.sel td:first-child{box-shadow:var(--tbl-sel-bar)}
-#qsRoot tr.qs-row:not(.focus):not(.sel):active:hover:not(:has(input:active,button:active)){background-color:var(--btn-press)}
-#qsRoot tr.qs-row.focus:active:hover:not(:has(input:active,button:active)),
-#qsRoot tr.qs-row.sel:active:hover:not(:has(input:active,button:active)){background-color:var(--tbl-sel-press)}
+/* 按压柔光与节能/减弱按压态已统一收口于 qlist.css */
 #qsRoot tr.qs-row.folder td{background:var(--bg2)}
 #qsRoot tr.qs-row.folder.sel,#qsRoot tr.qs-row.folder.sel:hover{background-color:var(--tbl-sel-bg)}
-#qsRoot tr.qs-row.folder.sel td,#qsRoot tr.qs-row.folder.sel:hover td{background:transparent;color:var(--tbl-sel-ink);border-bottom-color:var(--tbl-sel-line)}
+#qsRoot tr.qs-row.folder.sel td,#qsRoot tr.qs-row.folder.sel:hover td{background:transparent;color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line)}
 #qsRoot tr.qs-row .nm{display:flex;align-items:center;gap:8px;min-width:0}
 #qsRoot tr.qs-row .nm > span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #qsRoot .qs-cnt{color:var(--fg3);font-size:11.5px}
 #qsRoot tr.qs-row.focus .qs-cnt,#qsRoot tr.qs-row.sel .qs-cnt{color:var(--tbl-sel-ink-muted)}
 #qsRoot .qs-ico{width:var(--ico-sm);height:var(--ico-sm);flex:0 0 auto;fill:currentColor}
 #qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk{background:transparent;border-color:color-mix(in srgb, var(--accent-ink) 68%, transparent)}
+#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk{background:transparent;border-color:color-mix(in srgb, var(--tbl-sel-ink) 74%, transparent)}
 #qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk:not(:disabled):hover,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:not(:disabled):hover{border-color:var(--accent-ink)}
+#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:not(:disabled):hover{border-color:var(--tbl-sel-ink)}
 #qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk:checked,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk:indeterminate,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:checked,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:indeterminate{background:transparent;border-color:var(--accent-ink)}
+#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:checked,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:indeterminate{background:transparent;border-color:var(--tbl-sel-ink)}
 #qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk:checked::after,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-chk:indeterminate::after,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:checked::after,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:indeterminate::after{background-color:var(--accent-ink)}
+#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:checked::after,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-chk:indeterminate::after{background-color:var(--tbl-sel-ink)}
 #qsRoot input.qs-rename{width:calc(100% - 6px);height:22px;padding:0 5px;border:1px solid var(--accent);
   border-radius:3px;background:var(--bg);color:var(--fg);font:inherit;line-height:1.35;outline:0}
 
@@ -163,12 +161,7 @@ body.motion-reduced #qsRoot tr.qs-row{transition:none}
 #qsRoot .qs-filter-badge{color:var(--purple);border-color:color-mix(in srgb,var(--purple) 40%,transparent);background:color-mix(in srgb,var(--purple) 10%,transparent)}
 #qsRoot tr.qs-row.off .qs-phase-badge,#qsRoot tr.qs-row.off .qs-filter-badge{
   color:var(--fg-dis);border-color:var(--line);background:transparent}
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-phase-badge,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-phase-badge,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.focus .qs-filter-badge,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.sel .qs-filter-badge{
-  color:var(--tbl-sel-ink);border-color:color-mix(in srgb,var(--tbl-sel-ink) 38%,transparent);background:color-mix(in srgb,var(--tbl-sel-ink) 10%,transparent)}
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.off.focus .qs-phase-badge,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.off.sel .qs-phase-badge,
-#qsRoot tbody:not(.sel-dimmed) tr.qs-row.off.focus .qs-filter-badge,#qsRoot tbody:not(.sel-dimmed) tr.qs-row.off.sel .qs-filter-badge{
-  color:var(--tbl-sel-ink-muted);border-color:color-mix(in srgb,var(--tbl-sel-ink-muted) 42%,transparent);background:color-mix(in srgb,var(--tbl-sel-ink) 8%,transparent)}
+/* 聚焦选中态（含停用行）反色已统一收口至 qlist.css 唯一真源 */
 
 /* 实时控制台 & Dry-Run */
 #qsRoot .qs-console{width:360px;min-width:220px;max-width:62vw;flex:0 0 auto;display:flex;flex-direction:column;min-height:0;background:var(--bg)}

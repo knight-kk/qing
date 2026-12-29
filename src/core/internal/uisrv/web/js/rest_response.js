@@ -634,6 +634,9 @@ function bindRestFindController(tab, hostEl, isFindable){
     const w = hostEl && hostEl.querySelector ? hostEl.querySelector('.qd-hex-wrap') : null;
     return (w && w._qdHexFind) ? w._qdHexFind : null;
   };
+  const getCmCtrl = () => {
+    return (window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function') ? window.QDetailCM.ctrlOf(hostEl) : null;
+  };
   const syncModeUi = () => {
     const isHex = !!getHexCtrl();
     if(hexBtn){ hexBtn.hidden = !isHex; hexBtn.classList.toggle('on', !!fs.hexMode); }
@@ -676,6 +679,29 @@ function bindRestFindController(tab, hostEl, isFindable){
       return;
     }
 
+    const cmCtrl = getCmCtrl();
+    if(cmCtrl){
+      fs.hits = [];
+      if(!fs.q){
+        cmCtrl.clear();
+        QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
+        return;
+      }
+      const res = cmCtrl.search(fs.q, { cs: !!fs.cs, re: !!fs.re });
+      if(res.err){
+        QFINDBAR.setStatus(bar, { text: QI18N.t('rr.bad_regex'), bad: true, hasHits: false, boxBad: true });
+        return;
+      }
+      if(!res.hits){
+        fs.idx = 0;
+        QFINDBAR.setStatus(bar, { text: QI18N.t('rr.no_results'), bad: true, hasHits: false, boxBad: false });
+        return;
+      }
+      fs.idx = res.cur;
+      QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}${res.capped ? '+' : ''}`, bad: false, hasHits: true, boxBad: false });
+      return;
+    }
+
     QD.clearMarksIn(hostEl);
     fs.hits = [];
     if(!fs.q){
@@ -706,6 +732,14 @@ function bindRestFindController(tab, hostEl, isFindable){
       QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}`, bad: false, hasHits: true, boxBad: false });
       return;
     }
+    const cmCtrl = getCmCtrl();
+    if(cmCtrl){
+      const res = cmCtrl.step(delta);
+      if(!res.hits) return;
+      fs.idx = res.cur;
+      QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}`, bad: false, hasHits: true, boxBad: false });
+      return;
+    }
     if(!fs.hits || !fs.hits.length) return;
     fs.idx = QFINDBAR.setCurrentHit(fs.hits, fs.idx + delta, true);
     QFINDBAR.setStatus(bar, { text: `${fs.idx + 1}/${fs.hits.length}`, bad: false, hasHits: true, boxBad: false });
@@ -721,6 +755,8 @@ function bindRestFindController(tab, hostEl, isFindable){
     } else {
       const hexCtrl = getHexCtrl();
       if(hexCtrl) hexCtrl.clear();
+      const cmCtrl = getCmCtrl();
+      if(cmCtrl) cmCtrl.clear();
       if(QD) QD.clearMarksIn(hostEl);
       fs.hits = [];
       QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
@@ -780,6 +816,9 @@ function bindRestFindController(tab, hostEl, isFindable){
 }
 
 function postBindRestCodeView(hostEl){
+  if(window.QDetailCM && typeof window.QDetailCM.mountAll === 'function'){
+    window.QDetailCM.mountAll(hostEl, 'rest');
+  }
   if(typeof bindVirtualBodies === 'function') bindVirtualBodies(hostEl);
   if(typeof bindPlainTextHL === 'function') bindPlainTextHL(hostEl);
   if(typeof flushAsyncHLJobs === 'function') flushAsyncHLJobs(hostEl);
@@ -796,6 +835,7 @@ function postBindRestCodeView(hostEl){
 
 function renderRespSubPane(tab){
   cancelRestRespDeferred();
+  if(window.QDetailCM && typeof window.QDetailCM.release === 'function') window.QDetailCM.release('rest');
   const gen = _restRespBodyGen;
   const body = q('restRespBody');
   const res = tab.lastResult;
@@ -846,10 +886,18 @@ function renderRespSubPane(tab){
     const wrapBtn = q('restRespWrapBtn');
     if(wrapBtn){
       wrapBtn.onclick = () => {
-        const next = !wrap;
+        const next = !isTabRespWrapped(tab);
         restState.respWrap[tab.key] = next;
         restState.respWrapDefault = next;
         saveRespPrefs();
+        const hostNow = q('restRespBodyHost');
+        const cmCtrl = (window.QDetailCM && hostNow) ? window.QDetailCM.ctrlOf(hostNow) : null;
+        if(cmCtrl){
+          wrapBtn.classList.toggle('on', next);
+          wrapBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+          cmCtrl.setWrap(next);
+          return;
+        }
         renderRespSubPane(tab);
       };
     }
@@ -887,6 +935,11 @@ function renderRespSubPane(tab){
 
     const mountBodyContent = () => {
       if(gen !== _restRespBodyGen || !host || !host.isConnected) return;
+      const forceText = !!(res && res._forceText);
+      let viewTxt = txt;
+      if(forceText && !viewTxt && plan.rawBytes && plan.rawBytes.length && typeof decodeBodyBytes === 'function'){
+        viewTxt = decodeBodyBytes(plan.rawBytes, ct);
+      }
       if(curMode === 'image' && QD && QD.mountImageViewer){
         QD.mountImageViewer(host, {
           scope: 'restImg',
@@ -904,26 +957,33 @@ function renderRespSubPane(tab){
           onSave: () => downloadRespData(tab, res),
         });
       } else if(curMode === 'tree' && QD && QD.mountJsonTree){
-        QD.mountJsonTree(host, txt);
+        QD.mountJsonTree(host, viewTxt);
       } else if(curMode === 'hex' && QD && QD.mountHexViewer){
         QD.mountHexViewer(host, plan.rawBytes);
       } else if((curMode === 'urlencode' || curMode === 'multiparts') && plan.spec && typeof kvRenderTable === 'function'){
         host.innerHTML = kvRenderTable(plan.spec, f, 'resp');
         postBindRestCodeView(host);
       } else if(curMode === 'decoded' && typeof renderDecodedBody === 'function'){
-        host.innerHTML = renderDecodedBody(res.bodyBase64 || '', txt, ct, 'resp');
+        host.innerHTML = renderDecodedBody(res.bodyBase64 || '', viewTxt, ct, 'resp');
         postBindRestCodeView(host);
       } else if(curMode === 'json' && typeof renderJSONView === 'function'){
-        const inner = renderJSONView(txt, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restjson', wrap });
+        const inner = renderJSONView(viewTxt, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restjson', wrap, side: 'rest', forceText });
         host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
         postBindRestCodeView(host);
       } else if(typeof renderRawView === 'function'){
-        const cls = typeof classifyBody === 'function' ? classifyBody(txt, plan.rawBytes, ct, f.url) : { lang: 'plain' };
-        const inner = renderRawView(txt, cls.lang, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restraw', wrap });
+        const cls = typeof classifyBody === 'function' ? classifyBody(viewTxt, plan.rawBytes, ct, f.url, { forceText }) : { lang: 'plain' };
+        const inner = renderRawView(viewTxt, cls.lang, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restraw', wrap, side: 'rest', forceText });
         host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
         postBindRestCodeView(host);
       } else {
-        host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(txt)}</div>`;
+        host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(viewTxt)}</div>`;
+      }
+      const forceBtn = host.querySelector('[data-qd-force-text]');
+      if(forceBtn){
+        forceBtn.onclick = () => {
+          res._forceText = true;
+          mountBodyContent();
+        };
       }
       bindRestFindController(tab, host, isFindable);
     };
@@ -1030,11 +1090,20 @@ function renderRespSubPane(tab){
       el.onclick = () => { restState.respRawView[tab.key] = el.dataset.rawv; renderRespSubPane(tab); };
     });
     if(q('restRespWrapBtn')){
-      q('restRespWrapBtn').onclick = () => {
-        const next = !wrap;
+      const rawWrapBtn = q('restRespWrapBtn');
+      rawWrapBtn.onclick = () => {
+        const next = !isTabRespWrapped(tab);
         restState.respWrap[tab.key] = next;
         restState.respWrapDefault = next;
         saveRespPrefs();
+        const hostNow = q('restRawHost');
+        const cmCtrl = (window.QDetailCM && hostNow) ? window.QDetailCM.ctrlOf(hostNow) : null;
+        if(cmCtrl){
+          rawWrapBtn.classList.toggle('on', next);
+          rawWrapBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+          cmCtrl.setWrap(next);
+          return;
+        }
         renderRespSubPane(tab);
       };
     }
@@ -1056,10 +1125,10 @@ function renderRespSubPane(tab){
         }
         QD.mountHexViewer(host, rawBytes);
       } else if(typeof renderRespRawText === 'function'){
-        host.innerHTML = renderRespRawText(f, { wrap });
+        host.innerHTML = renderRespRawText(f, { wrap, slot: 'rest' });
         postBindRestCodeView(host);
       } else if(typeof renderRawView === 'function'){
-        const inner = renderRawView(respFull, 'http', { id: f.id, part: 'restraw_resp', wrap });
+        const inner = renderRawView(respFull, 'http', { id: f.id, part: 'restraw_resp', wrap, slot: 'rest' });
         host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
         postBindRestCodeView(host);
       } else {

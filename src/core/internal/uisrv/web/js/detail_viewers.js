@@ -58,6 +58,47 @@
     return { name, value, attrs };
   }
 
+  function buildStructuredHits(filtered, rx){
+    if(!rx) return { hits: [], capped: false, cellMatches: null };
+    const limit = QFINDBAR.DEFAULT_MARK_CAP || 2000;
+    const cellMatches = new Map();
+    const hits = [];
+    let capped = false;
+    for(let i = 0; i < filtered.length; i++){
+      const r = filtered[i];
+      if(hits.length >= limit){ capped = true; break; }
+      const kRes = QFINDBAR.findMatches(r.k, rx, limit - hits.length);
+      if(kRes.matches.length){
+        cellMatches.set(i + ':k', kRes.matches);
+        for(let mi = 0; mi < kRes.matches.length; mi++) hits.push({ rowIdx: i, col: 'k', localIdx: mi });
+      }
+      if(kRes.capped || hits.length >= limit){ capped = true; break; }
+      const vRes = QFINDBAR.findMatches(r.v, rx, limit - hits.length);
+      if(vRes.matches.length){
+        cellMatches.set(i + ':v', vRes.matches);
+        for(let mi = 0; mi < vRes.matches.length; mi++) hits.push({ rowIdx: i, col: 'v', localIdx: mi });
+      }
+      if(vRes.capped || hits.length >= limit){ capped = true; break; }
+      if(r.attrs && r.attrs.length){
+        for(let ai = 0; ai < r.attrs.length; ai++){
+          if(hits.length >= limit){ capped = true; break; }
+          const aRes = QFINDBAR.findMatches(r.attrs[ai].text, rx, limit - hits.length);
+          if(aRes.matches.length){
+            cellMatches.set(i + ':a:' + ai, aRes.matches);
+            for(let mi = 0; mi < aRes.matches.length; mi++) hits.push({ rowIdx: i, col: 'attr', attrIdx: ai, localIdx: mi });
+          }
+          if(aRes.capped){ capped = true; break; }
+        }
+        if(capped) break;
+      }
+    }
+    return { hits, capped, cellMatches };
+  }
+
+  function structuredSnippetOpts(col){
+    return col === 'k' ? { leadChars: 12, leadTrigger: 16 } : { leadChars: 20, leadTrigger: 24 };
+  }
+
   function computeStructuredRows(cfg, st){
     const rows = (cfg.pairs || []).map((p, idx) => ({
       k: String(p[0] == null ? '' : p[0]),
@@ -81,7 +122,9 @@
           }
           return false;
         });
-    return { rows, filtered, total, rx: built.rx, rxErr: built.err };
+    const isText = !!cfg.allowTextMode && st.mode === 'text';
+    const hitPlan = (!isText && built.rx) ? buildStructuredHits(filtered, built.rx) : { hits: [], capped: false, cellMatches: null };
+    return { rows, filtered, total, rx: built.rx, rxErr: built.err, hitPlan };
   }
 
   function renderStructuredTools(cfg, st){
@@ -102,7 +145,7 @@
     return tools.join('');
   }
 
-  function renderStructuredBody(cfg, st, filtered, total, rx){
+  function renderStructuredBody(cfg, st, filtered, total, rx, hitPlan, activeHit){
     const isText = !!cfg.allowTextMode && st.mode === 'text';
     if(!total){
       return `<div class="qd-empty empty-hdr">${esc(cfg.emptyText || QI18N.t('dv.no_data'))}</div>`;
@@ -116,17 +159,49 @@
           `<div class="rh-ln"><span class="rh-no">${i + 1}</span><span><span class="rh-k">${esc(r.k)}</span><span class="rh-c">: </span><span class="rh-v">${fmtUrlOrEsc(r.v)}</span></span></div>`
         ).join('') + `</div>`;
     }
+    const cellMatches = hitPlan ? hitPlan.cellMatches : null;
+    const kOpt = structuredSnippetOpts('k');
+    const vOpt = structuredSnippetOpts('v');
     return `<table class="qd-table reqhdr-table hdr-table kv-table" data-qd-tbl="${cfg.key}"><tbody>` +
       filtered.map((r, i) => {
         const decs = detectSmartDecodes(r.v);
         const chips = renderSmartChipsHTML(decs);
         const attrsHtml = (r.attrs && r.attrs.length)
-          ? `<span class="qd-sc-flags">${r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${rx ? QFINDBAR.highlightText(a.text, rx) : esc(a.text)}</span>`).join('')}</span>`
+          ? `<span class="qd-sc-flags">${r.attrs.map((a, ai) => {
+              const aAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'attr' && activeHit.attrIdx === ai);
+              const aHtml = rx
+                ? QFINDBAR.highlightSnippet(a.text, (cellMatches ? cellMatches.get(i + ':a:' + ai) : null) || rx, {
+                    focusIdx: aAct ? activeHit.localIdx : 0,
+                    activeIdx: aAct ? activeHit.localIdx : -1,
+                    leadChars: 16,
+                    leadTrigger: 20
+                  })
+                : esc(a.text);
+              return `<span class="qd-sc-badge${a.sec ? ' sec' : ''}" data-qd-aidx="${ai}">${aHtml}</span>`;
+            }).join('')}</span>`
           : '';
+        const kAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'k');
+        const vAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'v');
+        const kHtml = rx
+          ? QFINDBAR.highlightSnippet(r.k, (cellMatches ? cellMatches.get(i + ':k') : null) || rx, {
+              focusIdx: kAct ? activeHit.localIdx : 0,
+              activeIdx: kAct ? activeHit.localIdx : -1,
+              leadChars: kOpt.leadChars,
+              leadTrigger: kOpt.leadTrigger
+            })
+          : esc(r.k);
+        const vHtml = rx
+          ? QFINDBAR.highlightSnippet(r.v, (cellMatches ? cellMatches.get(i + ':v') : null) || rx, {
+              focusIdx: vAct ? activeHit.localIdx : 0,
+              activeIdx: vAct ? activeHit.localIdx : -1,
+              leadChars: vOpt.leadChars,
+              leadTrigger: vOpt.leadTrigger
+            })
+          : esc(r.v);
         return `<tr data-qd-ridx="${i}">` +
-          `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${rx ? QFINDBAR.highlightText(r.k, rx) : esc(r.k)}</span></td>` +
+          `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${kHtml}</span></td>` +
           `<td class="qd-v rhv hv rh-cell" data-qd-col="v">` +
-            `<div class="qd-v-line"><span class="qd-v-txt">${rx ? QFINDBAR.highlightText(r.v, rx) : esc(r.v)}</span>${chips}${attrsHtml}</div>` +
+            `<div class="qd-v-line"><span class="qd-v-txt">${vHtml}</span>${chips}${attrsHtml}</div>` +
             `<span class="qd-row-acts">` +
               `<button type="button" class="qd-mini-btn" data-qd-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${ICONS.copy}</button>` +
               `<button type="button" class="qd-mini-btn" data-qd-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${ICONS.text}</button>` +
@@ -139,7 +214,10 @@
     // cfg: { key, title, emptyText, pairs: [[k, v, extra?]], allowTextMode, side }
     const st = _tblState[cfg.key] || (_tblState[cfg.key] = { q: '', cs: false, re: false, cur: 0, sortDir: 'none', mode: 'table', wrap: false });
     if(!st.sortDir) st.sortDir = 'none';
-    const { filtered, total, rx } = computeStructuredRows(cfg, st);
+    const { filtered, total, rx, hitPlan } = computeStructuredRows(cfg, st);
+    const activeHit = (hitPlan && hitPlan.hits.length)
+      ? hitPlan.hits[((Number(st.cur) || 0) % hitPlan.hits.length + hitPlan.hits.length) % hitPlan.hits.length]
+      : null;
     const toolsHtml = renderStructuredTools(cfg, st);
     const filterHtml = total > 0
       ? QFINDBAR.inlineHTML({
@@ -150,7 +228,7 @@
           re: !!st.re
         })
       : '';
-    const bodyHtml = renderStructuredBody(cfg, st, filtered, total, rx);
+    const bodyHtml = renderStructuredBody(cfg, st, filtered, total, rx, hitPlan, activeHit);
     return {
       html: `<div class="reqhdr qd-tbl-wrap" data-qd-tkey="${cfg.key}">` +
         `<div class="reqhdr-bar"><span class="reqhdr-title qd-tbl-title">${esc(cfg.title)}</span>` +
@@ -171,14 +249,87 @@
     let curTotal = (cfg.pairs || []).length;
     let curRx = null;
     let curRxErr = false;
+    let curHitPlan = { hits: [], capped: false, cellMatches: null };
+    let curActiveHit = null;
     let findCtrl = null;
+
+    const updateStructuredCell = (hit, isActive) => {
+      if(!scrollEl || !hit) return null;
+      const tr = scrollEl.querySelector(`tr[data-qd-ridx="${hit.rowIdx}"]`);
+      if(!tr) return null;
+      const r = curFiltered[hit.rowIdx];
+      if(!r) return null;
+      let box = null, raw = '', matches = [], base = structuredSnippetOpts(hit.col);
+      if(hit.col === 'k'){
+        box = tr.querySelector('.qd-k-txt');
+        raw = r.k;
+        matches = (curHitPlan.cellMatches && curHitPlan.cellMatches.get(hit.rowIdx + ':k')) || [];
+      } else if(hit.col === 'v'){
+        box = tr.querySelector('.qd-v-txt');
+        raw = r.v;
+        matches = (curHitPlan.cellMatches && curHitPlan.cellMatches.get(hit.rowIdx + ':v')) || [];
+      } else if(hit.col === 'attr'){
+        box = tr.querySelector(`.qd-sc-badge[data-qd-aidx="${hit.attrIdx}"]`);
+        raw = (r.attrs && r.attrs[hit.attrIdx]) ? r.attrs[hit.attrIdx].text : '';
+        matches = (curHitPlan.cellMatches && curHitPlan.cellMatches.get(hit.rowIdx + ':a:' + hit.attrIdx)) || [];
+        base = { leadChars: 16, leadTrigger: 20 };
+      }
+      if(!box) return null;
+      box.innerHTML = QFINDBAR.highlightSnippet(raw, matches, {
+        focusIdx: hit.localIdx,
+        activeIdx: isActive ? hit.localIdx : -1,
+        leadChars: base.leadChars,
+        leadTrigger: base.leadTrigger
+      });
+      box.scrollLeft = 0;
+      if(isActive){
+        QFINDBAR.ensureSnippetMarkVisible(box, raw, matches, hit.localIdx, hit.localIdx, base);
+      }
+      return box.querySelector('mark.search-mark.cur') || tr;
+    };
+
+    const activateStructuredHit = (nextIdx, scrollCur) => {
+      if(!scrollEl) return;
+      const hits = curHitPlan.hits || [];
+      if(!hits.length){
+        st.cur = 0;
+        curActiveHit = null;
+      } else {
+        const n = hits.length;
+        const norm = ((Number(nextIdx) || 0) % n + n) % n;
+        const prev = curActiveHit;
+        const next = hits[norm];
+        st.cur = norm;
+        curActiveHit = next;
+        if(prev && (prev.rowIdx !== next.rowIdx || prev.col !== next.col || prev.attrIdx !== next.attrIdx)){
+          updateStructuredCell(prev, false);
+        }
+        const target = updateStructuredCell(next, true);
+        if(scrollCur && target){
+          QFINDBAR.scrollHitIntoView(target);
+        }
+      }
+      if(findCtrl){
+        findCtrl.updateStatus({
+          q: st.q || '',
+          cur: st.cur,
+          hits: hits.length,
+          capped: !!curHitPlan.capped,
+          rowMatched: curFiltered.length,
+          rowTotal: curTotal,
+          err: curRxErr
+        });
+      }
+    };
 
     const syncTableHits = (scrollCur) => {
       if(!scrollEl) return;
       const isText = !!cfg.allowTextMode && st.mode === 'text';
-      const hits = curRx
-        ? (isText ? QFINDBAR.highlightDom(scrollEl, curRx) : Array.from(scrollEl.querySelectorAll('mark.search-mark')))
-        : [];
+      if(!isText){
+        activateStructuredHit(st.cur || 0, !!scrollCur);
+        return;
+      }
+      const hits = curRx ? QFINDBAR.highlightDom(scrollEl, curRx) : [];
       if(hits.length){
         st.cur = QFINDBAR.setCurrentHit(hits, st.cur || 0, scrollCur);
       } else {
@@ -210,7 +361,11 @@
       curTotal = next.total;
       curRx = next.rx;
       curRxErr = next.rxErr;
-      scrollEl.innerHTML = renderStructuredBody(cfg, st, next.filtered, next.total, next.rx);
+      curHitPlan = next.hitPlan;
+      curActiveHit = (curHitPlan.hits.length)
+        ? curHitPlan.hits[((Number(st.cur) || 0) % curHitPlan.hits.length + curHitPlan.hits.length) % curHitPlan.hits.length]
+        : null;
+      scrollEl.innerHTML = renderStructuredBody(cfg, st, next.filtered, next.total, next.rx, curHitPlan, curActiveHit);
       if(updateTools && toolsEl){
         toolsEl.innerHTML = renderStructuredTools(cfg, st);
         bindTools();
@@ -229,6 +384,12 @@
       },
       onStep(delta){
         if(!scrollEl || !curRx) return;
+        const isText = !!cfg.allowTextMode && st.mode === 'text';
+        if(!isText){
+          if(!curHitPlan.hits.length) return;
+          activateStructuredHit((st.cur || 0) + delta, true);
+          return;
+        }
         const hits = scrollEl.querySelectorAll('mark.search-mark');
         if(!hits.length) return;
         st.cur = QFINDBAR.setCurrentHit(hits, (st.cur || 0) + delta, true);
@@ -245,6 +406,10 @@
     curTotal = initBuilt.total;
     curRx = initBuilt.rx;
     curRxErr = initBuilt.rxErr;
+    curHitPlan = initBuilt.hitPlan;
+    curActiveHit = (curHitPlan.hits.length)
+      ? curHitPlan.hits[((Number(st.cur) || 0) % curHitPlan.hits.length + curHitPlan.hits.length) % curHitPlan.hits.length]
+      : null;
     syncTableHits(false);
 
     const bindTools = () => {
@@ -427,53 +592,186 @@
     return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? `${parentPath}.${key}` : `${parentPath}[${JSON.stringify(key)}]`;
   }
 
-  function countJsonNodes(val, limit){
-    let n = 1;
-    if(val && typeof val === 'object'){
-      const arr = Array.isArray(val) ? val : Object.values(val);
-      for(let i = 0; i < arr.length; i++){
-        n += countJsonNodes(arr[i], limit - n);
-        if(n >= limit) return limit;
-      }
-    }
-    return n;
+  const JTREE_STR_PREVIEW = 512;
+  const JTREE_STR_HL_MAX = 32768;
+  const JTREE_PARSE_CACHE = new Map();
+  const JTREE_PARSE_MAX_ITEMS = 8;
+  const JTREE_PARSE_MAX_CHARS = 12 * 1024 * 1024;
+  let _jtreeParseChars = 0;
+
+  function jtreeCacheKey(str){
+    const n = str.length;
+    if(n <= 192) return n + ':' + str;
+    const mid = (n >> 1) - 32;
+    return n + ':' + str.slice(0, 64) + '\u0000' + str.slice(mid, mid + 64) + '\u0000' + str.slice(-64);
   }
 
-  function nodeMatchesFilter(key, val, rx){
-    if(!rx) return { self: false, any: true };
-    const kHit = key != null && QFINDBAR.matchText(String(key), rx);
-    if(val === null || typeof val !== 'object'){
-      const vHit = QFINDBAR.matchText(typeof val === 'string' ? JSON.stringify(val) : String(val), rx);
-      return { self: kHit || vHit, any: kHit || vHit };
+  function jtreeFormatSize(len){
+    const n = Number(len) || 0;
+    if(typeof fmtSize === 'function') return fmtSize(n);
+    if(n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    if(n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  }
+
+  function countJsonNodes(root, limit){
+    let n = 0;
+    const stack = [root];
+    while(stack.length && n < limit){
+      const cur = stack.pop();
+      n++;
+      if(cur && typeof cur === 'object'){
+        if(Array.isArray(cur)){
+          for(let i = cur.length - 1; i >= 0; i--) stack.push(cur[i]);
+        } else {
+          for(const k in cur){
+            if(Object.prototype.hasOwnProperty.call(cur, k)) stack.push(cur[k]);
+          }
+        }
+      }
     }
-    if(kHit) return { self: true, any: true };
-    const isArr = Array.isArray(val);
-    const keys = isArr ? null : Object.keys(val);
-    const len = isArr ? val.length : keys.length;
-    for(let i = 0; i < len; i++){
-      const ck = isArr ? i : keys[i];
-      const cv = isArr ? val[i] : val[ck];
-      if(nodeMatchesFilter(ck, cv, rx).any) return { self: false, any: true };
+    return n > limit ? limit : n;
+  }
+
+  function getParsedJsonTree(rawStr){
+    const key = jtreeCacheKey(rawStr);
+    const hit = JTREE_PARSE_CACHE.get(key);
+    if(hit && hit.raw === rawStr){
+      JTREE_PARSE_CACHE.delete(key);
+      JTREE_PARSE_CACHE.set(key, hit);
+      return hit;
     }
-    return { self: false, any: false };
+    const parsed = JSON.parse(rawStr);
+    const totalEst = countJsonNodes(parsed, 10000);
+    const entry = { raw: rawStr, parsed, totalEst };
+    if(rawStr.length <= JTREE_PARSE_MAX_CHARS){
+      JTREE_PARSE_CACHE.set(key, entry);
+      _jtreeParseChars += rawStr.length;
+      while(JTREE_PARSE_CACHE.size > 1 && (JTREE_PARSE_CACHE.size > JTREE_PARSE_MAX_ITEMS || _jtreeParseChars > JTREE_PARSE_MAX_CHARS)){
+        const k0 = JTREE_PARSE_CACHE.keys().next().value;
+        const old = JTREE_PARSE_CACHE.get(k0);
+        if(old) _jtreeParseChars -= old.raw.length;
+        JTREE_PARSE_CACHE.delete(k0);
+      }
+    }
+    return entry;
+  }
+
+  // 单次 O(N) 后序遍历标记所有包含命中后代的容器，消除逐层展开时的重复子树递归。
+  function buildJsonFilterIndex(root, rx){
+    const containerHit = new WeakMap();
+    if(!rx || !root || typeof root !== 'object') return containerHit;
+    const stack = [{ val: root, key: null, visited: false }];
+    while(stack.length){
+      const frame = stack.pop();
+      const val = frame.val;
+      if(!val || typeof val !== 'object') continue;
+      if(!frame.visited){
+        frame.visited = true;
+        stack.push(frame);
+        if(Array.isArray(val)){
+          for(let i = val.length - 1; i >= 0; i--){
+            const cv = val[i];
+            if(cv && typeof cv === 'object') stack.push({ val: cv, key: i, visited: false });
+          }
+        } else {
+          const keys = Object.keys(val);
+          for(let i = keys.length - 1; i >= 0; i--){
+            const ck = keys[i];
+            const cv = val[ck];
+            if(cv && typeof cv === 'object') stack.push({ val: cv, key: ck, visited: false });
+          }
+        }
+      } else {
+        let any = false;
+        if(Array.isArray(val)){
+          for(let i = 0; i < val.length; i++){
+            const cv = val[i];
+            if(QFINDBAR.matchText(String(i), rx)){ any = true; break; }
+            if(cv && typeof cv === 'object'){
+              if(containerHit.get(cv)){ any = true; break; }
+            } else {
+              const vs = typeof cv === 'string' ? JSON.stringify(cv) : String(cv);
+              if(QFINDBAR.matchText(vs, rx)){ any = true; break; }
+            }
+          }
+        } else {
+          const keys = Object.keys(val);
+          for(let i = 0; i < keys.length; i++){
+            const ck = keys[i];
+            if(QFINDBAR.matchText(ck, rx)){ any = true; break; }
+            const cv = val[ck];
+            if(cv && typeof cv === 'object'){
+              if(containerHit.get(cv)){ any = true; break; }
+            } else {
+              const vs = typeof cv === 'string' ? JSON.stringify(cv) : String(cv);
+              if(QFINDBAR.matchText(vs, rx)){ any = true; break; }
+            }
+          }
+        }
+        if(any) containerHit.set(val, true);
+      }
+    }
+    return containerHit;
+  }
+
+  function findFirstMatchIdx(text, rx){
+    if(!rx) return -1;
+    try{
+      const flags = rx.flags.replace(/g/g, '');
+      const single = new RegExp(rx.source, flags);
+      const m = single.exec(text);
+      return m ? m.index : -1;
+    }catch(_e){ return -1; }
+  }
+
+  function formatTreeStrSnippet(fullText, rx, isQuoted){
+    if(fullText.length <= JTREE_STR_PREVIEW) return fullText;
+    const hitIdx = rx ? findFirstMatchIdx(fullText, rx) : -1;
+    if(hitIdx >= JTREE_STR_PREVIEW - 32){
+      const half = Math.floor(JTREE_STR_PREVIEW / 2);
+      const start = Math.max(0, hitIdx - half);
+      const end = Math.min(fullText.length, start + JTREE_STR_PREVIEW);
+      const pre = start > 0 ? (isQuoted ? '"…' : '…') : '';
+      const suf = end < fullText.length ? (isQuoted ? '…"' : '…') : '';
+      return pre + fullText.slice(start, end) + suf;
+    }
+    return fullText.slice(0, JTREE_STR_PREVIEW) + (isQuoted ? '…"' : '…');
   }
 
   function mountJsonTree(host, rawText){
+    if(window.QDetailVTree && typeof window.QDetailVTree.mountJsonTree === 'function'){
+      window.QDetailVTree.mountJsonTree(host, rawText, {
+        ICONS,
+        clickCopy,
+        detectSmartDecodes,
+        renderSmartChipsHTML,
+        toggleSmartDecodeBox,
+        openJsonTreeMenu,
+      });
+      return;
+    }
     const rawStr = String(rawText || '');
-    const JTREE_DEFER_BYTES = 2 * 1024 * 1024;
+    const JTREE_ASYNC_BYTES = 512 * 1024;
+    const JTREE_DEFER_BYTES = 4 * 1024 * 1024;
     const JTREE_COMPACT_BYTES = 1024 * 1024;
     const JTREE_EXPAND_ALL_MAX = 2500;
+    const myGen = (host._jtGen || 0) + 1;
+    host._jtGen = myGen;
+    if(typeof _QD.cancelAreaLoading === 'function') _QD.cancelAreaLoading(host);
 
-    function buildAndRender(){
-      let parsed = null;
+    function buildAndRender(loadingCtrl){
+      if(loadingCtrl && typeof loadingCtrl.cancel === 'function') loadingCtrl.cancel();
+      if(typeof _QD.cancelAreaLoading === 'function') _QD.cancelAreaLoading(host);
+      let entry = null;
       try{
-        parsed = JSON.parse(rawStr);
+        entry = getParsedJsonTree(rawStr);
       }catch(e){
         host.innerHTML = `<div class="qd-empty">${esc(QI18N.t('dv.invalid_json_tree'))}</div>`;
         return;
       }
-
-      const totalEst = countJsonNodes(parsed, 10000);
+      const parsed = entry.parsed;
+      const totalEst = entry.totalEst;
       const countText = totalEst >= 10000 ? QI18N.t('dv.nodes_10k_plus') : QI18N.t('dv.n_nodes', { n: totalEst });
       let filterQ = '';
       let filterCs = false;
@@ -481,6 +779,7 @@
       let filterCur = 0;
       let curRx = null;
       let curRxErr = false;
+      let containerHitMap = null;
       let matchedNodes = 0;
       let maxAutoDepth = rawStr.length > JTREE_COMPACT_BYTES ? 1 : 2;
       let renderBudget = Infinity;
@@ -511,6 +810,14 @@
       }
 
       scrollEl.addEventListener('click', (e) => {
+        const strBtn = e.target.closest('.qd-jn-str-more[data-act="toggleStr"]');
+        if(strBtn){
+          e.stopPropagation();
+          const r = strBtn.closest('.qd-jn-row');
+          const meta = r ? rowMeta.get(r) : null;
+          if(meta && meta.toggleStr) meta.toggleStr();
+          return;
+        }
         const actBtn = e.target.closest('.qd-mini-btn[data-act]');
         if(actBtn){
           e.stopPropagation();
@@ -567,8 +874,19 @@
         });
       });
 
+      function nodeMatchFast(key, val, rx){
+        if(!rx) return { self: false, any: true };
+        const kHit = key != null && QFINDBAR.matchText(String(key), rx);
+        if(val === null || typeof val !== 'object'){
+          const vHit = QFINDBAR.matchText(typeof val === 'string' ? JSON.stringify(val) : String(val), rx);
+          return { self: kHit || vHit, any: kHit || vHit };
+        }
+        if(kHit) return { self: true, any: true };
+        return { self: false, any: !!(containerHitMap && containerHitMap.get(val)) };
+      }
+
       function createNodeEl(key, val, path, depth, isArrItem, forceExpand){
-        const match = curRx ? nodeMatchesFilter(key, val, curRx) : { self: false, any: true };
+        const match = curRx ? nodeMatchFast(key, val, curRx) : { self: false, any: true };
         if(!match.any) return null;
         if(curRx && match.self) matchedNodes++;
 
@@ -611,6 +929,7 @@
         }
 
         let decs = null;
+        let toggleStrFn = null;
         if(isObj){
           const openB = document.createElement('span');
           openB.className = 'qd-jn-brace';
@@ -633,11 +952,32 @@
             typeof val === 'string' ? 't-str' :
             typeof val === 'number' ? 't-num' : 't-bool'
           );
-          const vText = typeof val === 'string' ? JSON.stringify(val) : String(val);
-          if(curRx && match.self) vEl.innerHTML = QFINDBAR.highlightText(vText, curRx);
-          else vEl.textContent = vText;
+          const isStr = typeof val === 'string';
+          const vFull = isStr ? JSON.stringify(val) : String(val);
+          const isLongStr = isStr && vFull.length > JTREE_STR_PREVIEW;
+          let strExpanded = false;
+          const paintVal = () => {
+            const shown = (!isLongStr || strExpanded) ? vFull : formatTreeStrSnippet(vFull, curRx, true);
+            if(curRx && match.self && shown.length <= JTREE_STR_HL_MAX) vEl.innerHTML = QFINDBAR.highlightText(shown, curRx);
+            else vEl.textContent = shown;
+          };
+          paintVal();
           row.appendChild(vEl);
-          if(typeof val === 'string'){
+          if(isLongStr){
+            const sizeLbl = jtreeFormatSize(val.length);
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'qd-jn-str-more';
+            moreBtn.dataset.act = 'toggleStr';
+            moreBtn.textContent = QI18N.t('dv.str_expand_all', { size: sizeLbl });
+            row.appendChild(moreBtn);
+            toggleStrFn = () => {
+              strExpanded = !strExpanded;
+              paintVal();
+              moreBtn.textContent = strExpanded ? QI18N.t('dv.str_collapse') : QI18N.t('dv.str_expand_all', { size: sizeLbl });
+            };
+          }
+          if(isStr && val.length <= 32768){
             decs = detectSmartDecodes(val);
             if(decs.length){
               const span = document.createElement('span');
@@ -722,6 +1062,7 @@
           isContainer: isObj && entriesLen > 0,
           decs,
           toggle: () => setExpanded(!expanded),
+          toggleStr: toggleStrFn,
           onSub: (exp) => {
             renderBudget = exp ? JTREE_EXPAND_ALL_MAX : Infinity;
             budgetHit = false;
@@ -765,6 +1106,7 @@
         const built = QFINDBAR.buildRx(filterQ, filterCs, filterRe);
         curRx = built.rx;
         curRxErr = built.err;
+        containerHitMap = curRx ? buildJsonFilterIndex(parsed, curRx) : null;
         matchedNodes = 0;
         renderBudget = forceExpand === true ? JTREE_EXPAND_ALL_MAX : Infinity;
         budgetHit = false;
@@ -811,7 +1153,6 @@
       renderTree(undefined, false);
     }
 
-    const JTREE_ASYNC_BYTES = 64 * 1024;
     if(rawStr.length > JTREE_DEFER_BYTES){
       const mb = (rawStr.length / (1024 * 1024)).toFixed(2);
       host.innerHTML =
@@ -821,40 +1162,45 @@
         `</div>`;
       const btn = host.querySelector('[data-jt-build="1"]');
       if(btn) btn.onclick = () => {
-        const myGen = (host._jtGen || 0) + 1;
-        host._jtGen = myGen;
-        if(typeof _QD.mountAreaLoading === 'function'){
-          _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length, immediate: true });
-        }
+        const clickGen = (host._jtGen || 0) + 1;
+        host._jtGen = clickGen;
+        const loadingCtrl = typeof _QD.mountAreaLoading === 'function'
+          ? _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length, immediate: true })
+          : null;
         requestAnimationFrame(() => setTimeout(() => {
-          if(host._jtGen !== myGen || !host.isConnected) return;
-          buildAndRender();
+          if(host._jtGen !== clickGen || !host.isConnected){
+            if(loadingCtrl) loadingCtrl.cancel();
+            return;
+          }
+          buildAndRender(loadingCtrl);
         }, 0));
       };
       return;
     }
 
     if(rawStr.length > JTREE_ASYNC_BYTES && typeof requestAnimationFrame === 'function'){
-      const myGen = (host._jtGen || 0) + 1;
-      host._jtGen = myGen;
-      if(typeof _QD.mountAreaLoading === 'function'){
-        _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length });
-      }
+      const loadingCtrl = typeof _QD.mountAreaLoading === 'function'
+        ? _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length })
+        : null;
       requestAnimationFrame(() => setTimeout(() => {
-        if(host._jtGen !== myGen || !host.isConnected) return;
-        buildAndRender();
+        if(host._jtGen !== myGen || !host.isConnected){
+          if(loadingCtrl) loadingCtrl.cancel();
+          return;
+        }
+        buildAndRender(loadingCtrl);
       }, 0));
       return;
     }
 
-    buildAndRender();
+    buildAndRender(null);
   }
 
   // ==================== 7. 虚拟滚动交互式 Hex 查看器 ====================
   const HEX_ROW_H = 22;
   const HEX_BUFFER = 20;
-  // 预建 256 字节大写十六进制与已转义 ASCII 查找表，避免虚拟滚动逐帧重复 toString/padStart/esc。
+  // 预建 256 字节大写十六进制与 ASCII 查找表，避免虚拟滚动逐帧重复 toString/padStart/esc。
   const _HEX_BYTE_UP = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
+  const _HEX_ASCII_PLAIN = Array.from({ length: 256 }, (_, b) => (b >= 0x20 && b <= 0x7e) ? String.fromCharCode(b) : '.');
   const _HEX_ASCII_ESC = Array.from({ length: 256 }, (_, b) => {
     if(b < 0x20 || b > 0x7e) return '.';
     if(b === 0x26) return '&amp;';
@@ -893,12 +1239,15 @@
     }
 
     const totalRows = Math.ceil(total / 16);
+    const HEX_COPY_CAP = 1024 * 1024;
     let selStart = 0;
     let selEnd = 0;
+    let selCol = 'bytes'; // 'bytes' | 'ascii'：记录拖选/点击起手列，决定 Ctrl+C 复制哪一侧
+    let hasUserSel = false;
     let hovIdx = -1;
 
     host.innerHTML =
-      `<div class="qd-hex-wrap">` +
+      `<div class="qd-hex-wrap" data-hx-active-col="bytes">` +
         `<div class="qd-hex-bar">` +
           `<span>${QI18N.t('dv.hex_summary_html', { bytes: total.toLocaleString(), compact: esc(fmtBytesCompact(total)), rows: totalRows.toLocaleString() })}</span>` +
           `<div class="qd-hex-goto"><span>${esc(QI18N.t('dv.goto_offset'))}</span>` +
@@ -908,7 +1257,7 @@
           `<button type="button" class="btn sm" data-hx-copy="all">${esc(QI18N.t('dv.copy_all_hex'))}</button>` +
         `</div>` +
         `<div class="qd-hex-colhead"><span>${esc(QI18N.t('dv.offset'))}</span><span>00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F</span><span>ASCII</span></div>` +
-        `<div class="qd-hex-scroll"><div class="qd-hex-spacer" style="height:${totalRows * HEX_ROW_H}px"><div class="qd-hex-window hex-view-inner"></div></div></div>` + // ssot-allow: 虚拟滚动动态占位高
+        `<div class="qd-hex-scroll" tabindex="-1"><div class="qd-hex-spacer" style="height:${totalRows * HEX_ROW_H}px"><div class="qd-hex-window hex-view-inner"></div></div></div>` + // ssot-allow: 虚拟滚动动态占位高
         `<div class="qd-hex-inspector"></div>` +
       `</div>`;
 
@@ -1191,15 +1540,246 @@
         applyHoverDelta(prev, -1);
       }
     });
-    winEl.addEventListener('click', (e) => {
+
+    function setActiveCol(col){
+      if(col !== 'bytes' && col !== 'ascii') return;
+      selCol = col;
+      if(wrapEl) wrapEl.dataset.hxActiveCol = col;
+    }
+
+    function formatRangeHex(a, b){
+      const end = Math.min(b, a + HEX_COPY_CAP - 1);
+      const out = new Array(end - a + 1);
+      for(let i = a; i <= end; i++) out[i - a] = _HEX_BYTE_UP[bytes[i]];
+      return { text: out.join(' '), count: out.length, clipped: end < b };
+    }
+
+    function formatRangeAscii(a, b){
+      const end = Math.min(b, a + HEX_COPY_CAP - 1);
+      const out = new Array(end - a + 1);
+      for(let i = a; i <= end; i++) out[i - a] = _HEX_ASCII_PLAIN[bytes[i]];
+      return { text: out.join(''), count: out.length, clipped: end < b };
+    }
+
+    function getActiveCopyPayload(){
+      const [a, b] = selRange();
+      const res = selCol === 'ascii' ? formatRangeAscii(a, b) : formatRangeHex(a, b);
+      return Object.assign(res, { col: selCol });
+    }
+
+    // 根据指针坐标与起手列几何反算字节索引：锁定在起手列内，拖出对侧列或跨虚拟滚动页均不串区、不断裂。
+    function hitByteIndexAtPoint(clientX, clientY, col){
+      const sRect = scrollEl.getBoundingClientRect();
+      const relY = clientY - sRect.top + scrollEl.scrollTop;
+      const row = Math.max(0, Math.min(totalRows - 1, Math.floor(relY / HEX_ROW_H)));
+      const rowStart = row * 16;
+      const rowMaxCol = Math.min(15, total - 1 - rowStart);
+      let byteCol = 0;
+
+      const sampleRow = winEl.querySelector('.qd-hxrow');
+      if(col === 'ascii'){
+        const ascEl = sampleRow && sampleRow.querySelector('.qd-hxascii');
+        if(ascEl){
+          const aRect = ascEl.getBoundingClientRect();
+          const firstCell = ascEl.querySelector('.qd-hxa');
+          const cellW = (firstCell && firstCell.getBoundingClientRect().width) || 8.5;
+          byteCol = Math.floor((clientX - aRect.left) / cellW);
+        }
+      } else {
+        const bytesEl = sampleRow && sampleRow.querySelector('.qd-hxbytes');
+        if(bytesEl){
+          const cells = bytesEl.querySelectorAll('.qd-hxb');
+          if(cells.length){
+            let best = 0;
+            let bestDist = Infinity;
+            for(let i = 0; i < cells.length; i++){
+              const r = cells[i].getBoundingClientRect();
+              if(clientX >= r.left && clientX <= r.right){ best = i; break; }
+              const cx = (r.left + r.right) * 0.5;
+              const d = Math.abs(clientX - cx);
+              if(d < bestDist){ bestDist = d; best = i; }
+            }
+            byteCol = best;
+          }
+        }
+      }
+      byteCol = Math.max(0, Math.min(rowMaxCol, byteCol));
+      return Math.max(0, Math.min(total - 1, rowStart + byteCol));
+    }
+
+    let dragging = false;
+    let dragCol = '';
+    let dragAutoRaf = 0;
+    let lastPtrX = 0;
+    let lastPtrY = 0;
+
+    function stopAutoScroll(){
+      if(dragAutoRaf){
+        cancelAnimationFrame(dragAutoRaf);
+        dragAutoRaf = 0;
+      }
+    }
+
+    function updateDragTarget(){
+      if(!dragging) return;
+      const idx = hitByteIndexAtPoint(lastPtrX, lastPtrY, dragCol);
+      if(idx !== selEnd){
+        selEnd = idx;
+        hasUserSel = true;
+        applyHighlightClasses();
+        updateInspector();
+      }
+    }
+
+    function stepAutoScroll(){
+      if(!dragging || !scrollEl.isConnected){
+        stopAutoScroll();
+        return;
+      }
+      const sRect = scrollEl.getBoundingClientRect();
+      const edge = 22;
+      let delta = 0;
+      if(lastPtrY < sRect.top + edge){
+        delta = -Math.min(28, Math.max(6, Math.round((sRect.top + edge - lastPtrY) * 0.45)));
+      } else if(lastPtrY > sRect.bottom - edge){
+        delta = Math.min(28, Math.max(6, Math.round((lastPtrY - (sRect.bottom - edge)) * 0.45)));
+      }
+      if(delta !== 0){
+        const prev = scrollEl.scrollTop;
+        scrollEl.scrollTop = Math.max(0, prev + delta);
+        if(scrollEl.scrollTop !== prev){
+          renderWindow(false);
+          updateDragTarget();
+        }
+        dragAutoRaf = requestAnimationFrame(stepAutoScroll);
+      } else {
+        dragAutoRaf = 0;
+      }
+    }
+
+    function onDragMove(e){
+      if(!dragging) return;
+      if(!scrollEl.isConnected){ endDrag(); return; }
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      updateDragTarget();
+      const sRect = scrollEl.getBoundingClientRect();
+      if(lastPtrY < sRect.top + 22 || lastPtrY > sRect.bottom - 22){
+        if(!dragAutoRaf) dragAutoRaf = requestAnimationFrame(stepAutoScroll);
+      } else {
+        stopAutoScroll();
+      }
+    }
+
+    function endDrag(){
+      if(!dragging) return;
+      dragging = false;
+      dragCol = '';
+      stopAutoScroll();
+      if(wrapEl) delete wrapEl.dataset.hxDragging;
+      window.removeEventListener('pointermove', onDragMove, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
+      window.removeEventListener('blur', endDrag, true);
+    }
+
+    winEl.addEventListener('pointerdown', (e) => {
+      if(e.button !== 0) return;
+      const inAscii = !!e.target.closest('.qd-hxascii');
+      const inBytes = !inAscii && !!e.target.closest('.qd-hxbytes');
+      if(!inAscii && !inBytes) return;
+      const col = inAscii ? 'ascii' : 'bytes';
+      // 阻止浏览器启动跨列线性文本拖选，改由字节级拖拽统一接管。
+      e.preventDefault();
+      try{
+        const s = window.getSelection();
+        if(s && !s.isCollapsed) s.removeAllRanges();
+      }catch(_e){}
+      try{ scrollEl.focus({ preventScroll: true }); }catch(_e){}
+
       const cell = e.target.closest('[data-bi]');
-      if(!cell) return;
-      const idx = Number(cell.getAttribute('data-bi'));
-      if(e.shiftKey){ selEnd = idx; }
-      else { selStart = idx; selEnd = idx; }
+      const idx = cell ? Number(cell.getAttribute('data-bi')) : hitByteIndexAtPoint(e.clientX, e.clientY, col);
+      setActiveCol(col);
+
+      if(e.shiftKey){
+        selEnd = idx;
+        hasUserSel = true;
+        applyHighlightClasses();
+        updateInspector();
+        return;
+      }
+      selStart = idx;
+      selEnd = idx;
+      hasUserSel = false;
+      dragging = true;
+      dragCol = col;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      if(wrapEl) wrapEl.dataset.hxDragging = '1';
       applyHighlightClasses();
       updateInspector();
+      window.addEventListener('pointermove', onDragMove, true);
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
+      window.addEventListener('blur', endDrag, true);
     });
+
+    function hasNativeInspectorSelection(){
+      try{
+        const s = window.getSelection();
+        if(!s || s.isCollapsed || s.rangeCount === 0) return false;
+        const r = s.getRangeAt(0);
+        return !!(insEl && insEl.contains(r.startContainer) && insEl.contains(r.endContainer));
+      }catch(_e){
+        return false;
+      }
+    }
+
+    if(wrapEl){
+      wrapEl._qdHexSel = {
+        selectAll(){
+          selStart = 0;
+          selEnd = total - 1;
+          hasUserSel = true;
+          applyHighlightClasses();
+          updateInspector();
+          try{ scrollEl.focus({ preventScroll: true }); }catch(_e){}
+        },
+        hasSelection(){ return !!hasUserSel; },
+        isByteSelected(idx){
+          const [a, b] = selRange();
+          return idx >= a && idx <= b;
+        },
+        getSelectionText(){ return getActiveCopyPayload().text; },
+        getSelectionCol(){ return selCol; },
+      };
+
+      wrapEl.addEventListener('keydown', (e) => {
+        if(!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+        const k = String(e.key || '').toLowerCase();
+        if(k !== 'c') return;
+        if(e.target === gotoInp || (e.target && e.target.closest && e.target.closest('input,textarea'))) return;
+        if(hasNativeInspectorSelection()) return;
+        const payload = getActiveCopyPayload();
+        if(!payload.text) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const msg = payload.col === 'ascii'
+          ? QI18N.t('bc.copied_sel')
+          : QI18N.t('dv.copied_hex_bytes', { n: payload.count });
+        copyText(payload.text, msg);
+      });
+
+      wrapEl.addEventListener('copy', (e) => {
+        if(e.target === gotoInp || (e.target && e.target.closest && e.target.closest('input,textarea'))) return;
+        if(hasNativeInspectorSelection()) return;
+        if(!e.clipboardData) return;
+        const payload = getActiveCopyPayload();
+        if(!payload.text) return;
+        e.clipboardData.setData('text/plain', payload.text);
+        e.preventDefault();
+      });
+    }
 
     gotoInp.addEventListener('keydown', (e) => {
       if(e.key !== 'Enter') return;

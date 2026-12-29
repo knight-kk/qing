@@ -95,8 +95,9 @@ function pickLang(ct, body, url){
   const u = String(url || '').toLowerCase().split('?')[0].split('#')[0];
   const head = bodySniffHead(s.slice(0, 8192));
 
-  // 1) Content-Type：明确写了 JSON 直接判
-  if(/json/.test(t)) return 'json';
+  // 1) Content-Type：明确写了 JSON / NDJSON / SSE 直接判
+  if(/json|ndjson|jsonl/.test(t)) return 'json';
+  if(/event-stream/.test(t)) return 'sse';
   // 2) 正文优先：以 { / [ 开头就按 JSON。有些接口把 JSON 标成 text/html，
   // 以前会被下面的 html 分支抢走 ⇒ Raw 子视图按 HTML 着色（实测 2 个 span vs 30 个）。
   if(/^[\[{]/.test(head)) return 'json';
@@ -111,10 +112,11 @@ function pickLang(ct, body, url){
   // 表单走键值表，不逐行上色
   if(/x-www-form-urlencoded/.test(t)) return 'plain';
 
-  // 4) 其余内容嗅探
+  // 4) 其余内容嗅探（剥离前导 HTML/XML 注释后再判标签，避免 <!-- banner --> 导致漏判）
   if(!head) return 'plain';
-  if(/^<\?xml/i.test(head) || /^<[a-z_][\w:.-]*[\s>]/i.test(head)) return 'xml';
-  if(/^<!doctype html/i.test(head) || /^<html[\s>]/i.test(head)) return 'html';
+  const tagHead = head.replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
+  if(/^<!doctype html/i.test(tagHead) || /^<html[\s>]/i.test(tagHead)) return 'html';
+  if(/^<\?xml/i.test(tagHead) || /^<[a-z_][\w:.-]*[\s>]/i.test(tagHead)) return 'xml';
   if(/^\s*(query|mutation|subscription)\b[\s{(]/i.test(head) || /^\s*\{\s*\w+\s*(\(|\{)/.test(head)) return 'graphql';
   // YAML：至少一行 `key:`，且没有 `;`/`{}`（放在 markdown 之前，否则 `- item` 会被误判成列表）
   if(/^[A-Za-z_][\w.-]*\s*:/m.test(head) && !/[;{}]/.test(head.slice(0, 200))) return 'yaml';
@@ -125,7 +127,8 @@ function pickLang(ct, body, url){
   // 3) URL 后缀
   const ext = (u.match(/\.([a-z0-9]{1,8})$/) || [])[1] || '';
   const BY_EXT = {
-    json:'json', xml:'xml', html:'html', htm:'html', css:'css',
+    json:'json', ndjson:'json', jsonl:'json', sse:'sse',
+    xml:'xml', html:'html', htm:'html', css:'css',
     js:'js', mjs:'js', cjs:'js', ts:'ts', jsx:'jsx',
     yaml:'yaml', yml:'yaml', graphql:'graphql', gql:'graphql',
     py:'python', go:'go', java:'java', php:'php', rb:'ruby',
@@ -182,10 +185,23 @@ function syntaxLine(line){
 
 function renderJSONView(text, opts){
   const o = opts || {};
-  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '');
-  if(cls.kind === 'binary') return binPlaceholder(cls.reason);
+  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '', { forceText: !!o.forceText });
+  if(cls.kind === 'binary') return binPlaceholder(cls.reason, { side: o.side || '' });
   const wantWrap = o.wrap !== undefined ? !!o.wrap : !!state.wrapDet;
   const rawStr = String(text == null ? '' : text);
+  if(window.QDetailCM && window.QDetailCM.isReady() && (o.cm === true || (o.cm !== false && (!!o.part || !!o.slot)))){
+    return window.QDetailCM.createMarker({
+      text: rawStr,
+      lang: 'json',
+      prettyJson: true,
+      isTruncated: !!o.isTruncated,
+      wrap: wantWrap,
+      slot: o.slot || o.side || '',
+      inline: !!o.inline,
+      footerHtml: o.footerHtml || '',
+      notJsonNoteHtml: `<div class="det-note muted">${esc(QI18N.t('db.not_json_raw'))}</div>`,
+    });
+  }
   if(rawStr.length > VIEW_MAX){
     if(!wantWrap) return renderVirtualBodyView(rawStr, 'json', 'json', o);
     if(rawStr.length > QHL_RAW_COLOR_MAX || qhlRawLineCount(rawStr) > QHL_RAW_MAX_LINES){
@@ -255,10 +271,20 @@ function renderJSONView(text, opts){
 // isJson = true 时按 JSON 词法逐行着色。
 function renderRawView(text, lang, opts){
   const o = opts || {};
-  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '');
-  if(cls.kind === 'binary') return binPlaceholder(cls.reason);
+  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '', { forceText: !!o.forceText });
+  if(cls.kind === 'binary') return binPlaceholder(cls.reason, { side: o.side || '' });
   const wantWrap = o.wrap !== undefined ? !!o.wrap : !!state.wrapDet;
   const rawStr = String(text == null ? '' : text);
+  if(window.QDetailCM && window.QDetailCM.isReady() && (o.cm === true || (o.cm !== false && (!!o.part || !!o.slot)))){
+    return window.QDetailCM.createMarker({
+      text: rawStr,
+      lang: lang || 'plain',
+      wrap: wantWrap,
+      slot: o.slot || o.side || '',
+      inline: !!o.inline,
+      footerHtml: o.footerHtml || '',
+    });
+  }
   if(rawStr.length > VIEW_MAX){
     if(!wantWrap) return renderVirtualBodyView(rawStr, 'raw', lang, o);
     if(rawStr.length > QHL_RAW_COLOR_MAX || qhlRawLineCount(rawStr) > QHL_RAW_MAX_LINES){
@@ -518,20 +544,47 @@ function formatAlertMsgHtml(raw){
 // 用 fixed 浮层原地覆盖单元格展开，避免改变原行高而挤走下方行。
 window.QKVOverlay = (function(){
   const PREF_KEY = 'qing_kv_viewer_prefs';
-  const PREF_VERSION = 2;
+  const PREF_VERSION = 4;
   const CODE_PREVIEW_MAX = 256 * 1024;
   const HEX_PREVIEW_MAX = 64 * 1024;
+  const DEFAULT_MAX_BODY_H_RATIO = 0.62;
+  const DEFAULT_MAX_BODY_H_CAP = 520;
+  const MIN_VIEWER_W = 320;
+  const MIN_VIEWER_H = 64;
+  const MIN_BODY_H = 34;
+  const DEFAULT_BORDER_H = 2;
+  const BODY_PAD_X = 11;
+  const BODY_PAD_TOP = 6;
+  const BORDER_X = 1;
+  const BORDER_TOP = 1;
+  const UPWARD_THRESHOLD = 140;
+  const AUTO_SNAP_SLACK = 8;
+  const AUTO_SNAP_UNDER = 6;
+  const STRETCH_EPSILON = 4;
+  const SE_VERT_DEADZONE = 6;
+  const PROBE_MAX_CHARS = 400;
+  const HEX_IDEAL_W = 660;
+  const VIEWPORT_PAD = 12;
+  const PANE_PAD = 12;
+  const HEAD_H = 28;
+  const FIND_BAR_H = 34;
+  const META_H = 32;
+  const FIND_DEBOUNCE_MS = 100;
+  const FIND_MAX_MARKS = 2000;
+  const HEX_FIND_CAP = 5000;
   const HEX_BYTE_UP = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0').toUpperCase());
   const HEX_ASCII = Array.from({ length: 256 }, (_, b) => (b >= 0x20 && b <= 0x7e) ? String.fromCharCode(b) : '.');
 
   let ov = null;
   let fmtMenu = null;
+  let widthProbe = null;
   let fmtBtnEl = null;
   let anchorTd = null;
   let mode = '';
   let curInput = null;
   let curOpts = null;
   let roState = null;
+  let roShell = null;
   let boundGlobal = false;
   let boundMenuLayer = false;
 
@@ -546,18 +599,42 @@ window.QKVOverlay = (function(){
       const raw = localStorage.getItem(PREF_KEY);
       if(!raw) return def;
       const parsed = JSON.parse(raw);
-      if(!parsed || parsed.v !== PREF_VERSION){
+      if(!parsed || typeof parsed !== 'object'){
         savePrefs(def);
         return def;
       }
-      return { v: PREF_VERSION, wrap: parsed.wrap !== false, pretty: parsed.pretty === true };
+      if(parsed.v === 2 || parsed.v === 3){
+        // 宽高改为仅当次有效并按内容自适应，迁移旧版缓存时仅保留阅读开关。
+        const migrated = {
+          v: PREF_VERSION,
+          wrap: parsed.wrap !== false,
+          pretty: parsed.pretty === true,
+        };
+        savePrefs(migrated);
+        return migrated;
+      }
+      if(parsed.v !== PREF_VERSION){
+        savePrefs(def);
+        return def;
+      }
+      return {
+        v: PREF_VERSION,
+        wrap: parsed.wrap !== false,
+        pretty: parsed.pretty === true,
+      };
     }catch(_e){
       return def;
     }
   }
 
-  function savePrefs(p){
-    try{ localStorage.setItem(PREF_KEY, JSON.stringify({ v: PREF_VERSION, wrap: !!p.wrap, pretty: !!p.pretty })); }catch(_e){}
+  function savePrefs(patch){
+    try{
+      const cur = (patch && patch.v === PREF_VERSION && 'wrap' in patch && 'pretty' in patch)
+        ? patch
+        : Object.assign(loadPrefs(), patch || {});
+      const out = { v: PREF_VERSION, wrap: !!cur.wrap, pretty: !!cur.pretty };
+      localStorage.setItem(PREF_KEY, JSON.stringify(out));
+    }catch(_e){}
   }
 
   // 仅将合法 JSON 对象 {...} 或数组 [...] 判为 JSON，避免把纯数字或布尔参数误判成 JSON。
@@ -667,35 +744,51 @@ window.QKVOverlay = (function(){
     for(let off = 0; off < view.length; off += 16){
       const end = Math.min(view.length, off + 16);
       const len = end - off;
-      let hex = '';
+      let hexPlain = '';
+      let hexHtml = '';
+      let asciiPlain = '';
+      let asciiHtml = '';
       for(let i = 0; i < 16; i++){
-        hex += (i < len ? HEX_BYTE_UP[view[off + i]] : '  ') + ' ';
-        if(i === 7) hex += ' ';
+        const sep = (i < 15 ? ' ' : '') + (i === 7 ? ' ' : '');
+        if(i < len){
+          const bi = off + i;
+          const bHex = HEX_BYTE_UP[view[bi]];
+          const aCh = HEX_ASCII[view[bi]];
+          hexPlain += bHex + sep;
+          hexHtml += `<span class="qkv-hxb" data-bi="${bi}">${bHex}</span>${sep}`;
+          asciiPlain += aCh;
+          asciiHtml += `<span class="qkv-hxa" data-bi="${bi}">${esc(aCh)}</span>`;
+        } else {
+          hexPlain += '  ' + sep;
+          hexHtml += '  ' + sep;
+        }
       }
-      let ascii = '';
-      for(let i = 0; i < len; i++) ascii += HEX_ASCII[view[off + i]];
       const offStr = off.toString(16).padStart(8, '0').toUpperCase();
-      rows.push(`<div class="qkv-hx-row"><span class="qkv-hx-off" data-off="${offStr}"></span><span class="qkv-hx-bytes">${hex.trimEnd()}</span><span class="qkv-hx-ascii">|${esc(ascii)}|</span></div>`);
-      plainLines.push(`${offStr}  ${hex.trimEnd()}  |${ascii}|`);
+      rows.push(`<div class="qkv-hx-row"><span class="qkv-hx-off" data-off="${offStr}"></span><span class="qkv-hx-bytes">${hexHtml}</span><span class="qkv-hx-ascii">|${asciiHtml}|</span></div>`);
+      plainLines.push(`${offStr}  ${hexPlain.trimEnd()}  |${asciiPlain}|`);
     }
     const clipNote = clipped
-      ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (HEX_PREVIEW_MAX / 1024) | 0 }))}</div>`
+      ? QI18N.t('df.kv_large_clip', { shown: (HEX_PREVIEW_MAX / 1024) | 0 })
       : '';
     const emptyHtml = !view.length
       ? `<div class="qkv-empty">${esc(QI18N.t('df.kv_empty'))}</div>`
       : `<div class="qkv-hex-rows">${rows.join('')}</div>`;
-    const html = clipNote
-      + `<div class="qkv-hex">`
+    const html = `<div class="qkv-hex">`
       + `<div class="qkv-hex-head"><span class="qkv-hx-off-lbl">Offset</span><span class="qkv-hx-bytes-lbl">00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F</span><span>ASCII</span></div>`
       + emptyHtml
       + `</div>`;
     return {
       html,
+      clipNote,
       copyText: plainLines.join('\n'),
       saveData: bytes,
       saveMime: 'application/octet-stream',
       ext: 'bin',
       isRich: true,
+      isBinary: true,
+      hexBytes: view,
+      measureText: '',
+      hasLn: false,
     };
   }
 
@@ -705,8 +798,24 @@ window.QKVOverlay = (function(){
     ov.id = 'qkvOverlay';
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('data-sel-scope', 'qkv-overlay');
+    ov.addEventListener('keydown', (e) => {
+      if(e.key === 'F3' && mode === 'ro' && roState && roState.findOpen && roState.findQ){
+        e.preventDefault();
+        e.stopPropagation();
+        stepFind(e.shiftKey ? -1 : 1);
+      }
+    });
     document.body.appendChild(ov);
     return ov;
+  }
+
+  function ensureWidthProbe(){
+    if(widthProbe && widthProbe.isConnected) return widthProbe;
+    widthProbe = document.createElement('div');
+    widthProbe.id = 'qkvWidthProbe';
+    widthProbe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(widthProbe);
+    return widthProbe;
   }
 
   function ensureFmtMenu(){
@@ -756,10 +865,150 @@ window.QKVOverlay = (function(){
     }
     window.addEventListener('resize', () => {
       if(mode !== 'ro' || !ov || !ov.classList.contains('open') || !roState || !anchorTd || !anchorTd.isConnected) return;
-      const bodyEl = ov.querySelector('.qkv-ro');
-      const metaEl = ov.querySelector('.qkv-meta');
-      positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, !!roState.expanded);
+      positionViewer(anchorTd, getRoExtraH(), {});
     });
+  }
+
+  function getRoFindBarH(){
+    if(!roShell || !roShell.findBar || !roShell.findBar.classList.contains('show')) return 0;
+    return roShell.findBar.offsetHeight || FIND_BAR_H;
+  }
+
+  function getRoClipNoteH(){
+    if(!roShell || !roShell.clipNoteEl || roShell.clipNoteEl.hidden) return 0;
+    return roShell.clipNoteEl.offsetHeight || 22;
+  }
+
+  function getRoExtraH(){
+    if(!roShell) return 0;
+    let extra = getRoFindBarH() + getRoClipNoteH();
+    if(roShell.metaEl && !roShell.metaEl.hidden){
+      extra += roShell.metaEl.offsetHeight || META_H;
+    }
+    return extra;
+  }
+
+  function getHeadH(){
+    return (roShell && roShell.head && roShell.head.offsetHeight) ? roShell.head.offsetHeight : HEAD_H;
+  }
+
+  function getBorderH(){
+    if(!ov) return DEFAULT_BORDER_H;
+    const diff = (ov.offsetHeight || 0) - (ov.clientHeight || 0);
+    return (diff > 0 && diff <= 16) ? diff : DEFAULT_BORDER_H;
+  }
+
+  function getChromeH(extraH){
+    return getHeadH() + (extraH || 0) + getBorderH();
+  }
+
+  function getMinViewerH(extraH){
+    return Math.max(MIN_VIEWER_H, getChromeH(extraH) + MIN_BODY_H);
+  }
+
+  function measureIdealWidth(payload){
+    if(!payload) return MIN_VIEWER_W;
+    if(payload.isBinary) return HEX_IDEAL_W;
+    const text = String(payload.measureText != null ? payload.measureText : (payload.plainText || payload.copyText || ''));
+    const lines = text.split('\n');
+    let longest = '';
+    for(let i = 0; i < lines.length; i++){
+      if(lines[i].length > longest.length) longest = lines[i];
+    }
+    const sample = longest.slice(0, PROBE_MAX_CHARS);
+    let textW = 0;
+    if(sample){
+      try{
+        const probe = ensureWidthProbe();
+        probe.textContent = sample;
+        const rect = typeof probe.getBoundingClientRect === 'function' ? probe.getBoundingClientRect() : null;
+        if(rect && rect.width > 0) textW = Math.ceil(rect.width);
+      }catch(_e){}
+      if(!textW){
+        // 无布局引擎环境（如单测）按等宽字符均值估算，保持宽度自适应分支可测。
+        textW = Math.ceil(sample.length * 7.8);
+      }
+    }
+    const padAndScroll = (BODY_PAD_X + BORDER_X) * 2 + 14;
+    const lnW = payload.hasLn ? 36 : 0;
+    return Math.max(MIN_VIEWER_W, textW + padAndScroll + lnW);
+  }
+
+  function measureAnchorTextBox(td){
+    const rect = td.getBoundingClientRect();
+    let padL = 0, padT = 0, borderL = 0, borderT = 0, lineH = 20;
+    if(typeof window.getComputedStyle === 'function'){
+      try{
+        const cs = window.getComputedStyle(td);
+        if(cs){
+          padL = parseFloat(cs.paddingLeft) || 0;
+          padT = parseFloat(cs.paddingTop) || 0;
+          borderL = parseFloat(cs.borderLeftWidth) || 0;
+          borderT = parseFloat(cs.borderTopWidth) || 0;
+          lineH = parseFloat(cs.lineHeight) || 20;
+        }
+      }catch(_e){}
+    }
+    const inner = typeof td.querySelector === 'function' ? td.querySelector('.ov-url-text') : null;
+    let textLeft = rect.left + borderL + padL;
+    let textTop = rect.top + borderT + padT;
+    if(inner && typeof inner.getBoundingClientRect === 'function'){
+      const ir = inner.getBoundingClientRect();
+      textLeft = ir.left;
+      textTop = ir.top;
+    } else if(rect.height > lineH){
+      textTop = rect.top + Math.max(0, (rect.height - lineH) / 2);
+    }
+    return {
+      rect,
+      textLeft: Math.round(textLeft),
+      textTop: Math.round(textTop),
+      anchorBottom: Math.round(rect.bottom),
+    };
+  }
+
+  function resolveHorizontalBounds(td, textLeft){
+    const vw = window.innerWidth;
+    const idealLeft = Math.max(VIEWPORT_PAD, textLeft - (BODY_PAD_X + BORDER_X));
+    const vpRight = vw - VIEWPORT_PAD;
+    const pane = (td && typeof td.closest === 'function')
+      ? td.closest('.detailbody, .reqpane, .resppane, .pane, .qs-console, .qs-dr-console')
+      : null;
+
+    if(pane && typeof pane.getBoundingClientRect === 'function'){
+      const pr = pane.getBoundingClientRect();
+      const sbW = Math.max(0, (pane.offsetWidth || 0) - (pane.clientWidth || 0));
+      const paneRight = Math.min(vpRight, Math.round(pr.right - sbW - PANE_PAD));
+      if(paneRight - idealLeft >= MIN_VIEWER_W){
+        return { left: idealLeft, rightEdge: paneRight, maxW: paneRight - idealLeft };
+      }
+    }
+
+    if(vpRight - idealLeft >= MIN_VIEWER_W){
+      return { left: idealLeft, rightEdge: vpRight, maxW: vpRight - idealLeft };
+    }
+    const fallbackW = Math.min(MIN_VIEWER_W, Math.max(240, vw - VIEWPORT_PAD * 2));
+    const shiftedLeft = Math.max(VIEWPORT_PAD, vpRight - fallbackW);
+    return { left: shiftedLeft, rightEdge: vpRight, maxW: Math.max(fallbackW, vpRight - shiftedLeft) };
+  }
+
+  function measureNaturalViewerH(extraH){
+    const bodyEl = roShell ? roShell.ro : (ov ? ov.querySelector('.qkv-ro') : null);
+    const chromeH = getChromeH(extraH);
+    if(!bodyEl || !ov) return chromeH + MIN_BODY_H;
+    const prevCustom = ov.classList.contains('qkv-custom-h');
+    const prevInlineH = ov.style.getPropertyValue('height');
+    const prevMaxH = bodyEl.style.getPropertyValue('max-height');
+    if(prevCustom) ov.classList.remove('qkv-custom-h');
+    if(prevInlineH) ov.style.removeProperty('height');
+    bodyEl.style.setProperty('max-height', 'none');
+    const hScroll = Math.max(0, (bodyEl.offsetHeight || 0) - (bodyEl.clientHeight || 0));
+    const bodyNat = (bodyEl.scrollHeight || 0) + hScroll;
+    if(prevMaxH) bodyEl.style.setProperty('max-height', prevMaxH);
+    else bodyEl.style.removeProperty('max-height');
+    if(prevCustom) ov.classList.add('qkv-custom-h');
+    if(prevInlineH) ov.style.setProperty('height', prevInlineH);
+    return Math.max(getMinViewerH(extraH), Math.ceil(chromeH + bodyNat));
   }
 
   function positionBox(td, contentEl, extraH){
@@ -788,88 +1037,140 @@ window.QKVOverlay = (function(){
     });
   }
 
-  function positionViewer(td, bodyEl, fmt, rawStr, metaH, expanded){
-    const rect = td.getBoundingClientRect();
+  function positionViewer(td, extraH, posOpts){
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const headH = 28;
-    const extraH = metaH || 0;
-    ov.classList.toggle('qkv-expanded', !!expanded);
+    const bodyEl = roShell ? roShell.ro : ov.querySelector('.qkv-ro');
+    const expanded = !!(roState && roState.expanded);
+    const keepDir = !!(posOpts && posOpts.keepDir);
+    const extra = extraH || 0;
+    ov.classList.toggle('qkv-expanded', expanded);
+    ov.style.removeProperty('min-width');
+    ov.style.removeProperty('max-width');
     if(expanded){
-      const targetW = Math.max(360, Math.min(vw - 32, Math.round(vw * 0.86)));
-      const targetH = Math.max(240, Math.min(vh - 32, Math.round(vh * 0.84)));
-      const left = Math.max(16, Math.round((vw - targetW) / 2));
-      const top = Math.max(16, Math.round((vh - targetH) / 2));
-      const bodyH = Math.max(140, targetH - headH - extraH - 2);
-      ov.style.removeProperty('min-width');
-      ov.style.removeProperty('max-width');
+      ov.classList.remove('qkv-custom-h', 'qkv-grow-up');
+      const targetW = Math.max(Math.min(360, vw - 24), Math.min(vw - 32, Math.round(vw * 0.86)));
+      const targetH = Math.max(Math.min(240, vh - 24), Math.min(vh - 32, Math.round(vh * 0.84)));
+      const left = Math.max(12, Math.round((vw - targetW) / 2));
+      const top = Math.max(12, Math.round((vh - targetH) / 2));
+      const bodyH = Math.max(80, targetH - getChromeH(extra));
       ov.style.setProperty('left', left + 'px');
       ov.style.setProperty('top', top + 'px');
       ov.style.setProperty('width', targetW + 'px');
       ov.style.setProperty('height', targetH + 'px');
       ov.style.setProperty('min-height', '0px');
-      if(bodyEl){
-        bodyEl.style.setProperty('max-height', bodyH + 'px');
-      }
+      if(bodyEl) bodyEl.style.setProperty('max-height', bodyH + 'px');
       return;
     }
-    ov.style.removeProperty('height');
-    const isCode = fmt === 'json' || fmt === 'xml';
-    const vwCap = Math.max(240, vw - 24);
-    const minW = Math.min(Math.max(Math.round(rect.width), 320), vwCap);
-    let targetW = minW;
-    let maxBodyH = 220;
-    if(fmt === 'binary'){
-      targetW = Math.min(Math.max(648, Math.round(vw * 0.56)), vwCap);
-      maxBodyH = Math.min(Math.round(vh * 0.65), 620);
-      ov.style.removeProperty('min-width');
-      ov.style.removeProperty('max-width');
-    } else {
-      let maxW = 520;
-      if(isCode){
-        maxW = Math.min(Math.round(vw * 0.6), 860);
-        maxBodyH = Math.min(Math.round(vh * 0.65), 620);
-      } else if(rawStr.length > 80 || rawStr.includes('\n')){
-        maxW = 560;
-        maxBodyH = Math.min(Math.round(vh * 0.45), 360);
-      }
-      maxW = Math.min(Math.max(minW, maxW), vwCap);
-      // 先按 max-content 实测真实内容宽度，再钳制到 [minW, maxW]，避免短 JSON/XML 也撑满 600–860px。
-      ov.style.setProperty('min-width', minW + 'px');
-      ov.style.setProperty('max-width', maxW + 'px');
-      ov.style.setProperty('width', 'max-content');
-      const measured = Math.ceil(ov.getBoundingClientRect().width) + 2;
-      targetW = Math.min(maxW, Math.max(minW, measured));
-      ov.style.removeProperty('min-width');
-      ov.style.removeProperty('max-width');
-    }
-    const left = Math.max(12, Math.min(Math.round(rect.left), vw - targetW - 12));
-    const maxAvailH = Math.max(140, vh - headH - extraH - 24);
-    const bodyMaxH = Math.min(maxBodyH, maxAvailH);
-    const initTop = Math.max(12, Math.round(rect.top - headH));
+
+    const anchorBox = measureAnchorTextBox(td);
+    const hBounds = resolveHorizontalBounds(td, anchorBox.textLeft);
+    const chromeH = getChromeH(extra);
+    const minHBase = getMinViewerH(extra);
+    const vwCap = Math.max(240, vw - VIEWPORT_PAD * 2);
+    const minW = Math.min(MIN_VIEWER_W, vwCap);
+
+    // 宽度以内容理想宽度自适应并受限于所属面板/视口右缘，当次手动拖宽仅在本次打开内生效。
+    const idealW = measureIdealWidth(roState ? roState.lastPayload : null);
+    const useCustomW = !!(roState && roState.userCustomW && typeof roState.customW === 'number');
+    const targetW = useCustomW
+      ? Math.min(Math.max(roState.customW, minW), vwCap)
+      : Math.min(Math.max(idealW, minW), Math.max(minW, hBounds.maxW));
+    const left = (useCustomW && typeof roState.customLeft === 'number')
+      ? Math.max(VIEWPORT_PAD, Math.min(roState.customLeft, vw - targetW - VIEWPORT_PAD))
+      : hBounds.left;
+
     ov.style.setProperty('left', left + 'px');
-    ov.style.setProperty('top', initTop + 'px');
     ov.style.setProperty('width', targetW + 'px');
     ov.style.setProperty('min-height', '0px');
-    if(bodyEl){
-      bodyEl.style.setProperty('max-height', bodyMaxH + 'px');
+    ov.classList.remove('qkv-custom-h');
+    ov.style.removeProperty('height');
+
+    const naturalH = measureNaturalViewerH(extra);
+
+    // 默认使正文首行与原单元格文字原位重合；下方空间不足或装不下且上方更宽敞时切换底边锚定向上展开。
+    const desiredDownTop = Math.max(
+      VIEWPORT_PAD,
+      Math.round(anchorBox.textTop - getHeadH() - getRoClipNoteH() - BODY_PAD_TOP - BORDER_TOP)
+    );
+    const availBelow = Math.max(0, vh - VIEWPORT_PAD - desiredDownTop);
+    const anchorBottom = Math.min(vh - VIEWPORT_PAD, Math.max(minHBase + VIEWPORT_PAD, anchorBox.anchorBottom + 4));
+    const availAbove = Math.max(0, anchorBottom - VIEWPORT_PAD);
+
+    let growDir = 'down';
+    if((availBelow < UPWARD_THRESHOLD && availAbove > availBelow) || (naturalH > availBelow && availAbove > availBelow)){
+      growDir = 'up';
     }
-    // 仅当真实渲染高度超出视口底部时才精准上移，避免短内容被预估高度顶飞到屏幕上方。
-    const r2 = ov.getBoundingClientRect();
-    let finalTop = initTop;
-    if(r2.bottom > vh - 12){
-      finalTop = Math.max(12, Math.round(initTop - (r2.bottom - (vh - 12))));
-      ov.style.setProperty('top', finalTop + 'px');
+    if(keepDir && roState && roState.growDir) growDir = roState.growDir;
+    if(roState){
+      roState.growDir = growDir;
+      roState.anchorBottom = anchorBottom;
     }
-    if(bodyEl){
-      const finalAvail = Math.max(140, vh - finalTop - headH - extraH - 12);
-      if(finalAvail < bodyMaxH){
-        bodyEl.style.setProperty('max-height', finalAvail + 'px');
-      }
+    ov.classList.toggle('qkv-grow-up', growDir === 'up');
+
+    const defaultCapBody = Math.min(Math.round(vh * DEFAULT_MAX_BODY_H_RATIO), DEFAULT_MAX_BODY_H_CAP);
+    const useCustomH = !!(roState && roState.userCustomH && typeof roState.customH === 'number');
+    const capH = useCustomH ? roState.customH : (defaultCapBody + chromeH);
+
+    if(growDir === 'up'){
+      const maxH = Math.max(minHBase, Math.min(capH, availAbove));
+      const bodyMaxH = Math.max(MIN_BODY_H, maxH - chromeH);
+      if(bodyEl) bodyEl.style.setProperty('max-height', bodyMaxH + 'px');
+      const shownH = Math.min(naturalH, maxH);
+      const top = Math.max(VIEWPORT_PAD, Math.round(anchorBottom - shownH));
+      ov.style.setProperty('top', top + 'px');
+    } else {
+      const maxH = Math.max(minHBase, Math.min(capH, availBelow));
+      const bodyMaxH = Math.max(MIN_BODY_H, maxH - chromeH);
+      if(bodyEl) bodyEl.style.setProperty('max-height', bodyMaxH + 'px');
+      ov.style.setProperty('top', desiredDownTop + 'px');
     }
   }
 
+  function reflowHeightForWidth(extraH){
+    if(!roState || !roShell || !ov || roState.userCustomH) return;
+    const vh = window.innerHeight;
+    const chromeH = getChromeH(extraH);
+    const minHBase = getMinViewerH(extraH);
+    const naturalH = measureNaturalViewerH(extraH);
+    const defaultCapBody = Math.min(Math.round(vh * DEFAULT_MAX_BODY_H_RATIO), DEFAULT_MAX_BODY_H_CAP);
+
+    if(roState.growDir === 'up'){
+      const anchorBottom = roState.anchorBottom || (vh - VIEWPORT_PAD);
+      const maxH = Math.max(minHBase, Math.min(defaultCapBody + chromeH, anchorBottom - VIEWPORT_PAD));
+      roShell.ro.style.setProperty('max-height', Math.max(MIN_BODY_H, maxH - chromeH) + 'px');
+      const shownH = Math.min(naturalH, maxH);
+      ov.style.setProperty('top', Math.max(VIEWPORT_PAD, Math.round(anchorBottom - shownH)) + 'px');
+    } else {
+      const curTop = parseFloat(ov.style.getPropertyValue('top')) || VIEWPORT_PAD;
+      const availBelow = Math.max(minHBase, vh - VIEWPORT_PAD - curTop);
+      const maxH = Math.max(minHBase, Math.min(defaultCapBody + chromeH, availBelow));
+      roShell.ro.style.setProperty('max-height', Math.max(MIN_BODY_H, maxH - chromeH) + 'px');
+    }
+  }
+
+  function reflowViewerForFind(){
+    if(!roState || !roShell || !ov || !ov.classList.contains('open')) return;
+    const extraH = getRoExtraH();
+    if(roState.expanded && anchorTd && anchorTd.isConnected){
+      positionViewer(anchorTd, extraH, { keepDir: true });
+      return;
+    }
+    const chromeH = getChromeH(extraH);
+    if(roState.userCustomH && typeof roState.customH === 'number'){
+      const curH = Math.max(getMinViewerH(extraH), roState.customH);
+      ov.style.setProperty('height', curH + 'px');
+      roShell.ro.style.setProperty('max-height', Math.max(MIN_BODY_H, curH - chromeH) + 'px');
+      return;
+    }
+    reflowHeightForWidth(extraH);
+  }
+
   function close(commit, instant){
+    if(roState && roState.findTimer){
+      clearTimeout(roState.findTimer);
+      roState.findTimer = 0;
+    }
     closeFmtMenu(false);
     if(mode === 'edit' && commit && curInput && ov){
       const ta = ov.querySelector('.qkv-ta');
@@ -899,15 +1200,19 @@ window.QKVOverlay = (function(){
         const elRef = ov;
         QMOTION.leaveStyle(elRef, 'menu', () => {
           if(!elRef.classList.contains('open')){
-            elRef.classList.remove('qkv-viewer', 'qkv-expanded');
+            elRef.classList.remove('qkv-viewer', 'qkv-expanded', 'qkv-custom-h', 'qkv-grow-up', 'qkv-resizing');
             elRef.style.removeProperty('height');
+            elRef.style.removeProperty('min-width');
+            elRef.style.removeProperty('max-width');
             elRef.innerHTML = '';
           }
         });
       }else{
         if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(ov);
-        ov.classList.remove('qkv-viewer', 'qkv-expanded');
+        ov.classList.remove('qkv-viewer', 'qkv-expanded', 'qkv-custom-h', 'qkv-grow-up', 'qkv-resizing');
         ov.style.removeProperty('height');
+        ov.style.removeProperty('min-width');
+        ov.style.removeProperty('max-width');
         ov.innerHTML = '';
       }
     }
@@ -920,6 +1225,7 @@ window.QKVOverlay = (function(){
     curInput = null;
     curOpts = null;
     roState = null;
+    roShell = null;
     fmtBtnEl = null;
   }
 
@@ -958,16 +1264,19 @@ window.QKVOverlay = (function(){
       const shown = clipped ? fullText.slice(0, CODE_PREVIEW_MAX) : fullText;
       const rendered = renderNumberedLines(shown, hlJsonLine);
       const clipNote = clipped
-        ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+        ? QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 })
         : '';
       const cls = `qkv-code${wrap ? ' wrap' : ''}${rendered.multi ? ' has-ln' : ''}`;
       return {
-        html: clipNote + `<div class="${cls}">${rendered.html}</div>`,
+        html: `<div class="${cls}">${rendered.html}</div>`,
+        clipNote,
         copyText: fullText,
         saveData: fullText,
         saveMime: 'application/json;charset=utf-8',
         ext: 'json',
         isRich: true,
+        measureText: shown,
+        hasLn: rendered.multi,
       };
     }
 
@@ -979,20 +1288,23 @@ window.QKVOverlay = (function(){
       const xmlLineFn = typeof syntaxLineXml === 'function' ? syntaxLineXml : esc;
       const rendered = renderNumberedLines(shown, xmlLineFn);
       const clipNote = clipped
-        ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+        ? QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 })
         : '';
       const cls = `qkv-code${wrap ? ' wrap' : ''}${rendered.multi ? ' has-ln' : ''}`;
       return {
-        html: clipNote + `<div class="${cls}">${rendered.html}</div>`,
+        html: `<div class="${cls}">${rendered.html}</div>`,
+        clipNote,
         copyText: fullText,
         saveData: fullText,
         saveMime: 'application/xml;charset=utf-8',
         ext: 'xml',
         isRich: true,
+        measureText: shown,
+        hasLn: rendered.multi,
       };
     }
 
-    // Text 模式：URL 保留既有着色；普通长文本超限时截断预览但复制/保存仍取全文。
+    // Text 模式：着色 URL 统一走单层 .qkv-ro-code 内边距，避免外层 .qkv-ro 叠出双层留白。
     const clipped = rawStr.length > CODE_PREVIEW_MAX;
     const shown = clipped ? rawStr.slice(0, CODE_PREVIEW_MAX) : rawStr;
     const urlHtml = (opts && opts.html && !clipped)
@@ -1000,10 +1312,10 @@ window.QKVOverlay = (function(){
       : (typeof window.isDisplayUrl === 'function' && window.isDisplayUrl(shown) && typeof window.renderHighlightUrlHtml === 'function'
           ? window.renderHighlightUrlHtml(shown) : '');
     const clipNote = clipped
-      ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+      ? QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 })
       : '';
     return {
-      html: urlHtml ? (clipNote + `<div class="qkv-code${wrap ? ' wrap' : ''}">${urlHtml}</div>`) : '',
+      html: urlHtml ? `<div class="qkv-code${wrap ? ' wrap' : ''}">${urlHtml}</div>` : '',
       plainText: shown,
       clipNote,
       wrap,
@@ -1011,7 +1323,9 @@ window.QKVOverlay = (function(){
       saveData: rawStr,
       saveMime: 'text/plain;charset=utf-8',
       ext: 'txt',
-      isRich: false,
+      isRich: !!urlHtml,
+      measureText: shown,
+      hasLn: false,
     };
   }
 
@@ -1082,9 +1396,13 @@ window.QKVOverlay = (function(){
       it.onclick = (e) => {
         e.stopPropagation();
         if(!roState) return;
-        roState.fmt = it.getAttribute('data-qkv-fmt') || 'text';
+        const nextFmt = it.getAttribute('data-qkv-fmt') || 'text';
+        const fmtChanged = nextFmt !== roState.fmt;
+        roState.fmt = nextFmt;
+        roState.userCustomH = false;
+        roState.customH = null;
         closeFmtMenu(true);
-        renderReadonlyBody(false);
+        renderReadonlyBody(false, fmtChanged);
       };
     });
     m.querySelectorAll('[data-qkv-opt]').forEach(it => {
@@ -1096,11 +1414,12 @@ window.QKVOverlay = (function(){
           roState.prettyOverride = !roState.prettyOverride;
         } else {
           const nextPrefs = loadPrefs();
-          nextPrefs[optKey] = !nextPrefs[optKey];
-          savePrefs(nextPrefs);
+          savePrefs({ [optKey]: !nextPrefs[optKey] });
         }
+        roState.userCustomH = false;
+        roState.customH = null;
         closeFmtMenu(true);
-        renderReadonlyBody(false);
+        renderReadonlyBody(false, false);
       };
     });
 
@@ -1119,131 +1438,397 @@ window.QKVOverlay = (function(){
     if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
   }
 
-  function renderReadonlyBody(autoSelectText){
-    if(!ov || !roState || !anchorTd || !anchorTd.isConnected) return;
-    const { rawStr, title, fmt, opts } = roState;
-    const prefs = effectivePrefs();
-    const meta = fmtMetaOf(fmt);
-    const payload = computeRoPayload(rawStr, fmt, prefs, opts);
-    const sizeText = fmtByteSize(utf8BytesOf(rawStr).length);
+  function bindResizeHandle(handle, dir){
+    handle.addEventListener('pointerdown', (e) => {
+      if(e.button !== 0 || !roState || roState.expanded || !ov) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hideTip();
+      closeFmtMenu(false);
 
+      const startX = e.clientX;
+      const startY = e.clientY;
+      // 优先读取布局尺寸与行内定位，避开入场 scale 过渡对 getBoundingClientRect() 的测量缩放。
+      const fallbackRect = ov.getBoundingClientRect();
+      const parsedLeft = parseFloat(ov.style.getPropertyValue('left'));
+      const parsedTop = parseFloat(ov.style.getPropertyValue('top'));
+      const startLeft = isFinite(parsedLeft) ? parsedLeft : fallbackRect.left;
+      const startTop = isFinite(parsedTop) ? parsedTop : fallbackRect.top;
+      const startW = ov.offsetWidth || fallbackRect.width;
+      const startH = ov.offsetHeight || fallbackRect.height;
+      const startRight = startLeft + startW;
+      const startBottom = startTop + startH;
+      const extraH = getRoExtraH();
+      const chromeH = getChromeH(extraH);
+      const naturalH0 = measureNaturalViewerH(extraH);
+      const resizeBottom = dir === 'b' || dir === 'se';
+      const resizeTop = dir === 't' || dir === 'ne';
+      const isCorner = dir === 'se' || dir === 'ne';
+
+      let curW = startW;
+      let curH = startH;
+      let curLeft = startLeft;
+      let curTop = startTop;
+      let movedW = false;
+      let movedH = false;
+      let vertEngaged = !isCorner;
+      let everStretched = startH > naturalH0 + STRETCH_EPSILON;
+
+      handle.classList.add('is-dragging');
+      ov.classList.add('qkv-resizing');
+      try{ handle.setPointerCapture(e.pointerId); }catch(_err){}
+
+      function onMove(ev){
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const minW = Math.min(MIN_VIEWER_W, Math.max(240, vw - VIEWPORT_PAD * 2));
+        const minH = Math.min(getMinViewerH(extraH), Math.max(MIN_VIEWER_H, vh - VIEWPORT_PAD * 2));
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+
+        if(dir === 'r' || dir === 'se' || dir === 'ne'){
+          if(dx !== 0 || movedW){
+            const maxW = Math.max(minW, vw - startLeft - VIEWPORT_PAD);
+            curW = Math.min(Math.max(startW + dx, minW), maxW);
+            ov.style.setProperty('width', Math.round(curW) + 'px');
+            movedW = true;
+          }
+        } else if(dir === 'l'){
+          if(dx !== 0 || movedW){
+            const maxW = Math.max(minW, startRight - VIEWPORT_PAD);
+            curW = Math.min(Math.max(startW - dx, minW), maxW);
+            curLeft = Math.max(VIEWPORT_PAD, Math.round(startRight - curW));
+            ov.style.setProperty('left', curLeft + 'px');
+            ov.style.setProperty('width', Math.round(curW) + 'px');
+            movedW = true;
+          }
+        }
+
+        // 边角手柄增加垂直死区，避免水平拉宽长单行时顺带锁定高度。
+        if(isCorner && !vertEngaged && Math.abs(dy) >= SE_VERT_DEADZONE){
+          vertEngaged = true;
+        }
+
+        if(movedW && !movedH && !((resizeBottom || resizeTop) && vertEngaged) && !roState.userCustomH){
+          reflowHeightForWidth(extraH);
+          return;
+        }
+
+        if((resizeBottom || resizeTop) && vertEngaged && (movedH || dy !== 0)){
+          if(resizeBottom){
+            const maxH = Math.max(minH, vh - startTop - VIEWPORT_PAD);
+            curH = Math.min(Math.max(startH + dy, minH), maxH);
+            curTop = startTop;
+          } else {
+            const maxH = Math.max(minH, startBottom - VIEWPORT_PAD);
+            curH = Math.min(Math.max(startH - dy, minH), maxH);
+            curTop = Math.max(VIEWPORT_PAD, Math.round(startBottom - curH));
+            ov.style.setProperty('top', curTop + 'px');
+          }
+          const bodyH = Math.max(MIN_BODY_H, Math.round(curH) - chromeH);
+          ov.classList.add('qkv-custom-h');
+          ov.style.setProperty('height', Math.round(curH) + 'px');
+          if(roShell && roShell.ro) roShell.ro.style.setProperty('max-height', bodyH + 'px');
+          movedH = true;
+
+          const curNat = measureNaturalViewerH(extraH);
+          if(curH > curNat + STRETCH_EPSILON) everStretched = true;
+        }
+      }
+
+      function onEnd(ev){
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onEnd);
+        handle.removeEventListener('pointercancel', onEnd);
+        handle.classList.remove('is-dragging');
+        if(ov) ov.classList.remove('qkv-resizing');
+        try{ handle.releasePointerCapture(ev.pointerId); }catch(_err){}
+
+        if(movedW && roState){
+          roState.userCustomW = true;
+          roState.customW = Math.round(curW);
+          roState.customLeft = Math.round(curLeft);
+        }
+        if(movedH && roState){
+          const curNat = measureNaturalViewerH(extraH);
+          // 压矮多行内容时严格停留在当前像素不回弹；仅在拉出多余空白后拉回自然高度附近时静默贴合。
+          const canQuietSnap = everStretched && curH >= curNat - AUTO_SNAP_UNDER && curH <= curNat + AUTO_SNAP_SLACK;
+          if(canQuietSnap){
+            roState.userCustomH = false;
+            roState.customH = null;
+            ov.classList.remove('qkv-custom-h');
+            ov.style.removeProperty('height');
+            const vh = window.innerHeight;
+            const minHBase = getMinViewerH(extraH);
+            const defaultCapBody = Math.min(Math.round(vh * DEFAULT_MAX_BODY_H_RATIO), DEFAULT_MAX_BODY_H_CAP);
+            if(resizeTop){
+              const maxH = Math.max(minHBase, Math.min(defaultCapBody + chromeH, startBottom - VIEWPORT_PAD));
+              if(roShell && roShell.ro) roShell.ro.style.setProperty('max-height', Math.max(MIN_BODY_H, maxH - chromeH) + 'px');
+              const shownH = Math.min(curNat, maxH);
+              ov.style.setProperty('top', Math.max(VIEWPORT_PAD, Math.round(startBottom - shownH)) + 'px');
+              roState.anchorBottom = Math.round(startBottom);
+            } else {
+              const availBelow = Math.max(minHBase, vh - VIEWPORT_PAD - startTop);
+              const maxH = Math.max(minHBase, Math.min(defaultCapBody + chromeH, availBelow));
+              if(roShell && roShell.ro) roShell.ro.style.setProperty('max-height', Math.max(MIN_BODY_H, maxH - chromeH) + 'px');
+            }
+          } else {
+            roState.userCustomH = true;
+            roState.customH = Math.round(curH);
+            if(resizeTop) roState.anchorBottom = Math.round(startBottom);
+          }
+        }
+      }
+
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onEnd);
+      handle.addEventListener('pointercancel', onEnd);
+    });
+
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if(!roState || !anchorTd || !anchorTd.isConnected) return;
+      const resetW = dir === 'l' || dir === 'r' || dir === 'se' || dir === 'ne';
+      const resetH = dir === 't' || dir === 'b' || dir === 'se' || dir === 'ne';
+      if(resetW){
+        roState.userCustomW = false;
+        roState.customW = null;
+        roState.customLeft = null;
+      }
+      if(resetH){
+        roState.userCustomH = false;
+        roState.customH = null;
+      }
+      positionViewer(anchorTd, getRoExtraH(), {});
+    });
+  }
+
+  function ensureRoShell(){
+    if(roShell && roShell.head && roShell.head.isConnected) return roShell;
     ov.innerHTML = '';
     ov.setAttribute('aria-label', QI18N.t('df.kv_viewer_aria'));
     ov.classList.add('qkv-viewer');
 
     const head = document.createElement('div');
     head.className = 'qkv-head';
-    const expanded = !!roState.expanded;
-    const canPretty = fmt === 'json' || fmt === 'xml';
     head.innerHTML =
       `<div class="qkv-title-wrap">`
-      + `<span class="qkv-title">${esc(title)}</span>`
-      + `<span class="qkv-subtag">${esc(sizeText)}</span>`
+      + `<span class="qkv-title"></span>`
+      + `<span class="qkv-subtag"></span>`
       + `</div>`
       + `<div class="qkv-acts">`
-      + (canPretty
-        ? `<button type="button" class="qkv-toggle-btn${prefs.pretty ? ' is-on' : ''}" data-qkv-act="pretty" aria-pressed="${prefs.pretty ? 'true' : 'false'}" data-tip="${esc(QI18N.t('df.kv_fmt_toggle'))}">${esc(QI18N.t('df.kv_fmt_toggle'))}</button>`
-        : '')
-      + `<button type="button" class="qkv-fmt-btn" data-qkv-act="fmt" data-tip="${esc(QI18N.t('df.kv_fmt_tip'))}">${meta.icon}<span>${meta.label}</span><span class="qkv-chev">${qkvIcon('ui_chevron_down')}</span></button>`
-      + `<button type="button" class="qkv-ico-btn${expanded ? ' is-on' : ''}" data-qkv-act="expand" data-tip="${esc(QI18N.t(expanded ? 'df.kv_restore' : 'df.kv_expand'))}">${qkvIcon(expanded ? 'ic_windows_normal' : 'ic_windows_maximum')}</button>`
+      + `<button type="button" class="qkv-toggle-btn" data-qkv-act="pretty" data-tip="${esc(QI18N.t('df.kv_fmt_toggle'))}">${esc(QI18N.t('df.kv_fmt_toggle'))}</button>`
+      + `<button type="button" class="qkv-fmt-btn" data-qkv-act="fmt" data-tip="${esc(QI18N.t('df.kv_fmt_tip'))}"><span class="qkv-fmt-ico"></span><span class="qkv-fmt-lbl"></span><span class="qkv-chev">${qkvIcon('ui_chevron_down')}</span></button>`
+      + `<button type="button" class="qkv-ico-btn" data-qkv-act="find" aria-expanded="false" data-tip="${esc(QI18N.t('detail.find_tip'))}" data-tip-k="Ctrl+F">${qkvIcon('ui_search')}</button>`
+      + `<button type="button" class="qkv-ico-btn" data-qkv-act="expand"></button>`
       + `<button type="button" class="qkv-ico-btn" data-qkv-act="copy" data-tip="${esc(QI18N.t('df.kv_copy_view'))}">${qkvIcon('ic_action_copy')}</button>`
-      + `<button type="button" class="qkv-ico-btn" data-qkv-act="save" data-tip="${esc(QI18N.t('df.kv_save_file', { ext: payload.ext }))}">${qkvIcon('ic_action_download')}</button>`
+      + `<button type="button" class="qkv-ico-btn" data-qkv-act="save">${qkvIcon('ic_action_download')}</button>`
       + `</div>`;
-    ov.appendChild(head);
 
-    const prettyBtn = head.querySelector('[data-qkv-act="pretty"]');
-    if(prettyBtn){
-      prettyBtn.onclick = (e) => {
-        e.stopPropagation();
-        if(!roState) return;
-        if(typeof roState.prettyOverride === 'boolean'){
-          roState.prettyOverride = !roState.prettyOverride;
-        } else {
-          const nextPrefs = loadPrefs();
-          nextPrefs.pretty = !nextPrefs.pretty;
-          savePrefs(nextPrefs);
-        }
-        closeFmtMenu(true);
-        renderReadonlyBody(false);
-      };
-    }
-    fmtBtnEl = head.querySelector('[data-qkv-act="fmt"]');
-    if(fmtBtnEl){
-      fmtBtnEl.onclick = (e) => {
-        e.stopPropagation();
-        openFmtMenu(fmtBtnEl);
-      };
-    }
-    const expandBtn = head.querySelector('[data-qkv-act="expand"]');
-    if(expandBtn){
-      expandBtn.onclick = (e) => {
-        e.stopPropagation();
-        if(!roState || !anchorTd || !anchorTd.isConnected) return;
-        roState.expanded = !roState.expanded;
-        const nextExp = !!roState.expanded;
-        expandBtn.classList.toggle('is-on', nextExp);
-        expandBtn.setAttribute('data-tip', QI18N.t(nextExp ? 'df.kv_restore' : 'df.kv_expand'));
-        expandBtn.innerHTML = qkvIcon(nextExp ? 'ic_windows_normal' : 'ic_windows_maximum');
-        const bodyEl = ov.querySelector('.qkv-ro');
-        const metaEl = ov.querySelector('.qkv-meta');
-        positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, nextExp);
-      };
-    }
-    const copyBtn = head.querySelector('[data-qkv-act="copy"]');
-    if(copyBtn){
-      copyBtn.onclick = (e) => {
-        e.stopPropagation();
-        copyViewerContent(payload.copyText);
-      };
-    }
-    const saveBtn = head.querySelector('[data-qkv-act="save"]');
-    if(saveBtn){
-      saveBtn.onclick = (e) => {
-        e.stopPropagation();
-        saveViewerContent(title, payload);
-      };
-    }
+    const findBar = document.createElement('div');
+    findBar.className = 'qkv-find qfind qfind-dock';
+    findBar.setAttribute('data-qkv-find', '1');
+    findBar.innerHTML =
+      `<div class="qfind-row">`
+      + `<div class="qfind-box">`
+      + `<span class="qfind-ico" aria-hidden="true">${qkvIcon('ui_search')}</span>`
+      + `<input type="text" data-qsearch data-qkv-find-in="1" placeholder="${esc(QI18N.t('common.find_placeholder'))}" spellcheck="false" autocomplete="off">`
+      + `<button type="button" class="qfind-opt" data-qkv-find-aa="1" data-tip="${esc(QI18N.t('common.case_sensitive'))}">Aa</button>`
+      + `<button type="button" class="qfind-opt" data-qkv-find-re="1" data-tip="${esc(QI18N.t('common.regex'))}">.*</button>`
+      + `<button type="button" class="qfind-opt qfind-mode" data-qkv-find-hex="1" hidden data-tip="${esc(QI18N.t('detail.find_hex_tip'))}">Hex</button>`
+      + `</div>`
+      + `<span class="qfind-count" data-qkv-find-cnt="1"></span>`
+      + `<div class="qfind-nav">`
+      + `<button type="button" class="qicon sm qfind-btn" data-qkv-find-prev="1" data-tip="${esc(QI18N.t('detail.prev_tip'))}" data-tip-k="Shift+Enter" disabled>${qkvIcon('ui_arrow_up')}</button>`
+      + `<button type="button" class="qicon sm qfind-btn" data-qkv-find-next="1" data-tip="${esc(QI18N.t('detail.next_tip'))}" data-tip-k="Enter" disabled>${qkvIcon('ui_arrow_down')}</button>`
+      + `<button type="button" class="qicon sm qfind-btn" data-qkv-find-close="1" data-tip="${esc(QI18N.t('common.close'))}" data-tip-k="Esc">${qkvIcon('ic_close')}</button>`
+      + `</div>`
+      + `</div>`;
+
+    const clipNoteEl = document.createElement('div');
+    clipNoteEl.className = 'qkv-clip-note';
+    clipNoteEl.hidden = true;
 
     const ro = document.createElement('div');
-    ro.className = 'qkv-ro' + (fmt === 'binary' ? ' qkv-ro-hex' : (payload.isRich ? ' qkv-ro-code' : ''));
+    ro.className = 'qkv-ro';
     ro.setAttribute('tabindex', '0');
     ro.setAttribute('spellcheck', 'false');
 
-    if(fmt === 'text' && !payload.html){
-      // 纯文本模式保留 contenteditable 只读光标手感，便于单行快选与方向键微调。
-      ro.setAttribute('contenteditable', 'true');
-      if(payload.clipNote){
-        const note = document.createElement('div');
-        note.className = 'qkv-clip-note';
-        note.textContent = QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 });
-        ov.appendChild(note);
-      }
-      ro.classList.toggle('qkv-nowrap', !payload.wrap);
-      ro.textContent = payload.plainText;
-      ro.addEventListener('beforeinput', e => e.preventDefault());
-      ro.addEventListener('paste', e => e.preventDefault());
-      ro.addEventListener('drop', e => e.preventDefault());
-      ro.addEventListener('cut', e => e.preventDefault());
-      ro.addEventListener('click', (e) => {
-        if(e.detail >= 3){
-          e.preventDefault();
-          selectAllInside(ro);
-        }
-      });
-    } else {
-      ro.innerHTML = payload.html;
-      ro.addEventListener('copy', (e) => {
-        try{
-          const sel = window.getSelection();
-          const txt = sel ? sel.toString() : '';
-          if(txt && e.clipboardData){
-            e.preventDefault();
-            e.clipboardData.setData('text/plain', txt);
-          }
-        }catch(_e){}
-      });
+    const metaEl = document.createElement('div');
+    metaEl.className = 'qkv-meta';
+    metaEl.hidden = true;
+
+    ov.appendChild(head);
+    ov.appendChild(findBar);
+    ov.appendChild(clipNoteEl);
+    ov.appendChild(ro);
+    ov.appendChild(metaEl);
+
+    const resizeHandles = {};
+    ['t', 'b', 'l', 'r', 'se', 'ne'].forEach((dir) => {
+      const h = document.createElement('div');
+      h.className = `qkv-rz qkv-rz-${dir}`;
+      h.setAttribute('aria-hidden', 'true');
+      h.setAttribute('data-tip-always', '1');
+      bindResizeHandle(h, dir);
+      ov.appendChild(h);
+      resizeHandles[dir] = h;
+    });
+
+    const prettyBtn = head.querySelector('[data-qkv-act="pretty"]');
+    const fmtBtn = head.querySelector('[data-qkv-act="fmt"]');
+    const findBtn = head.querySelector('[data-qkv-act="find"]');
+    const expandBtn = head.querySelector('[data-qkv-act="expand"]');
+    const copyBtn = head.querySelector('[data-qkv-act="copy"]');
+    const saveBtn = head.querySelector('[data-qkv-act="save"]');
+    const findInput = findBar.querySelector('[data-qkv-find-in="1"]');
+    const findAaBtn = findBar.querySelector('[data-qkv-find-aa="1"]');
+    const findReBtn = findBar.querySelector('[data-qkv-find-re="1"]');
+    const findHexBtn = findBar.querySelector('[data-qkv-find-hex="1"]');
+    const findCntEl = findBar.querySelector('[data-qkv-find-cnt="1"]');
+    const findPrevBtn = findBar.querySelector('[data-qkv-find-prev="1"]');
+    const findNextBtn = findBar.querySelector('[data-qkv-find-next="1"]');
+    const findCloseBtn = findBar.querySelector('[data-qkv-find-close="1"]');
+    fmtBtnEl = fmtBtn;
+
+    if(findInput && window.QSEARCH && typeof QSEARCH.mount === 'function'){
+      try{ QSEARCH.mount(findInput); }catch(_e){}
     }
 
+    prettyBtn.onclick = (e) => {
+      e.stopPropagation();
+      if(!roState) return;
+      if(typeof roState.prettyOverride === 'boolean'){
+        roState.prettyOverride = !roState.prettyOverride;
+      } else {
+        const nextPrefs = loadPrefs();
+        savePrefs({ pretty: !nextPrefs.pretty });
+      }
+      roState.userCustomH = false;
+      roState.customH = null;
+      closeFmtMenu(true);
+      renderReadonlyBody(false, false);
+    };
+    fmtBtn.onclick = (e) => {
+      e.stopPropagation();
+      openFmtMenu(fmtBtn);
+    };
+    if(findBtn){
+      findBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleFind();
+      };
+    }
+    if(findInput){
+      findInput.addEventListener('input', () => {
+        if(!roState) return;
+        roState.findQ = findInput.value;
+        roState.findCur = 0;
+        clearTimeout(roState.findTimer);
+        let ran = false;
+        const tid = setTimeout(() => {
+          ran = true;
+          if(roState) roState.findTimer = 0;
+          applyFind(true);
+        }, FIND_DEBOUNCE_MS);
+        roState.findTimer = ran ? 0 : tid;
+      });
+      findInput.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter'){
+          e.preventDefault();
+          e.stopPropagation();
+          if(roState && roState.findTimer){
+            clearTimeout(roState.findTimer);
+            roState.findTimer = 0;
+            applyFind(true);
+            return;
+          }
+          stepFind(e.shiftKey ? -1 : 1);
+        }
+      });
+    }
+    if(findAaBtn){
+      findAaBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        roState.findCs = !roState.findCs;
+        roState.findCur = 0;
+        syncFindModeBtns();
+        applyFind(true);
+      };
+    }
+    if(findReBtn){
+      findReBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        roState.findRe = !roState.findRe;
+        roState.findCur = 0;
+        syncFindModeBtns();
+        applyFind(true);
+      };
+    }
+    if(findHexBtn){
+      findHexBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        roState.findHex = !roState.findHex;
+        roState.findCur = 0;
+        syncFindModeBtns();
+        applyFind(true);
+      };
+    }
+    if(findPrevBtn){
+      findPrevBtn.onclick = (e) => { e.stopPropagation(); stepFind(-1); };
+    }
+    if(findNextBtn){
+      findNextBtn.onclick = (e) => { e.stopPropagation(); stepFind(1); };
+    }
+    if(findCloseBtn){
+      findCloseBtn.onclick = (e) => { e.stopPropagation(); closeFind(true); };
+    }
+    expandBtn.onclick = (e) => {
+      e.stopPropagation();
+      if(!roState || !anchorTd || !anchorTd.isConnected) return;
+      roState.expanded = !roState.expanded;
+      const nextExp = !!roState.expanded;
+      expandBtn.classList.toggle('is-on', nextExp);
+      expandBtn.setAttribute('data-tip', QI18N.t(nextExp ? 'df.kv_restore' : 'df.kv_expand'));
+      expandBtn.innerHTML = qkvIcon(nextExp ? 'ic_windows_normal' : 'ic_windows_maximum');
+      positionViewer(anchorTd, getRoExtraH(), {});
+    };
+    copyBtn.onclick = (e) => {
+      e.stopPropagation();
+      if(roState && roState.lastPayload) copyViewerContent(roState.lastPayload.copyText);
+    };
+    saveBtn.onclick = (e) => {
+      e.stopPropagation();
+      if(roState && roState.lastPayload) saveViewerContent(roState.title, roState.lastPayload);
+    };
+
+    // 复用同一 .qkv-ro 节点时只挂一次监听，按 contenteditable 属性切换只读保护与复制清洗。
+    const guardEdit = (e) => { if(ro.getAttribute('contenteditable') === 'true') e.preventDefault(); };
+    ro.addEventListener('beforeinput', guardEdit);
+    ro.addEventListener('paste', guardEdit);
+    ro.addEventListener('drop', guardEdit);
+    ro.addEventListener('cut', guardEdit);
+    ro.addEventListener('click', (e) => {
+      if(ro.getAttribute('contenteditable') === 'true' && e.detail >= 3){
+        e.preventDefault();
+        selectAllInside(ro);
+      }
+    });
+    ro.addEventListener('copy', (e) => {
+      if(ro.getAttribute('contenteditable') === 'true') return;
+      try{
+        const sel = window.getSelection();
+        const txt = sel ? sel.toString() : '';
+        if(txt && e.clipboardData){
+          e.preventDefault();
+          e.clipboardData.setData('text/plain', txt);
+        }
+      }catch(_e){}
+    });
     ro.addEventListener('keydown', (e) => {
       if((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')){
         e.preventDefault();
@@ -1255,30 +1840,578 @@ window.QKVOverlay = (function(){
         e.preventDefault();
         return;
       }
-      if(ro.getAttribute('contenteditable') === 'true' && (e.ctrlKey || e.metaKey) && !['c', 'a', 'insert'].includes(e.key.toLowerCase())){
+      if(ro.getAttribute('contenteditable') === 'true' && (e.ctrlKey || e.metaKey) && !['c', 'a', 'f', 'insert'].includes(e.key.toLowerCase())){
         e.preventDefault();
       }
     });
-    ov.appendChild(ro);
 
-    let metaH = 0;
+    roShell = {
+      head,
+      titleEl: head.querySelector('.qkv-title'),
+      subtagEl: head.querySelector('.qkv-subtag'),
+      prettyBtn,
+      fmtBtn,
+      findBtn,
+      fmtIcoEl: head.querySelector('.qkv-fmt-ico'),
+      fmtLblEl: head.querySelector('.qkv-fmt-lbl'),
+      expandBtn,
+      copyBtn,
+      saveBtn,
+      findBar,
+      findInput,
+      findAaBtn,
+      findReBtn,
+      findHexBtn,
+      findCntEl,
+      findPrevBtn,
+      findNextBtn,
+      findCloseBtn,
+      clipNoteEl,
+      ro,
+      metaEl,
+      resizeHandles,
+    };
+    return roShell;
+  }
+
+  function buildSearchRx(q, cs, isRe){
+    if(window.QFINDBAR && typeof QFINDBAR.buildRx === 'function'){
+      return QFINDBAR.buildRx(q, cs, isRe);
+    }
+    const s = String(q == null ? '' : q);
+    if(!s) return { rx: null, err: false };
+    try{
+      const pat = isRe ? s : s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return { rx: new RegExp(pat, cs ? 'g' : 'gi'), err: false };
+    }catch(_e){
+      return { rx: null, err: true };
+    }
+  }
+
+  function parseHexBytesQuery(q){
+    const cleaned = String(q || '').replace(/0x|\\x/gi, '').replace(/[\s,:\-]/g, '');
+    if(!cleaned || cleaned.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleaned)) return null;
+    const out = new Uint8Array(cleaned.length / 2);
+    for(let i = 0; i < out.length; i++) out[i] = parseInt(cleaned.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  function findPatternBytes(bytes, pat){
+    const res = [];
+    const total = bytes ? bytes.length : 0;
+    const plen = pat ? pat.length : 0;
+    if(!plen || plen > total) return { matches: res, capped: false };
+    const first = pat[0];
+    for(let i = 0; i <= total - plen; i++){
+      if(bytes[i] !== first) continue;
+      let ok = true;
+      for(let j = 1; j < plen; j++){
+        if(bytes[i + j] !== pat[j]){ ok = false; break; }
+      }
+      if(ok){
+        res.push({ start: i, len: plen });
+        i += plen - 1;
+        if(res.length >= HEX_FIND_CAP) return { matches: res, capped: true };
+      }
+    }
+    return { matches: res, capped: false };
+  }
+
+  function findTextBytes(bytes, q, cs, isRe){
+    const built = buildSearchRx(q, cs, isRe);
+    if(built.err) return { matches: [], capped: false, err: 'regex' };
+    if(!built.rx) return { matches: [], capped: false, err: '' };
+    if(!isRe && cs){
+      return Object.assign(findPatternBytes(bytes, utf8BytesOf(q)), { err: '' });
+    }
+    const total = bytes ? bytes.length : 0;
+    let txt = '';
+    try{
+      txt = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    }catch(_e){
+      for(let i = 0; i < total; i++) txt += String.fromCharCode(bytes[i]);
+    }
+    const charToByte = new Int32Array(txt.length + 1);
+    let bOff = 0;
+    for(let ci = 0; ci < txt.length; ){
+      const cp = txt.codePointAt(ci);
+      const step = cp > 0xffff ? 2 : 1;
+      const ch = txt.slice(ci, ci + step);
+      const bLen = utf8BytesOf(ch).length;
+      charToByte[ci] = bOff;
+      if(step === 2) charToByte[ci + 1] = bOff;
+      bOff += bLen;
+      ci += step;
+    }
+    charToByte[txt.length] = bOff;
+    const rx = built.rx;
+    rx.lastIndex = 0;
+    const res = [];
+    let m, capped = false;
+    while((m = rx.exec(txt))){
+      if(!m[0].length){ rx.lastIndex++; continue; }
+      const bs = charToByte[m.index];
+      const be = charToByte[m.index + m[0].length];
+      if(be > bs && bs < total){
+        res.push({ start: bs, len: Math.min(be, total) - bs });
+        if(res.length >= HEX_FIND_CAP){ capped = true; break; }
+      }
+    }
+    return { matches: res, capped, err: '' };
+  }
+
+  function setFindBarStatus(text, bad, hasHits, boxBad){
+    if(!roShell || !roShell.findBar) return;
+    if(window.QFINDBAR && typeof QFINDBAR.setStatus === 'function'){
+      QFINDBAR.setStatus(roShell.findBar, { text: text || '', bad: !!bad, hasHits: !!hasHits, boxBad: !!boxBad });
+      return;
+    }
+    if(roShell.findCntEl){
+      roShell.findCntEl.textContent = text || '';
+      roShell.findCntEl.classList.toggle('bad', !!bad);
+      roShell.findCntEl.classList.toggle('err', !!bad);
+    }
+    const box = roShell.findBar.querySelector('.qfind-box');
+    if(box) box.classList.toggle('bad', !!boxBad);
+    if(roShell.findPrevBtn) roShell.findPrevBtn.disabled = !hasHits;
+    if(roShell.findNextBtn) roShell.findNextBtn.disabled = !hasHits;
+  }
+
+  function syncFindModeBtns(){
+    if(!roShell || !roState) return;
+    const isBinary = roState.fmt === 'binary';
+    if(roShell.findHexBtn){
+      roShell.findHexBtn.hidden = !isBinary;
+      roShell.findHexBtn.classList.toggle('on', !!roState.findHex);
+    }
+    const hideTextOpts = !!(isBinary && roState.findHex);
+    if(roShell.findAaBtn){
+      roShell.findAaBtn.hidden = hideTextOpts;
+      roShell.findAaBtn.classList.toggle('on', !!roState.findCs);
+    }
+    if(roShell.findReBtn){
+      roShell.findReBtn.hidden = hideTextOpts;
+      roShell.findReBtn.classList.toggle('on', !!roState.findRe);
+    }
+    if(roShell.findBtn){
+      roShell.findBtn.classList.toggle('is-on', !!roState.findOpen);
+      roShell.findBtn.setAttribute('aria-expanded', roState.findOpen ? 'true' : 'false');
+    }
+  }
+
+  function clearFindHighlights(){
+    if(!roShell || !roShell.ro) return;
+    if(roState && roState.hexHighlightedEls && roState.hexHighlightedEls.length){
+      const els = roState.hexHighlightedEls;
+      for(let i = 0; i < els.length; i++){
+        els[i].classList.remove('hit', 'hit-cur');
+      }
+      roState.hexHighlightedEls = [];
+    }
+    if(roState){
+      roState.findHitGroups = [];
+      roState.hexMatches = [];
+    }
+    const marks = typeof roShell.ro.querySelectorAll === 'function'
+      ? roShell.ro.querySelectorAll('mark.search-mark')
+      : [];
+    if(!marks || !marks.length) return;
+    const parents = new Set();
+    for(let i = 0; i < marks.length; i++){
+      const mk = marks[i];
+      const p = mk.parentNode;
+      if(p){
+        p.replaceChild(document.createTextNode(mk.textContent), mk);
+        parents.add(p);
+      }
+    }
+    parents.forEach((p) => { if(typeof p.normalize === 'function') p.normalize(); });
+  }
+
+  function ensureHexElMap(){
+    if(!roState || !roShell || !roShell.ro) return null;
+    if(roState.hexElMap) return roState.hexElMap;
+    const bytes = roState.lastPayload && roState.lastPayload.hexBytes;
+    const len = bytes ? bytes.length : 0;
+    const map = { b: new Array(len), a: new Array(len) };
+    const bEls = roShell.ro.querySelectorAll('.qkv-hxb');
+    for(let i = 0; i < bEls.length; i++){
+      const bi = Number(bEls[i].getAttribute('data-bi'));
+      if(bi >= 0 && bi < len) map.b[bi] = bEls[i];
+    }
+    const aEls = roShell.ro.querySelectorAll('.qkv-hxa');
+    for(let i = 0; i < aEls.length; i++){
+      const bi = Number(aEls[i].getAttribute('data-bi'));
+      if(bi >= 0 && bi < len) map.a[bi] = aEls[i];
+    }
+    roState.hexElMap = map;
+    return map;
+  }
+
+  function setHexCurHit(prevIdx, nextIdx, scroll){
+    if(!roState || !roState.hexMatches.length) return;
+    const map = ensureHexElMap();
+    if(!map) return;
+    const toggleRange = (mt, on) => {
+      if(!mt) return;
+      for(let i = mt.start; i < mt.start + mt.len; i++){
+        if(map.b[i]) map.b[i].classList.toggle('hit-cur', on);
+        if(map.a[i]) map.a[i].classList.toggle('hit-cur', on);
+      }
+    };
+    if(prevIdx >= 0 && prevIdx < roState.hexMatches.length) toggleRange(roState.hexMatches[prevIdx], false);
+    const curMt = roState.hexMatches[nextIdx];
+    toggleRange(curMt, true);
+    if(scroll && curMt && map.b[curMt.start] && typeof map.b[curMt.start].scrollIntoView === 'function'){
+      map.b[curMt.start].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  function highlightTextUnits(root, rx, cap){
+    const hitGroups = [];
+    let capped = false;
+    if(!root || !rx || typeof document.createTreeWalker !== 'function') return { hitGroups, capped };
+
+    // 按逻辑行（.qkv-ln-txt）或整块容器拼合文本偏移，支持 JSON/XML 跨语法 Token 精确匹配。
+    const lnUnits = typeof root.querySelectorAll === 'function' ? Array.from(root.querySelectorAll('.qkv-ln-txt')) : [];
+    const units = lnUnits.length ? lnUnits : [root];
+
+    for(let ui = 0; ui < units.length && !capped; ui++){
+      const unit = units[ui];
+      const walker = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT, {
+        acceptNode(n){
+          const p = n.parentElement;
+          if(!p) return NodeFilter.FILTER_REJECT;
+          if(p.closest && p.closest('.qkv-ln-no,.qkv-hex-head,.qkv-hx-off,.qkv-empty')) return NodeFilter.FILTER_REJECT;
+          return n.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      const textNodes = [];
+      let full = '';
+      let tn;
+      while((tn = walker.nextNode())){
+        const start = full.length;
+        full += tn.nodeValue;
+        textNodes.push({ node: tn, start, end: full.length });
+      }
+      if(!full) continue;
+
+      const matches = [];
+      rx.lastIndex = 0;
+      let m;
+      while((m = rx.exec(full))){
+        if(!m[0].length){ rx.lastIndex++; continue; }
+        if(hitGroups.length + matches.length >= cap){
+          capped = true;
+          break;
+        }
+        matches.push({ start: m.index, end: m.index + m[0].length, hitIdx: hitGroups.length + matches.length });
+      }
+      if(!matches.length) continue;
+
+      const baseHitIdx = hitGroups.length;
+      for(let k = 0; k < matches.length; k++) hitGroups.push([]);
+
+      let mi = 0;
+      for(let ni = 0; ni < textNodes.length && mi < matches.length; ni++){
+        const info = textNodes[ni];
+        while(mi < matches.length && matches[mi].end <= info.start) mi++;
+        if(mi >= matches.length || matches[mi].start >= info.end) continue;
+
+        const s = info.node.nodeValue;
+        const frag = document.createDocumentFragment();
+        let pos = 0;
+        let mj = mi;
+        while(mj < matches.length && matches[mj].start < info.end){
+          const mt = matches[mj];
+          const segStart = Math.max(0, mt.start - info.start);
+          const segEnd = Math.min(s.length, mt.end - info.start);
+          if(segStart > pos) frag.appendChild(document.createTextNode(s.slice(pos, segStart)));
+          if(segEnd > segStart){
+            const mk = document.createElement('mark');
+            mk.className = 'search-mark';
+            mk.textContent = s.slice(segStart, segEnd);
+            frag.appendChild(mk);
+            hitGroups[mt.hitIdx].push(mk);
+          }
+          pos = segEnd;
+          if(mt.end <= info.end) mj++;
+          else break;
+        }
+        if(pos < s.length) frag.appendChild(document.createTextNode(s.slice(pos)));
+        if(info.node.parentNode) info.node.parentNode.replaceChild(frag, info.node);
+        mi = mj;
+      }
+
+      // 防止极少数空组残留，仅保留含节点的命中组
+      for(let k = hitGroups.length - 1; k >= baseHitIdx; k--){
+        if(!hitGroups[k].length) hitGroups.splice(k, 1);
+      }
+    }
+    return { hitGroups, capped };
+  }
+
+  function setTextCurHit(prevIdx, nextIdx, scroll){
+    if(!roState || !roState.findHitGroups.length) return;
+    if(prevIdx >= 0 && prevIdx < roState.findHitGroups.length){
+      const prevGrp = roState.findHitGroups[prevIdx];
+      for(let i = 0; i < prevGrp.length; i++) prevGrp[i].classList.remove('cur');
+    }
+    const nextGrp = roState.findHitGroups[nextIdx];
+    if(!nextGrp) return;
+    for(let i = 0; i < nextGrp.length; i++) nextGrp[i].classList.add('cur');
+    if(scroll && nextGrp[0] && typeof nextGrp[0].scrollIntoView === 'function'){
+      nextGrp[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  function applyFind(scrollCur){
+    if(!roState || !roShell) return;
+    clearFindHighlights();
+    syncFindModeBtns();
+    const q = roState.findOpen ? String(roState.findQ || '') : '';
+    if(!q){
+      roState.findCur = 0;
+      setFindBarStatus('', false, false, false);
+      return;
+    }
+
+    if(roState.fmt === 'binary'){
+      const bytes = (roState.lastPayload && roState.lastPayload.hexBytes) || new Uint8Array(0);
+      let res;
+      if(roState.findHex){
+        const pat = parseHexBytesQuery(q);
+        if(!pat){
+          roState.findCur = 0;
+          setFindBarStatus(QI18N.t('detail.find_hex_invalid'), true, false, true);
+          return;
+        }
+        res = Object.assign(findPatternBytes(bytes, pat), { err: '' });
+      } else {
+        res = findTextBytes(bytes, q, roState.findCs, roState.findRe);
+      }
+      if(res.err){
+        roState.findCur = 0;
+        setFindBarStatus(QI18N.t('ex.regex_invalid'), true, false, true);
+        return;
+      }
+      if(!res.matches.length){
+        roState.findCur = 0;
+        setFindBarStatus(QI18N.t('common.no_results'), true, false, false);
+        return;
+      }
+      roState.hexMatches = res.matches;
+      const map = ensureHexElMap();
+      const marked = [];
+      if(map){
+        for(let mi = 0; mi < res.matches.length; mi++){
+          const mt = res.matches[mi];
+          for(let i = mt.start; i < mt.start + mt.len; i++){
+            if(map.b[i]){ map.b[i].classList.add('hit'); marked.push(map.b[i]); }
+            if(map.a[i]){ map.a[i].classList.add('hit'); marked.push(map.a[i]); }
+          }
+        }
+      }
+      roState.hexHighlightedEls = marked;
+      const n = res.matches.length;
+      if(roState.findCur >= n || roState.findCur < 0) roState.findCur = 0;
+      setHexCurHit(-1, roState.findCur, !!scrollCur);
+      setFindBarStatus(`${roState.findCur + 1}/${n}${res.capped ? '+' : ''}`, false, true, false);
+      return;
+    }
+
+    const built = buildSearchRx(q, roState.findCs, roState.findRe);
+    if(built.err){
+      roState.findCur = 0;
+      setFindBarStatus(QI18N.t('ex.regex_invalid'), true, false, true);
+      return;
+    }
+    if(!built.rx){
+      roState.findCur = 0;
+      setFindBarStatus('', false, false, false);
+      return;
+    }
+
+    const res = highlightTextUnits(roShell.ro, built.rx, FIND_MAX_MARKS);
+    if(!res.hitGroups.length){
+      roState.findCur = 0;
+      setFindBarStatus(QI18N.t('common.no_results'), true, false, false);
+      return;
+    }
+    roState.findHitGroups = res.hitGroups;
+    const n = res.hitGroups.length;
+    if(roState.findCur >= n || roState.findCur < 0) roState.findCur = 0;
+    setTextCurHit(-1, roState.findCur, !!scrollCur);
+    setFindBarStatus(`${roState.findCur + 1}/${n}${res.capped ? '+' : ''}`, false, true, false);
+  }
+
+  function stepFind(delta){
+    if(!roState || !roState.findOpen || !roState.findQ) return;
+    if(roState.fmt === 'binary'){
+      const n = roState.hexMatches.length;
+      if(!n) return;
+      const prev = roState.findCur;
+      roState.findCur = ((prev + delta) % n + n) % n;
+      setHexCurHit(prev, roState.findCur, true);
+      setFindBarStatus(`${roState.findCur + 1}/${n}`, false, true, false);
+      return;
+    }
+    const n = roState.findHitGroups.length;
+    if(!n) return;
+    const prev = roState.findCur;
+    roState.findCur = ((prev + delta) % n + n) % n;
+    setTextCurHit(prev, roState.findCur, true);
+    setFindBarStatus(`${roState.findCur + 1}/${n}`, false, true, false);
+  }
+
+  function openFind(){
+    if(mode !== 'ro' || !ov || !ov.classList.contains('open') || !roState || !roShell || !roShell.findBar) return false;
+    closeFmtMenu(false);
+    const wasOpen = !!roState.findOpen;
+    roState.findOpen = true;
+    roShell.findBar.classList.add('show');
+    syncFindModeBtns();
+    if(roShell.findInput){
+      if(roShell.findInput.value !== roState.findQ) roShell.findInput.value = roState.findQ || '';
+      if(window.QSEARCH && typeof QSEARCH.refresh === 'function'){
+        try{ QSEARCH.refresh(roShell.findInput); }catch(_e){}
+      }
+      if(window.QFINDBAR && typeof QFINDBAR.focusSelect === 'function'){
+        QFINDBAR.focusSelect(roShell.findInput);
+      } else {
+        try{ roShell.findInput.focus(); if(roShell.findInput.select) roShell.findInput.select(); }catch(_e){}
+      }
+    }
+    if(!wasOpen){
+      reflowViewerForFind();
+      if(roState.findQ) applyFind(true);
+      else setFindBarStatus('', false, false, false);
+    }
+    return true;
+  }
+
+  function closeFind(restoreFocus){
+    if(mode !== 'ro' || !roState || !roShell) return false;
+    if(!roState.findOpen) return false;
+    if(roState.findTimer){
+      clearTimeout(roState.findTimer);
+      roState.findTimer = 0;
+    }
+    roState.findOpen = false;
+    if(roShell.findBar) roShell.findBar.classList.remove('show');
+    clearFindHighlights();
+    syncFindModeBtns();
+    setFindBarStatus('', false, false, false);
+    reflowViewerForFind();
+    if(restoreFocus && roShell.ro && roShell.ro.isConnected){
+      try{ roShell.ro.focus({ preventScroll: true }); }catch(_e){}
+    }
+    return true;
+  }
+
+  function toggleFind(){
+    if(!roState) return false;
+    return roState.findOpen ? closeFind(true) : openFind();
+  }
+
+  function handleEscape(){
+    if(mode === 'ro' && ov && ov.classList.contains('open') && roState && roState.findOpen){
+      return closeFind(true);
+    }
+    return false;
+  }
+
+  function renderReadonlyBody(autoSelectText, resetScroll){
+    if(!ov || !roState || !anchorTd || !anchorTd.isConnected) return;
+    const { rawStr, title, fmt, opts } = roState;
+    const prefs = effectivePrefs();
+    const meta = fmtMetaOf(fmt);
+    const payload = computeRoPayload(rawStr, fmt, prefs, opts);
+    roState.lastPayload = payload;
+    const sizeText = fmtByteSize(utf8BytesOf(rawStr).length);
+
+    const sh = ensureRoShell();
+    const expanded = !!roState.expanded;
+    const canPretty = fmt === 'json' || fmt === 'xml';
+    const prevTop = sh.ro.scrollTop;
+    const prevLeft = sh.ro.scrollLeft;
+
+    sh.titleEl.textContent = title;
+    sh.subtagEl.textContent = sizeText;
+    sh.prettyBtn.hidden = !canPretty;
+    sh.prettyBtn.classList.toggle('is-on', !!prefs.pretty);
+    sh.prettyBtn.setAttribute('aria-pressed', prefs.pretty ? 'true' : 'false');
+    sh.fmtIcoEl.innerHTML = meta.icon;
+    sh.fmtLblEl.textContent = meta.label;
+    sh.expandBtn.classList.toggle('is-on', expanded);
+    sh.expandBtn.setAttribute('data-tip', QI18N.t(expanded ? 'df.kv_restore' : 'df.kv_expand'));
+    sh.expandBtn.innerHTML = qkvIcon(expanded ? 'ic_windows_normal' : 'ic_windows_maximum');
+    sh.saveBtn.setAttribute('data-tip', QI18N.t('df.kv_save_file', { ext: payload.ext }));
+    if(sh.resizeHandles){
+      const tipW = QI18N.t('df.kv_resize_w_tip');
+      const tipH = QI18N.t('df.kv_resize_h_tip');
+      const tipSE = QI18N.t('df.kv_resize_se_tip');
+      if(sh.resizeHandles.l) sh.resizeHandles.l.setAttribute('data-tip', tipW);
+      if(sh.resizeHandles.r) sh.resizeHandles.r.setAttribute('data-tip', tipW);
+      if(sh.resizeHandles.t) sh.resizeHandles.t.setAttribute('data-tip', tipH);
+      if(sh.resizeHandles.b) sh.resizeHandles.b.setAttribute('data-tip', tipH);
+      if(sh.resizeHandles.se) sh.resizeHandles.se.setAttribute('data-tip', tipSE);
+      if(sh.resizeHandles.ne) sh.resizeHandles.ne.setAttribute('data-tip', tipSE);
+    }
+
+    sh.clipNoteEl.hidden = !payload.clipNote;
+    sh.clipNoteEl.textContent = payload.clipNote || '';
+
+    roState.hexElMap = null;
+    roState.hexHighlightedEls = [];
+    roState.findHitGroups = [];
+    roState.hexMatches = [];
+
+    sh.ro.className = 'qkv-ro' + (fmt === 'binary' ? ' qkv-ro-hex' : (payload.isRich ? ' qkv-ro-code' : ''));
+    if(fmt === 'text' && !payload.html){
+      // 纯文本模式保留 contenteditable 只读光标手感，便于单行快选与方向键微调。
+      sh.ro.setAttribute('contenteditable', 'true');
+      sh.ro.classList.toggle('qkv-nowrap', !payload.wrap);
+      sh.ro.textContent = payload.plainText;
+    } else {
+      sh.ro.removeAttribute('contenteditable');
+      sh.ro.innerHTML = payload.html;
+    }
+
+    if(sh.findBar) sh.findBar.classList.toggle('show', !!roState.findOpen);
+    syncFindModeBtns();
+
     if(opts && opts.flagsHtml){
-      const metaEl = document.createElement('div');
-      metaEl.className = 'qkv-meta';
-      metaEl.innerHTML = opts.flagsHtml;
-      ov.appendChild(metaEl);
-      metaH = 32;
+      sh.metaEl.hidden = false;
+      sh.metaEl.innerHTML = opts.flagsHtml;
+    } else {
+      sh.metaEl.hidden = true;
+      sh.metaEl.innerHTML = '';
     }
 
     ov.classList.add('open');
-    positionViewer(anchorTd, ro, fmt, rawStr, metaH, !!roState.expanded);
+    positionViewer(anchorTd, getRoExtraH(), {});
+    if(resetScroll){
+      sh.ro.scrollTop = 0;
+      sh.ro.scrollLeft = 0;
+    } else {
+      sh.ro.scrollTop = prevTop;
+      sh.ro.scrollLeft = prevLeft;
+    }
     if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
 
-    ro.focus({ preventScroll: true });
-    // 仅纯 Text 首次打开默认全选；JSON/XML/Binary 不全选，避免系统选区底色遮住语法高亮。
-    if(autoSelectText && fmt === 'text'){
-      const target = ro.querySelector('.qkv-code') || ro;
-      selectAllInside(target);
+    if(roState.findOpen){
+      applyFind(false);
+    }
+
+    const focusInFind = !!(sh.findBar && document.activeElement && sh.findBar.contains(document.activeElement));
+    if(!focusInFind){
+      sh.ro.focus({ preventScroll: true });
+      // 仅纯 Text 首次打开默认全选；JSON/XML/Binary 不全选，避免系统选区底色遮住语法高亮。
+      if(autoSelectText && fmt === 'text'){
+        const target = sh.ro.querySelector('.qkv-code') || sh.ro;
+        selectAllInside(target);
+      }
     }
   }
 
@@ -1305,9 +2438,28 @@ window.QKVOverlay = (function(){
       fmt: detectDefaultFmt(rawStr),
       expanded: false,
       prettyOverride: (opts && typeof opts.defaultPretty === 'boolean') ? opts.defaultPretty : null,
+      userCustomW: false,
+      customW: null,
+      customLeft: null,
+      userCustomH: false,
+      customH: null,
+      growDir: 'down',
+      anchorBottom: 0,
+      lastPayload: null,
       opts: opts || null,
+      findOpen: false,
+      findQ: '',
+      findCs: false,
+      findRe: false,
+      findHex: false,
+      findCur: 0,
+      findTimer: 0,
+      findHitGroups: [],
+      hexMatches: [],
+      hexHighlightedEls: [],
+      hexElMap: null,
     };
-    renderReadonlyBody(true);
+    renderReadonlyBody(true, true);
   }
 
   function openEditable(td, inputEl, opts){
@@ -1407,7 +2559,12 @@ window.QKVOverlay = (function(){
     openReadonly,
     openEditable,
     close,
+    openFind,
+    closeFind,
+    toggleFind,
+    handleEscape,
     isOpen: () => !!(ov && ov.classList.contains('open')),
+    isFindOpen: () => !!(mode === 'ro' && ov && ov.classList.contains('open') && roState && roState.findOpen),
     anchor: () => anchorTd,
   };
 })();
@@ -2367,6 +3524,7 @@ function reqImageMime(f){
   return 'image/png';
 }
 function isBinaryReqBody(f){
+  if(typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req')) return false;
   const ct = headerVal(f.reqHeaders, 'content-type') || '';
   const sample = (f && f._reqBytes instanceof Uint8Array) ? f._reqBytes.subarray(0, 8192) : firstBytes(f.reqBodyRaw || f.reqBodyBase64, 8192);
   const cls = classifyBody(f.reqBody || '', sample, ct, f.url);
@@ -2432,15 +3590,18 @@ function _applyBodyCacheEntry(f, side, entry){
   const isPreview = !!entry.preview;
   if(side === 'req'){
     const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
-    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && (looksLikeImageBytes(entry.bytes.subarray(0, 16)) || !!binReasonFromBytes(entry.bytes)));
+    const forceReq = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
+    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && (looksLikeImageBytes(entry.bytes.subarray(0, 16)) || !!binReasonFromBytes(entry.bytes, entry.ct || '')));
     if(!isPreview && entry.bytes instanceof Uint8Array) f._reqBytes = entry.bytes;
     if(entry.text != null){
       f.reqBody = entry.text;
-    } else if(!isMp && !isBin && entry.bytes instanceof Uint8Array){
-      f.reqBody = new TextDecoder('utf-8').decode(entry.bytes);
-      entry.text = f.reqBody;
-      entry.isBin = false;
-      entry.isMp = false;
+    } else if((!isMp && !isBin || forceReq) && entry.bytes instanceof Uint8Array){
+      f.reqBody = decodeBodyBytes(entry.bytes, entry.ct || '');
+      if(!forceReq){
+        entry.text = f.reqBody;
+        entry.isBin = false;
+        entry.isMp = false;
+      }
     }
     if(!isPreview && !f.reqBodySize && entry.bytes) f.reqBodySize = entry.bytes.byteLength;
     entry.rawOnly = false;
@@ -2459,18 +3620,21 @@ function _applyBodyCacheEntry(f, side, entry){
   }
   if(side === 'resp'){
     const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
-    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && !!binReasonFromBytes(entry.bytes));
+    const forceResp = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
+    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && !!binReasonFromBytes(entry.bytes, entry.ct || ''));
     if(!isPreview && entry.bytes instanceof Uint8Array){
       f._respBytes = entry.bytes;
       f._respBytesLoaded = true;
     }
     if(entry.text != null){
       f.respBody = entry.text;
-    } else if(!isBin && entry.bytes instanceof Uint8Array){
-      f.respBody = new TextDecoder('utf-8').decode(entry.bytes);
-      entry.text = f.respBody;
-      entry.isBin = false;
-      entry.isMp = isMp;
+    } else if((!isBin || forceResp) && entry.bytes instanceof Uint8Array){
+      f.respBody = decodeBodyBytes(entry.bytes, entry.ct || '');
+      if(!forceResp){
+        entry.text = f.respBody;
+        entry.isBin = false;
+        entry.isMp = isMp;
+      }
     }
     if(!isPreview && !f.respBodySize && entry.bytes) f.respBodySize = entry.bytes.byteLength;
     entry.rawOnly = false;
@@ -2494,7 +3658,7 @@ function _applyBodyCacheEntry(f, side, entry){
   if(entry.text != null){
     snap.body = entry.text;
   } else if(!entry.isBin && entry.bytes instanceof Uint8Array){
-    snap.body = new TextDecoder('utf-8').decode(entry.bytes);
+    snap.body = decodeBodyBytes(entry.bytes, entry.ct || '');
     entry.text = snap.body;
   }
   if(!snap.bodySize && entry.bytes) snap.bodySize = entry.bytes.byteLength;
@@ -2583,11 +3747,16 @@ function isRespBodyPreview(f){
 }
 function isReqBodyLite(f){
   if(!f || f._reqBodyLoaded) return false;
+  // 防御性短路：WS 升级、无字节隧道与仅剩省略标记的请求均无可拉取 HTTP 正文，避免对 /body/decoded 空打 404。
+  if(f.isWebSocket) return false;
+  if((f.tunnel || f.reqBodyOmitted) && !f.reqBodyFile && !f.reqBody && !f.reqBodyBase64 && !f.reqBodyRaw && !Number(f.reqBodyKept || 0)) return false;
   if(typeof f.reqBodyLite === 'boolean') return f.reqBodyLite;
   return !!(f.bodyLite && !f.reqBody && !f._reqBytes && !f.reqBodyBase64 && !f.reqBodyRaw && Number(f.reqBodySize || 0) > 0);
 }
 function isRespBodyLite(f){
   if(!f || f._respBodyLoaded) return false;
+  if(f.isWebSocket || Number(f.statusCode) === 101) return false;
+  if((f.tunnel || f.respBodyOmitted) && !f.respBodyFile && !f.respBody && !f.respBodyBase64 && !Number(f.respBodyKept || 0)) return false;
   if(typeof f.respBodyLite === 'boolean') return f.respBodyLite;
   return !!(f.bodyLite && !f.respBody && !f._respBytes && !f.respBodyBase64 && Number(f.respBodySize || 0) > 0);
 }
@@ -2637,11 +3806,13 @@ async function ensureReqBodyRaw(f, opts){
       const prevTotal = Number(r.headers.get('X-Qing-Body-Total') || f.reqBodySize || buf.byteLength);
       const ct = String(r.headers.get('Content-Type') || f.reqContentType || headerVal(f.reqHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
-      const isBin = BINARY_CT_RE.test(ct) || looksLikeImageBytes(buf.subarray(0, 16)) || !!binReasonFromBytes(buf);
-      const txt = (!isMp && !isBin) ? new TextDecoder('utf-8').decode(buf) : null;
-      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
+      const isBin = BINARY_CT_RE.test(ct) || looksLikeImageBytes(buf.subarray(0, 16)) || !!binReasonFromBytes(buf, ct);
+      const forceText = !!opts.forceText || (typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req'));
+      const txt = ((!isMp && !isBin) || forceText) ? decodeBodyBytes(buf, ct) : null;
+      const entry = { bytes: buf, text: (!isBin ? txt : null), size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
       detBodyCachePut(f, 'req', entry);
       _applyBodyCacheEntry(f, 'req', entry);
+      if(forceText && txt != null) f.reqBody = txt;
       return f;
     } catch(e){
       if(_isAbortErr(e)) return f;
@@ -2706,11 +3877,13 @@ async function ensureRespBodyLoaded(f, opts){
       const prevTotal = Number(r.headers.get('X-Qing-Body-Total') || f.respBodySize || f.respSize || buf.byteLength);
       const ct = String(r.headers.get('Content-Type') || f.respContentType || headerVal(f.respHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
-      const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf);
-      const txt = !isBin ? new TextDecoder('utf-8').decode(buf) : null;
-      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
+      const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf, ct);
+      const forceText = !!opts.forceText || (typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp'));
+      const txt = (!isBin || forceText) ? decodeBodyBytes(buf, ct) : null;
+      const entry = { bytes: buf, text: (!isBin ? txt : null), size: buf.byteLength, ct, isBin, isMp, preview: isPrev, previewTotal: prevTotal };
       detBodyCachePut(f, 'resp', entry);
       _applyBodyCacheEntry(f, 'resp', entry);
+      if(forceText && txt != null) f.respBody = txt;
       return f;
     } catch(e){
       if(_isAbortErr(e)) return f;
@@ -2754,8 +3927,8 @@ async function ensureSnapshotBodyLoaded(f, mode, opts){
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
       const ct = String(r.headers.get('Content-Type') || snap.contentType || headerVal(snap.headers, 'content-type') || '').toLowerCase();
-      const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf);
-      const txt = !isBin ? new TextDecoder('utf-8').decode(buf) : null;
+      const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf, ct);
+      const txt = !isBin ? decodeBodyBytes(buf, ct) : null;
       const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp: /multipart\//i.test(ct) };
       detBodyCachePut(f, side, entry);
       _applyBodyCacheEntry(f, side, entry);
@@ -2826,7 +3999,18 @@ function _runSinglePrefetch(f, fk, queue){
     .then(res => {
       if(!res || ctl.signal.aborted) return;
       if(res.buf.byteLength <= PREFETCH_MAX_BYTES){
-        detBodyCachePut(cur, side, { bytes: res.buf, text: null, size: res.buf.byteLength, ct: res.ct, rawOnly: true });
+        const entry = { bytes: res.buf, text: null, size: res.buf.byteLength, ct: res.ct, rawOnly: true };
+        detBodyCachePut(cur, side, entry);
+        // JSON 响应空闲预热 Worker 格式化缓存，切入/切页签时首帧直接挂载多行结果，避免单行→多行跳动。
+        const _prefBin = typeof binReasonFromBytes === 'function' && !!binReasonFromBytes(res.buf, res.ct);
+        if(!_prefBin && /json/i.test(res.ct) && window.QDetailCM && typeof window.QDetailCM.prewarmJson === 'function' && typeof decodeBodyBytes === 'function'){
+          try{
+            const txt = decodeBodyBytes(res.buf, res.ct);
+            entry.text = txt;
+            entry.rawOnly = false;
+            window.QDetailCM.prewarmJson(txt);
+          }catch(_e){}
+        }
       }
       if(_prefetchFlowKey === fk && queue.length){
         _runSinglePrefetch(cur, fk, queue);

@@ -700,8 +700,11 @@ function classifyFlowNote(rawNote, flow){
   if(raw.indexOf('脚本') === 0){ // i18n-ignore: backend note prefix
     return { raw, side: respSide, level: raw.indexOf('执行失败') >= 0 ? 'err' : 'warn', category: 'script', action: 'scripts' }; // i18n-ignore: backend note prefix
   }
-  if(raw.indexOf('WebSocket') === 0 || raw.indexOf('WebSocket 升级无法用文件响应') >= 0){ // i18n-ignore: backend note prefix
+  if(raw.indexOf('WebSocket 升级无法用文件响应') >= 0){ // i18n-ignore: backend note prefix
     return { raw, side: respSide, level: 'warn', category: 'ws', action: '' };
+  }
+  if(raw.indexOf('WebSocket') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: 'info', category: 'ws', action: '' };
   }
   if(raw.indexOf('请求体超过断点') === 0 || raw.indexOf('本次未拦截') >= 0){ // i18n-ignore: backend note prefix
     return { raw, side: 'req', level: 'warn', category: 'breakpoint', action: '' };

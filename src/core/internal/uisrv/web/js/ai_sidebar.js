@@ -1044,6 +1044,7 @@ window.AISIDEBAR = (function(){
 
     addItem(QI18N.t('aic.menu_rename'), function(){ renameConversation(conv); });
     if(conv.kind !== 'task'){
+      addItem(QI18N.t('aic.menu_regen_title'), function(){ regenerateConversationTitle(conv); });
       addItem(conv.pinned ? QI18N.t('aic.menu_unpin') : QI18N.t('aic.menu_pin'), function(){ togglePinConversation(conv); });
       const moveItem = addItem(QI18N.t('aic.menu_move_to'), null, { sub: true });
       moveItem.onclick = function(ev){
@@ -1349,6 +1350,49 @@ window.AISIDEBAR = (function(){
     }
   }
 
+  async function regenerateConversationTitle(conv){
+    if(!conv || !conv.id || conv.kind === 'task') return;
+    if(typeof toast === 'function') toast(QI18N.t('aic.regenerating_title'));
+    try{
+      const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id) + '/title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      if(!res.ok) throw new Error((await res.text()) || ('HTTP ' + res.status));
+      const j = await res.json();
+      const nextTitle = j && j.meta && j.meta.title;
+      if(nextTitle && state.runtimes[conv.id]) state.runtimes[conv.id].title = nextTitle;
+      await refresh();
+      if(typeof toast === 'function') toast(QI18N.t('aic.title_regenerated'));
+    }catch(e){
+      if(typeof toast === 'function') toast(QI18N.t('aic.regen_title_fail', { msg: (e && e.message) || e }));
+    }
+  }
+
+  const _titlePollTimers = {};
+  function watchAutoTitle(convId){
+    const id = String(convId || '').trim();
+    if(!id || id.indexOf('task:') === 0) return;
+    const cur = findMeta(id);
+    if(cur && (cur.titleAuto || cur.titleLocked || cur.kind === 'task')) return;
+    if(_titlePollTimers[id]){
+      clearTimeout(_titlePollTimers[id]);
+      delete _titlePollTimers[id];
+    }
+    let attempts = 0;
+    const poll = async function(){
+      delete _titlePollTimers[id];
+      attempts++;
+      await refresh();
+      const meta = findMeta(id);
+      if(!meta || meta.titleAuto || meta.titleLocked || meta.kind === 'task') return;
+      if(attempts < 10){
+        _titlePollTimers[id] = setTimeout(poll, 1500);
+      }
+    };
+    _titlePollTimers[id] = setTimeout(poll, 1200);
+  }
+
   async function togglePinConversation(conv){
     try{
       const res = await coreFetch(CORE + '/api/ai/conversations/' + encodeURIComponent(conv.id), {
@@ -1586,6 +1630,7 @@ window.AISIDEBAR = (function(){
     updateTopContext: updateTopContext,
     openPromptDialog: openPromptDialog,
     closeMenus: closeMenus,
+    watchAutoTitle: watchAutoTitle,
     getState: function(){ return state; }
   };
 })();

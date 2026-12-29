@@ -905,6 +905,16 @@ function histPatchBatchCardEl(el, b){
   }
 }
 
+function _readMotionCssMs(varName, fallbackMs){
+  try{
+    const raw = getComputedStyle(document.body || document.documentElement).getPropertyValue(varName).trim();
+    if(!raw) return fallbackMs;
+    if(/ms$/i.test(raw)) return Math.max(0, parseFloat(raw) || fallbackMs);
+    if(/s$/i.test(raw)) return Math.max(0, (parseFloat(raw) || 0) * 1000);
+  }catch(_e){}
+  return fallbackMs;
+}
+
 // 渲染历史列表（主标题 + 右侧星标 + 时间/条数副行，条目间细线）。
 // 已渲染过批次列表时原地 diff 复用 DOM 节点，保留滚动位置与悬停状态，
 // 仅在新增/移除批次时复用全局 .wb-enter / .wb-leave 动效。
@@ -923,9 +933,9 @@ function renderHistory(){
   const canAnim = hp && !hp.hidden && !window.__qingLangSwitching && !isMotionReduced() && box.__histReady;
   const canPatch = !!(box.__histReady && histState.loaded && batches.length && !window.__qingLangSwitching && !box.querySelector('.hist-empty'));
   if(canPatch){
-    // 先清理上一轮未完成的退场占位节点，避免重复增删时叠加残留
-    box.querySelectorAll('.wb-ghost').forEach(g => g.remove());
-    const prevEls = Array.from(box.querySelectorAll(':scope > .hist-batch[data-bid]'));
+    // 仅在禁用动效时立即清理退场占位；正常增量刷新保留在播 .wb-ghost，避免连删或后台同步打断退场动画。
+    if(!canAnim) box.querySelectorAll('.wb-ghost').forEach(g => g.remove());
+    const prevEls = Array.from(box.querySelectorAll(':scope > .hist-batch[data-bid]:not(.wb-ghost)'));
     const prevMap = new Map();
     const prevIds = [];
     prevEls.forEach(el => {
@@ -948,10 +958,19 @@ function renderHistory(){
       prevMap.delete(id);
       if(animRemove){
         el.removeAttribute('data-bid');
+        el.classList.remove('wb-enter');
         el.classList.add('wb-ghost', 'wb-leave');
-        const rm = () => el.remove();
-        el.addEventListener('animationend', rm, { once: true });
-        setTimeout(rm, 240);
+        let removedFlag = false, rmTimer = 0;
+        const rm = () => {
+          if(removedFlag) return;
+          removedFlag = true;
+          if(rmTimer){ clearTimeout(rmTimer); rmTimer = 0; }
+          el.removeEventListener('animationend', onRmEnd);
+          el.remove();
+        };
+        const onRmEnd = (ev) => { if(ev && ev.target !== el) return; rm(); };
+        el.addEventListener('animationend', onRmEnd);
+        rmTimer = setTimeout(rm, _readMotionCssMs('--m-fast', 180) + 80);
       } else {
         el.remove();
       }
@@ -980,9 +999,17 @@ function renderHistory(){
       }
       if(isNew && animAdd){
         el.classList.add('wb-enter');
-        const done = () => el.classList.remove('wb-enter');
-        el.addEventListener('animationend', done, { once: true });
-        setTimeout(done, 280);
+        let enterDone = false, enterTimer = 0;
+        const done = () => {
+          if(enterDone) return;
+          enterDone = true;
+          if(enterTimer){ clearTimeout(enterTimer); enterTimer = 0; }
+          el.removeEventListener('animationend', onEnterEnd);
+          el.classList.remove('wb-enter');
+        };
+        const onEnterEnd = (ev) => { if(ev && ev.target !== el) return; done(); };
+        el.addEventListener('animationend', onEnterEnd);
+        enterTimer = setTimeout(done, _readMotionCssMs('--m-base', 220) + 80);
       }
     });
     return;
@@ -1139,6 +1166,134 @@ let _listTabAnim = false;
 let _tabDragSuppressClick = false;
 let _listTabsBound = false;
 let _tabSettleFinish = null;
+let _ltabGhostTrackRaf = 0;
+let _pendingListTabIndPrev = null;
+
+function _flushListTabGhosts(box){
+  if(_ltabGhostTrackRaf){
+    cancelAnimationFrame(_ltabGhostTrackRaf);
+    _ltabGhostTrackRaf = 0;
+  }
+  if(!box) return;
+  box.querySelectorAll(':scope > .ltab.ltab-ghost').forEach(g => {
+    if(typeof g._ltGhostCleanup === 'function') g._ltGhostCleanup(true);
+    else g.remove();
+  });
+}
+
+function captureListTabIndicatorVisualRect(box){
+  if(!box) return null;
+  const ind = box.querySelector(':scope > .qtab-ind');
+  if(ind && ind.classList.contains('on')){
+    const br = box.getBoundingClientRect();
+    const ir = ind.getBoundingClientRect();
+    if(ir.width > 0 && ir.height > 0){
+      return {
+        x: Math.round((ir.left - br.left + box.scrollLeft) * 100) / 100,
+        y: Math.round((ir.top - br.top + box.scrollTop) * 100) / 100,
+        w: Math.round(ir.width * 100) / 100,
+        h: Math.round(ir.height * 100) / 100,
+      };
+    }
+    if(box._indRect && (box._indRect.w > 0 || box._indRect.h > 0)){
+      return Object.assign({}, box._indRect);
+    }
+  }
+  const active = box.querySelector(':scope > .ltab.active:not(.ltab-ghost)');
+  if(active && (active.offsetWidth > 0 || active.offsetHeight > 0)){
+    return { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+  }
+  return null;
+}
+
+function setPendingListTabIndPrev(key, rect){
+  _pendingListTabIndPrev = (key && rect) ? { key, rect } : null;
+}
+
+function _hasGhostBeforeActive(box){
+  if(!box) return false;
+  let seenGhost = false;
+  for(let n = box.firstElementChild; n; n = n.nextElementSibling){
+    if(n.classList.contains('ltab-ghost')){ seenGhost = true; continue; }
+    if(n.classList.contains('ltab') && n.classList.contains('active')) return seenGhost;
+  }
+  return false;
+}
+
+function _ensureListTabGhostTrack(box){
+  if(!box || _ltabGhostTrackRaf || typeof requestAnimationFrame !== 'function') return;
+  const tick = () => {
+    _ltabGhostTrackRaf = 0;
+    if(!box.isConnected) return;
+    const ghosts = box.querySelectorAll(':scope > .ltab.ltab-ghost');
+    if(!ghosts.length) return;
+    if(!box.classList.contains('ltab-reordering') && _hasGhostBeforeActive(box)){
+      const ind = box.querySelector(':scope > .qtab-ind');
+      const active = box.querySelector(':scope > .ltab.active:not(.ltab-ghost)');
+      if(ind && active){
+        const r = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+        if(r.w > 0 || r.h > 0){
+          ind.style.setProperty('--ind-x', r.x + 'px');
+          ind.style.setProperty('--ind-y', r.y + 'px');
+          ind.style.setProperty('--ind-w', r.w + 'px');
+          ind.style.setProperty('--ind-h', r.h + 'px');
+          box._indRect = r;
+        }
+      }
+      syncListTabsOverflow(box);
+    }
+    _ltabGhostTrackRaf = requestAnimationFrame(tick);
+  };
+  _ltabGhostTrackRaf = requestAnimationFrame(tick);
+}
+
+// 将待关闭页签原地转为独立 .ltab-ghost 播退场收窄，立即脱离数据流与交互，
+// 防止连续关闭或抓包高频重绘打断动画或拖歪滑块。
+function spawnListTabGhost(key){
+  const box = $('#listTabs');
+  if(!box || !key || isMotionReduced() || window.__qingLangSwitching) return false;
+  const tabEl = Array.from(box.querySelectorAll(':scope > .ltab:not(.ltab-ghost)')).find(el => el.dataset.key === key);
+  if(!tabEl) return false;
+  const w = Math.ceil(tabEl.getBoundingClientRect().width || tabEl.offsetWidth || 0);
+  if(w <= 0) return false;
+  if(typeof tabEl._ltEnterCleanup === 'function') tabEl._ltEnterCleanup();
+  tabEl.classList.remove('active', 'ltab-enter', 'ltab-dragging');
+  tabEl.removeAttribute('data-key');
+  tabEl.setAttribute('aria-hidden', 'true');
+  tabEl.onclick = null;
+  tabEl.oncontextmenu = null;
+  const xBtn = tabEl.querySelector(':scope > .lt-x');
+  if(xBtn) xBtn.onclick = null;
+  tabEl.style.setProperty('--ltab-w', w + 'px');
+  tabEl.classList.add('ltab-ghost', 'ltab-leave');
+  let cleaned = false;
+  let timer = 0;
+  const cleanup = (skipSync) => {
+    if(cleaned) return;
+    cleaned = true;
+    if(timer){ clearTimeout(timer); timer = 0; }
+    tabEl.removeEventListener('animationend', onEnd);
+    tabEl._ltGhostCleanup = null;
+    tabEl.remove();
+    if(!skipSync && box.isConnected){
+      syncListTabsOverflow(box);
+      syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active:not(.ltab-ghost)', keyAttr:'data-key', animate:false });
+    }
+  };
+  const onEnd = (ev) => {
+    if(ev && ev.target !== tabEl) return;
+    cleanup(false);
+  };
+  tabEl._ltGhostCleanup = cleanup;
+  tabEl.addEventListener('animationend', onEnd);
+  timer = setTimeout(() => cleanup(false), _readMotionCssMs('--m-micro', 130) + 80);
+  _ensureListTabGhostTrack(box);
+  return true;
+}
+
+window.captureListTabIndicatorVisualRect = captureListTabIndicatorVisualRect;
+window.setPendingListTabIndPrev = setPendingListTabIndPrev;
+window.spawnListTabGhost = spawnListTabGhost;
 
 function syncListTabsOverflow(box){
   if(!box) return;
@@ -1149,7 +1304,7 @@ function syncListTabsOverflow(box){
 
 function syncOrderFromListTabsDom(box){
   if(!box) return;
-  const keys = Array.from(box.querySelectorAll('.ltab')).map(el => el.dataset.key).filter(k => k && k !== 'live');
+  const keys = Array.from(box.querySelectorAll(':scope > .ltab:not(.ltab-ghost)')).map(el => el.dataset.key).filter(k => k && k !== 'live');
   const presentSet = new Set(keys);
   // 历史批次尚未拉取完成时，保留尚未出现的 batch:* 原有占位顺序，避免启动时序误删
   const prevOrder = Array.isArray(state.tabOrder) ? state.tabOrder : [];
@@ -1197,13 +1352,13 @@ function bindListTabsInteractions(box){
   box.addEventListener('mousedown', (e) => {
     if(e.button !== 1) return;
     const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
-    if(!tabEl || tabEl.dataset.key === 'live') return;
+    if(!tabEl || tabEl.classList.contains('ltab-ghost') || tabEl.dataset.key === 'live') return;
     e.preventDefault();
   });
   box.addEventListener('auxclick', (e) => {
     if(e.button !== 1) return;
     const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
-    if(!tabEl || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
+    if(!tabEl || tabEl.classList.contains('ltab-ghost') || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
     e.preventDefault();
     closeListTab(tabEl.dataset.key);
   });
@@ -1213,7 +1368,7 @@ function bindListTabsInteractions(box){
     if(e.button !== 0) return;
     if(e.target && e.target.closest && e.target.closest('.lt-x')) return;
     const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
-    if(!tabEl || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
+    if(!tabEl || tabEl.classList.contains('ltab-ghost') || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
     if(typeof _tabSettleFinish === 'function') _tabSettleFinish();
 
     const startClientX = e.clientX;
@@ -1254,9 +1409,9 @@ function bindListTabsInteractions(box){
       const pointerContentX = (lastClientX - boxRect.left) + box.scrollLeft;
       const desiredLeft = pointerContentX - grabOffsetX;
 
-      const liveEl = box.querySelector('.ltab[data-key="live"]');
+      const liveEl = box.querySelector(':scope > .ltab[data-key="live"]:not(.ltab-ghost)');
       const minLeft = liveEl ? (liveEl.offsetLeft + liveEl.offsetWidth) : 0;
-      const allTabs = box.querySelectorAll('.ltab');
+      const allTabs = box.querySelectorAll(':scope > .ltab:not(.ltab-ghost)');
       const lastTab = allTabs.length ? allTabs[allTabs.length - 1] : tabEl;
       const maxLeft = Math.max(minLeft, lastTab.offsetLeft + lastTab.offsetWidth - tabEl.offsetWidth);
       const clampedLeft = Math.min(maxLeft, Math.max(minLeft, desiredLeft));
@@ -1264,7 +1419,7 @@ function bindListTabsInteractions(box){
 
       // 向左换位（不允许越过 data-key="live"）：用左边缘越过前项中点，避免宽页签贴边时无法跨过窄页签
       let prev = tabEl.previousElementSibling;
-      while(prev && prev.classList.contains('ltab') && prev.dataset.key !== 'live'){
+      while(prev && prev.classList.contains('ltab') && !prev.classList.contains('ltab-ghost') && prev.dataset.key !== 'live'){
         const prevMid = prev.offsetLeft + prev.offsetWidth * 0.5;
         if(clampedLeft < prevMid){
           const prevOldLeft = prev.getBoundingClientRect().left;
@@ -1279,7 +1434,7 @@ function bindListTabsInteractions(box){
 
       // 向右换位（仅在 .ltab 之间交换，不越过 + 按钮）：用右边缘越过后项中点，与左移条件互补无震荡
       let next = tabEl.nextElementSibling;
-      while(next && next.classList.contains('ltab')){
+      while(next && next.classList.contains('ltab') && !next.classList.contains('ltab-ghost')){
         const nextMid = next.offsetLeft + next.offsetWidth * 0.5;
         if(clampedRight > nextMid){
           const nextOldLeft = next.getBoundingClientRect().left;
@@ -1338,7 +1493,8 @@ function bindListTabsInteractions(box){
       lastClientX = ev.clientX;
       if(!dragging){
         if(Math.abs(ev.clientX - startClientX) < 5) return;
-        initialTabs = Array.from(box.querySelectorAll('.ltab'));
+        _flushListTabGhosts(box);
+        initialTabs = Array.from(box.querySelectorAll(':scope > .ltab:not(.ltab-ghost)'));
         const br = box.getBoundingClientRect();
         const rawGrab = (startClientX - br.left) + box.scrollLeft - tabEl.offsetLeft;
         grabOffsetX = Math.min(tabEl.offsetWidth, Math.max(0, rawGrab));
@@ -1384,7 +1540,7 @@ function bindListTabsInteractions(box){
         delete tabEl.dataset.dragTx;
         box.classList.remove('ltab-reordering');
         syncListTabsOverflow(box);
-        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active:not(.ltab-ghost)', keyAttr:'data-key', animate:false });
         return;
       }
 
@@ -1409,7 +1565,7 @@ function bindListTabsInteractions(box){
         delete tabEl.dataset.dragTx;
         box.classList.remove('ltab-reordering');
         syncListTabsOverflow(box);
-        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active:not(.ltab-ghost)', keyAttr:'data-key', animate:false });
       };
       if(!isMotionReduced() && Math.abs(curTx) >= 1 && tabEl.isConnected){
         _tabSettleFinish = finishSettle;
@@ -1492,8 +1648,11 @@ function renderListTabs(){
     }
     if(isFavTabId(id)){
       const fo = favFolderByTabId(id);
-      if(fo) closableMap.set('batch:' + id, { key:'batch:' + id, label:`${fo.name}(${favFlows(fo.id).length})`,
-        title:QI18N.t('hw.fav_session_tip', { name: fo.name }), fav:true });
+      if(fo){
+        const cnt = (typeof favTabCount === 'function') ? favTabCount(id) : favFlows(fo.id).length;
+        closableMap.set('batch:' + id, { key:'batch:' + id, label:`${fo.name}(${cnt})`,
+          title:QI18N.t('hw.fav_session_tip', { name: fo.name }), fav:true });
+      }
       return;
     }
     const b = (histState.batches || []).find(x => x.id === id);
@@ -1530,225 +1689,299 @@ function renderListTabs(){
 
   const _wantEnvSwitch = /^(api|ws|coll|env):/.test(String(state.listTab || ''));
   const _persistSig = JSON.stringify(state.openTabs || []) + '|' + JSON.stringify(state.tabOrder || []);
-  const _existingTabs = box.__tabsReady ? box.querySelectorAll(':scope > .ltab') : null;
-  let _canPatchInPlace = !!(box.__tabsReady && !window.__qingLangSwitching && _existingTabs && _existingTabs.length === items.length);
-  if(_canPatchInPlace){
-    for(let i = 0; i < items.length; i++){
-      if(_existingTabs[i].dataset.key !== items[i].key){ _canPatchInPlace = false; break; }
-    }
-  }
-  if(_canPatchInPlace){
-    // 页签集合与顺序未变时原地 diff 更新节点，避免切页签或标脏触发整条顶栏 DOM 重建与事件重绑。
-    const _prevTabEl = box.querySelector(':scope > .ltab.active');
-    const _prevTabKey = _prevTabEl ? _prevTabEl.dataset.key : null;
-    const _prevTabRect = (_listTabAnim && _prevTabEl)
-      ? { x: _prevTabEl.offsetLeft, y: _prevTabEl.offsetTop, w: _prevTabEl.offsetWidth, h: _prevTabEl.offsetHeight }
-      : null;
-    let _layoutTouched = false;
-    for(let i = 0; i < items.length; i++){
-      const el = _existingTabs[i];
-      const it = items[i];
-      const wantActive = state.listTab === it.key;
-      if(el.classList.contains('active') !== wantActive) el.classList.toggle('active', wantActive);
-      if(el.classList.contains('rest-ltab') !== !!it.rest) el.classList.toggle('rest-ltab', !!it.rest);
-      if(it.rest && it.badge){
-        const badgeEl = el.querySelector(':scope > .rest-lt-method');
-        const wantBadgeCls = 'rest-lt-method m-' + String(it.badge).toLowerCase();
-        if(badgeEl){
-          if(badgeEl.className !== wantBadgeCls) badgeEl.className = wantBadgeCls;
-          if(badgeEl.textContent !== String(it.badge)){ badgeEl.textContent = String(it.badge); _layoutTouched = true; }
-        }
-      }
-      const lblEl = el.querySelector(':scope > .lt-label');
-      if(lblEl){
-        const nextLbl = String(it.label == null ? '' : it.label);
-        if(lblEl.textContent !== nextLbl){ lblEl.textContent = nextLbl; _layoutTouched = true; }
-        const wantMaxW = (!it.live && _ltLabelMaxW) ? (_ltLabelMaxW + 'px') : '';
-        if(lblEl.style.maxWidth !== wantMaxW) lblEl.style.maxWidth = wantMaxW; // ssot-allow: 动态测宽截断上限
-      }
-      const closeEl = el.querySelector(':scope > .lt-x');
-      const timeEl = el.querySelector(':scope > .lt-time');
-      let wsDot = el.querySelector(':scope > .ws-tab-dot');
-      if(it.kind === 'ws' && it.wsStatus){
-        const wantDotCls = 'ws-tab-dot st-' + it.wsStatus;
-        if(!wsDot){
-          wsDot = document.createElement('span');
-          wsDot.setAttribute('aria-hidden', 'true');
-          wsDot.className = wantDotCls;
-          if(lblEl && lblEl.nextSibling) el.insertBefore(wsDot, lblEl.nextSibling);
-          else el.insertBefore(wsDot, closeEl || null);
-          _layoutTouched = true;
-        } else if(wsDot.className !== wantDotCls){
-          wsDot.className = wantDotCls;
-        }
-      } else if(wsDot){
-        wsDot.remove();
-        _layoutTouched = true;
-      }
-      let wsUnread = el.querySelector(':scope > .ws-tab-unread');
-      if(it.kind === 'ws' && it.unread > 0){
-        const wantUnread = it.unread > 99 ? '99+' : String(it.unread);
-        if(!wsUnread){
-          wsUnread = document.createElement('span');
-          wsUnread.className = 'ws-tab-unread';
-          wsUnread.textContent = wantUnread;
-          const afterNode = wsDot || lblEl;
-          if(afterNode && afterNode.nextSibling) el.insertBefore(wsUnread, afterNode.nextSibling);
-          else el.insertBefore(wsUnread, closeEl || null);
-          _layoutTouched = true;
-        } else if(wsUnread.textContent !== wantUnread){
-          wsUnread.textContent = wantUnread;
-          _layoutTouched = true;
-        }
-      } else if(wsUnread){
-        wsUnread.remove();
-        _layoutTouched = true;
-      }
-      let dirtyEl = el.querySelector(':scope > .rest-lt-dirty');
-      if(it.dirty){
-        if(!dirtyEl){
-          dirtyEl = document.createElement('span');
-          dirtyEl.className = 'rest-lt-dirty';
-          dirtyEl.setAttribute('aria-label', QI18N.t('fa.unsaved_label'));
-          el.insertBefore(dirtyEl, timeEl || closeEl || null);
-          _layoutTouched = true;
-        }
-      } else if(dirtyEl){
-        dirtyEl.remove();
-        _layoutTouched = true;
-      }
-      const wantTime = (it.time && it.time !== it.label) ? String(it.time) : '';
-      if(wantTime){
-        if(!timeEl){
-          const te = document.createElement('span');
-          te.className = 'lt-time';
-          te.textContent = wantTime;
-          el.insertBefore(te, closeEl || null);
-          _layoutTouched = true;
-        } else if(timeEl.textContent !== wantTime){
-          timeEl.textContent = wantTime;
-          _layoutTouched = true;
-        }
-      } else if(timeEl){
-        timeEl.remove();
-        _layoutTouched = true;
-      }
-    }
-    const envEl = box.querySelector(':scope > #restEnvSwitch');
-    if(_wantEnvSwitch && !envEl){
-      const d = document.createElement('div');
-      d.className = 'rest-env-switch';
-      d.id = 'restEnvSwitch';
-      box.appendChild(d);
-      if(window.QRest && typeof window.QRest.bindTabBarExtras === 'function') window.QRest.bindTabBarExtras();
-      _layoutTouched = true;
-    } else if(!_wantEnvSwitch && envEl){
-      envEl.remove();
-      _layoutTouched = true;
-    }
-    if(_layoutTouched || _prevTabKey !== state.listTab){
-      syncListTabsOverflow(box);
-    }
-    const _syncIndFn = (!_listTabAnim && typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
-    _syncIndFn(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', prevKey:_prevTabKey, prevRect:_prevTabRect, animate:!!_listTabAnim });
-    if(box._lastPersistSig !== _persistSig){
-      box._lastPersistSig = _persistSig;
-      saveOpenTabs();
-    }
-    return;
-  }
+  if(window.__qingLangSwitching || isMotionReduced()) _flushListTabGhosts(box);
 
-  // 重绘前量下旧激活页签：新页签落位后滑块从旧位置滑过去，而不是凭空跳。
-  const _prevTabEl = box.querySelector('.ltab.active');
-  const _prevTabKey = _prevTabEl ? _prevTabEl.dataset.key : null;
-  const _prevTabRect = _prevTabEl ? { x: _prevTabEl.offsetLeft, y: _prevTabEl.offsetTop, w: _prevTabEl.offsetWidth, h: _prevTabEl.offsetHeight } : null;
+  const _pendPrev = _pendingListTabIndPrev;
+  _pendingListTabIndPrev = null;
+  const _prevTabEl = box.querySelector(':scope > .ltab.active:not(.ltab-ghost)');
+  const _prevTabKey = _pendPrev ? _pendPrev.key : (_prevTabEl ? _prevTabEl.dataset.key : null);
+  const _prevTabRect = _pendPrev
+    ? _pendPrev.rect
+    : ((_listTabAnim && _prevTabEl) ? captureListTabIndicatorVisualRect(box) : null);
+
   const _hadTabs = !!box.__tabsReady;
-  const _oldTabKeys = _hadTabs ? new Set(Array.from(box.querySelectorAll('.ltab')).map(el => el.dataset.key)) : null;
-  box.querySelectorAll('.ltab, .rest-tab-add, .rest-env-switch').forEach(el => el.remove());
-  box.insertAdjacentHTML('afterbegin', items.map(it =>
-    `<div class="ltab${state.listTab === it.key ? ' active' : ''}${it.rest ? ' rest-ltab' : ''}" data-key="${esc(it.key)}">` +
-      (it.rest
-        ? (it.badge ? `<span class="rest-lt-method m-${esc(String(it.badge).toLowerCase())}">${esc(it.badge)}</span>` : `<span class="lt-ico">${it.ico || ''}</span>`)
-        : (it.live ? '' : `<span class="lt-ico">${it.fav ? TAB_STAR_SVG : (it.file ? TAB_FILE_SVG : TAB_CLOCK_SVG)}</span>`)) +
-      `<span class="lt-label"${_cap(it)}>${esc(it.label)}</span>` +
-      (it.kind === 'ws' && it.wsStatus ? `<span class="ws-tab-dot st-${esc(it.wsStatus)}" aria-hidden="true"></span>` : '') +
-      (it.kind === 'ws' && it.unread > 0 ? `<span class="ws-tab-unread">${it.unread > 99 ? '99+' : it.unread}</span>` : '') +
-      (it.dirty ? '<span class="rest-lt-dirty" aria-label="' + esc(QI18N.t('fa.unsaved_label')) + '"></span>' : '') +
-      (it.time && it.time !== it.label ? `<span class="lt-time">${esc(it.time)}</span>` : '') +
-      (it.live ? '' : `<span class="lt-x" data-close="1" data-tip="${esc(QI18N.t('hw.close_tab'))}">${qSvg('ic_close')}</span>`) +
-    `</div>`
-  ).join('') +
-  `<button class="rest-tab-add" id="btnNewApiTab" type="button" data-tip="${esc(window.QPLAT && QPLAT.formatShortcutText ? QPLAT.formatShortcutText(QI18N.t('hw.new_api_tab')) : QI18N.t('hw.new_api_tab'))}">+</button>` +
-  (_wantEnvSwitch ? `<div class="rest-env-switch" id="restEnvSwitch"></div>` : ''));
+  const _existingTabs = Array.from(box.querySelectorAll(':scope > .ltab:not(.ltab-ghost)'));
+  const _existingMap = new Map();
+  _existingTabs.forEach(el => { if(el.dataset && el.dataset.key) _existingMap.set(el.dataset.key, el); });
+  const _oldTabKeys = _hadTabs ? new Set(_existingMap.keys()) : null;
+  const _nextKeys = new Set(items.map(it => it.key));
 
-  box.querySelectorAll('.ltab').forEach(el => {
+  let _layoutTouched = false;
+  let _structTouched = false;
+  _existingMap.forEach((el, k) => {
+    if(!_nextKeys.has(k)){
+      el.remove();
+      _existingMap.delete(k);
+      _layoutTouched = true;
+      _structTouched = true;
+    }
+  });
+
+  const _newApiTip = window.QPLAT && QPLAT.formatShortcutText
+    ? QPLAT.formatShortcutText(QI18N.t('hw.new_api_tab'))
+    : QI18N.t('hw.new_api_tab');
+  let addBtn = box.querySelector(':scope > .rest-tab-add');
+  let _needBindExtras = false;
+  if(!addBtn){
+    addBtn = document.createElement('button');
+    addBtn.className = 'rest-tab-add';
+    addBtn.id = 'btnNewApiTab';
+    addBtn.type = 'button';
+    addBtn.textContent = '+';
+    addBtn.setAttribute('data-tip', _newApiTip);
+    const envEl0 = box.querySelector(':scope > #restEnvSwitch');
+    box.insertBefore(addBtn, envEl0 || null);
+    _needBindExtras = true;
+    _layoutTouched = true;
+  } else if(addBtn.getAttribute('data-tip') !== _newApiTip){
+    addBtn.setAttribute('data-tip', _newApiTip);
+  }
+
+  const _bindTabEl = (el) => {
     el.onclick = () => {
-      if(_tabDragSuppressClick) return;
+      if(_tabDragSuppressClick || el.classList.contains('ltab-ghost')) return;
       setActiveListTab(el.dataset.key, true);
     };
     el.oncontextmenu = (e) => {
       e.preventDefault(); e.stopPropagation();
+      if(el.classList.contains('ltab-ghost')) return;
       if(/^(api|ws|coll|env):/.test(el.dataset.key) && window.QRest && typeof window.QRest.openTabMenu === 'function'){
         window.QRest.openTabMenu(el.dataset.key, e.clientX, e.clientY, el);
         return;
       }
       openTabMenu(el.dataset.key, e.clientX, e.clientY);
     };
-    const x = el.querySelector('.lt-x');
-    if(x) x.onclick = (e) => { e.stopPropagation(); closeListTab(el.dataset.key); };
-  });
-  if(window.QRest && typeof window.QRest.bindTabBarExtras === 'function') window.QRest.bindTabBarExtras();
-  box.__tabsReady = true;
-  if(_oldTabKeys && !window.__qingLangSwitching && !isMotionReduced()){
-    box.querySelectorAll('.ltab').forEach(el => {
-      if(el.dataset.key !== 'live' && !_oldTabKeys.has(el.dataset.key)){
-        el.classList.add('ltab-enter');
-        const done = () => el.classList.remove('ltab-enter');
-        el.addEventListener('animationend', done, { once: true });
-        setTimeout(done, 240);
+    const x = el.querySelector(':scope > .lt-x');
+    if(x) x.onclick = (e) => { e.stopPropagation(); if(!el.classList.contains('ltab-ghost')) closeListTab(el.dataset.key); };
+  };
+
+  const _patchTabEl = (el, it) => {
+    let touched = false;
+    const wantActive = state.listTab === it.key;
+    if(el.classList.contains('active') !== wantActive) el.classList.toggle('active', wantActive);
+    if(el.classList.contains('rest-ltab') !== !!it.rest) el.classList.toggle('rest-ltab', !!it.rest);
+    if(it.rest && it.badge){
+      const badgeEl = el.querySelector(':scope > .rest-lt-method');
+      const wantBadgeCls = 'rest-lt-method m-' + String(it.badge).toLowerCase();
+      if(badgeEl){
+        if(badgeEl.className !== wantBadgeCls) badgeEl.className = wantBadgeCls;
+        if(badgeEl.textContent !== String(it.badge)){ badgeEl.textContent = String(it.badge); touched = true; }
       }
-    });
+    }
+    const lblEl = el.querySelector(':scope > .lt-label');
+    if(lblEl){
+      const nextLbl = String(it.label == null ? '' : it.label);
+      if(lblEl.textContent !== nextLbl){ lblEl.textContent = nextLbl; touched = true; }
+      const wantMaxW = (!it.live && _ltLabelMaxW) ? (_ltLabelMaxW + 'px') : '';
+      if(lblEl.style.maxWidth !== wantMaxW) lblEl.style.maxWidth = wantMaxW; // ssot-allow: 动态测宽截断上限
+    }
+    const closeEl = el.querySelector(':scope > .lt-x');
+    if(closeEl && window.__qingLangSwitching){
+      closeEl.setAttribute('data-tip', QI18N.t('hw.close_tab'));
+    }
+    const timeEl = el.querySelector(':scope > .lt-time');
+    let wsDot = el.querySelector(':scope > .ws-tab-dot');
+    if(it.kind === 'ws' && it.wsStatus){
+      const wantDotCls = 'ws-tab-dot st-' + it.wsStatus;
+      if(!wsDot){
+        wsDot = document.createElement('span');
+        wsDot.setAttribute('aria-hidden', 'true');
+        wsDot.className = wantDotCls;
+        if(lblEl && lblEl.nextSibling) el.insertBefore(wsDot, lblEl.nextSibling);
+        else el.insertBefore(wsDot, closeEl || null);
+        touched = true;
+      } else if(wsDot.className !== wantDotCls){
+        wsDot.className = wantDotCls;
+      }
+    } else if(wsDot){
+      wsDot.remove();
+      touched = true;
+    }
+    let wsUnread = el.querySelector(':scope > .ws-tab-unread');
+    if(it.kind === 'ws' && it.unread > 0){
+      const wantUnread = it.unread > 99 ? '99+' : String(it.unread);
+      if(!wsUnread){
+        wsUnread = document.createElement('span');
+        wsUnread.className = 'ws-tab-unread';
+        wsUnread.textContent = wantUnread;
+        const afterNode = wsDot || lblEl;
+        if(afterNode && afterNode.nextSibling) el.insertBefore(wsUnread, afterNode.nextSibling);
+        else el.insertBefore(wsUnread, closeEl || null);
+        touched = true;
+      } else if(wsUnread.textContent !== wantUnread){
+        wsUnread.textContent = wantUnread;
+        touched = true;
+      }
+    } else if(wsUnread){
+      wsUnread.remove();
+      touched = true;
+    }
+    let dirtyEl = el.querySelector(':scope > .rest-lt-dirty');
+    if(it.dirty){
+      if(!dirtyEl){
+        dirtyEl = document.createElement('span');
+        dirtyEl.className = 'rest-lt-dirty';
+        dirtyEl.setAttribute('aria-label', QI18N.t('fa.unsaved_label'));
+        el.insertBefore(dirtyEl, timeEl || closeEl || null);
+        touched = true;
+      } else if(window.__qingLangSwitching){
+        dirtyEl.setAttribute('aria-label', QI18N.t('fa.unsaved_label'));
+      }
+    } else if(dirtyEl){
+      dirtyEl.remove();
+      touched = true;
+    }
+    const wantTime = (it.time && it.time !== it.label) ? String(it.time) : '';
+    if(wantTime){
+      if(!timeEl){
+        const te = document.createElement('span');
+        te.className = 'lt-time';
+        te.textContent = wantTime;
+        el.insertBefore(te, closeEl || null);
+        touched = true;
+      } else if(timeEl.textContent !== wantTime){
+        timeEl.textContent = wantTime;
+        touched = true;
+      }
+    } else if(timeEl){
+      timeEl.remove();
+      touched = true;
+    }
+    return touched;
+  };
+
+  // 按 key 原地增量对账页签，保留在播 .ltab-ghost 退场占位与相邻页签 DOM，避免连关或抓包刷新冲毁动画。
+  const tpl = document.createElement('template');
+  let cursor = box.firstElementChild;
+  const skipNonRealTab = () => {
+    while(cursor && (cursor.classList.contains('qtab-ind') || cursor.classList.contains('ltab-ghost'))){
+      cursor = cursor.nextElementSibling;
+    }
+  };
+  for(let i = 0; i < items.length; i++){
+    const it = items[i];
+    let el = _existingMap.get(it.key);
+    const isNew = !el;
+    if(isNew){
+      tpl.innerHTML =
+        `<div class="ltab${state.listTab === it.key ? ' active' : ''}${it.rest ? ' rest-ltab' : ''}" data-key="${esc(it.key)}">` +
+          (it.rest
+            ? (it.badge ? `<span class="rest-lt-method m-${esc(String(it.badge).toLowerCase())}">${esc(it.badge)}</span>` : `<span class="lt-ico">${it.ico || ''}</span>`)
+            : (it.live ? '' : `<span class="lt-ico">${it.fav ? TAB_STAR_SVG : (it.file ? TAB_FILE_SVG : TAB_CLOCK_SVG)}</span>`)) +
+          `<span class="lt-label"${_cap(it)}>${esc(it.label)}</span>` +
+          (it.kind === 'ws' && it.wsStatus ? `<span class="ws-tab-dot st-${esc(it.wsStatus)}" aria-hidden="true"></span>` : '') +
+          (it.kind === 'ws' && it.unread > 0 ? `<span class="ws-tab-unread">${it.unread > 99 ? '99+' : it.unread}</span>` : '') +
+          (it.dirty ? '<span class="rest-lt-dirty" aria-label="' + esc(QI18N.t('fa.unsaved_label')) + '"></span>' : '') +
+          (it.time && it.time !== it.label ? `<span class="lt-time">${esc(it.time)}</span>` : '') +
+          (it.live ? '' : `<span class="lt-x" data-close="1" data-tip="${esc(QI18N.t('hw.close_tab'))}">${qSvg('ic_close')}</span>`) +
+        `</div>`;
+      el = tpl.content.firstElementChild;
+      _bindTabEl(el);
+      _layoutTouched = true;
+      _structTouched = true;
+    } else if(_patchTabEl(el, it)){
+      _layoutTouched = true;
+    }
+    skipNonRealTab();
+    if(el === cursor){
+      cursor = cursor.nextElementSibling;
+    } else {
+      const insertRef = (cursor && cursor.classList && cursor.classList.contains('ltab')) ? cursor : addBtn;
+      box.insertBefore(el, insertRef);
+      _layoutTouched = true;
+      _structTouched = true;
+    }
+    if(isNew && _oldTabKeys && !window.__qingLangSwitching && !isMotionReduced() && it.key !== 'live' && !_oldTabKeys.has(it.key)){
+      el.classList.add('ltab-enter');
+      let enterDone = false, enterTimer = 0;
+      const done = () => {
+        if(enterDone) return;
+        enterDone = true;
+        if(enterTimer){ clearTimeout(enterTimer); enterTimer = 0; }
+        el.removeEventListener('animationend', onEnterEnd);
+        el._ltEnterCleanup = null;
+        el.classList.remove('ltab-enter');
+      };
+      const onEnterEnd = (ev) => { if(ev && ev.target !== el) return; done(); };
+      el._ltEnterCleanup = done;
+      el.addEventListener('animationend', onEnterEnd);
+      enterTimer = setTimeout(done, _readMotionCssMs('--m-fast', 180) + 80);
+    }
   }
-  syncListTabsOverflow(box);
-  syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', prevKey:_prevTabKey, prevRect:_prevTabRect, animate:!!_listTabAnim });
+
+  const envEl = box.querySelector(':scope > #restEnvSwitch');
+  if(_wantEnvSwitch && !envEl){
+    const d = document.createElement('div');
+    d.className = 'rest-env-switch';
+    d.id = 'restEnvSwitch';
+    box.appendChild(d);
+    _needBindExtras = true;
+    _layoutTouched = true;
+  } else if(!_wantEnvSwitch && envEl){
+    envEl.remove();
+    _layoutTouched = true;
+  }
+  if(_needBindExtras && window.QRest && typeof window.QRest.bindTabBarExtras === 'function'){
+    window.QRest.bindTabBarExtras();
+  }
+  box.__tabsReady = true;
+  if(_layoutTouched || _prevTabKey !== state.listTab){
+    syncListTabsOverflow(box);
+  }
+  const _useImmediateInd = !!(_listTabAnim || _pendPrev || _structTouched);
+  const _syncIndFn = (!_useImmediateInd && typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
+  _syncIndFn(box, {
+    variant: 'list',
+    activeSel: '.ltab.active:not(.ltab-ghost)',
+    keyAttr: 'data-key',
+    prevKey: _prevTabKey,
+    prevRect: _prevTabRect,
+    animate: !!_listTabAnim,
+  });
   if(box._lastPersistSig !== _persistSig){
     box._lastPersistSig = _persistSig;
     saveOpenTabs();
   }
 }
 
-async function closeListTabsBatch(keys, keepKey){
+async function closeListTabsBatch(keys, keepKey, opts){
   const list = Array.from(new Set((keys || []).filter(k => k && k !== 'live')));
   if(!list.length) return;
+  const skipConfirm = !!(opts && opts.skipConfirm);
   const restTabs = (window.QRest && typeof window.QRest.getTabs === 'function') ? window.QRest.getTabs() : [];
   const restMap = new Map(restTabs.map(t => [t.key, t]));
   const targetRest = list.map(k => restMap.get(k)).filter(Boolean);
   const dirtyCount = targetRest.filter(t => t.dirty).length;
   const wsActiveCount = targetRest.filter(t => t.wsActive).length;
-  if(dirtyCount > 0 || wsActiveCount > 0){
+  if(!skipConfirm && (dirtyCount > 0 || wsActiveCount > 0)){
     const msg = wsActiveCount > 0
       ? QI18N.t('tab.close_batch_confirm_ws', { n: list.length, ws: wsActiveCount, dirty: dirtyCount })
       : QI18N.t('tab.close_all_confirm_dirty', { n: list.length, dirty: dirtyCount });
     const ok = await openConfirm({ text: msg, okText: QI18N.t('tab.close_all_btn'), okVariant: 'danger' });
     if(!ok) return;
   }
+  const box = $('#listTabs');
   const activeClosed = list.indexOf(state.listTab) >= 0;
+  const prevActiveKey = state.listTab;
+  const prevRect = (activeClosed && box) ? captureListTabIndicatorVisualRect(box) : null;
+  _flushListTabGhosts(box);
   for(const k of list){
     if(String(k).indexOf('batch:') === 0){
       _commitCloseListTab(k, true);
     } else if(restMap.has(k) && window.QRest && typeof window.QRest.closeTab === 'function'){
-      await window.QRest.closeTab(k, true);
+      await window.QRest.closeTab(k, true, true);
     }
   }
   if(activeClosed){
     const next = (keepKey && list.indexOf(keepKey) < 0) ? keepKey : 'live';
-    setActiveListTab(next);
+    if(prevRect) setPendingListTabIndPrev(prevActiveKey, prevRect);
+    setActiveListTab(next, true);
   } else {
     renderListTabs();
   }
 }
 
-// 关闭一个批次 tab：从 openTabs 移除；若关的是当前 tab，切到相邻/调试
+// 关闭一个批次 tab：立即提交状态并留独立 .ltab-ghost 播收窄退场；若关的是当前 tab，带滑块切到相邻/调试
 function closeListTab(key){
   if(/^(api|ws|coll|env):/.test(String(key))){
     if(window.QRest && typeof window.QRest.closeTab === 'function') window.QRest.closeTab(key);
@@ -1756,21 +1989,19 @@ function closeListTab(key){
   }
   const isBatch = String(key).indexOf('batch:') === 0;
   if(!isBatch) return;                       // 「调试」tab 不可关闭
-  const tabEl = Array.from(document.querySelectorAll('#listTabs .ltab')).find(el => el.dataset.key === key);
-  if(tabEl && tabEl.classList.contains('ltab-leave')) return;
-  if(tabEl && !isMotionReduced()){
-    tabEl.classList.add('ltab-leave');
-    let doneFlag = false;
-    const finish = () => { if(doneFlag) return; doneFlag = true; _commitCloseListTab(key); };
-    tabEl.addEventListener('animationend', finish, { once: true });
-    setTimeout(finish, 160);
-    return;
-  }
-  _commitCloseListTab(key);
-}
-function _commitCloseListTab(key, silent){
+  const id = String(key).slice(6);
+  if((state.openTabs || []).indexOf(id) < 0) return;
+  const box = $('#listTabs');
   const keysBefore = listTabKeys();
   const domIdx = keysBefore.indexOf(key);
+  const wasActive = state.listTab === key;
+  const prevRect = (wasActive && box) ? captureListTabIndicatorVisualRect(box) : null;
+  spawnListTabGhost(key);
+  _commitCloseListTab(key, false, { keysBefore, domIdx, prevRect, animateSwitch: true });
+}
+function _commitCloseListTab(key, silent, closeOpts){
+  const keysBefore = (closeOpts && Array.isArray(closeOpts.keysBefore)) ? closeOpts.keysBefore : listTabKeys();
+  const domIdx = (closeOpts && typeof closeOpts.domIdx === 'number') ? closeOpts.domIdx : keysBefore.indexOf(key);
   const id = String(key).slice(6);
   if(isFileTabId(id)){
     fileTabs.delete(id);
@@ -1787,7 +2018,8 @@ function _commitCloseListTab(key, silent){
     if(state.listTab === key){
       const remainKeys = keysBefore.filter(k => k !== key);
       const nextKey = (domIdx >= 0 && remainKeys.length) ? (remainKeys[domIdx] || remainKeys[domIdx - 1] || 'live') : 'live';
-      setActiveListTab(nextKey);
+      if(closeOpts && closeOpts.prevRect) setPendingListTabIndPrev(key, closeOpts.prevRect);
+      setActiveListTab(nextKey, !!(closeOpts && closeOpts.animateSwitch));
     } else {
       renderListTabs();
     }
@@ -1811,7 +2043,7 @@ function openBatchTab(id){
 // 见 SPEC/ref §10
 // qing 的「Tab」= **列表标签**（调试 / 我的收藏 / 各历史批次）。标签顺序**以 DOM 为准**（与 renderListTabs 同序）。
 function listTabKeys(){
-  return Array.from(document.querySelectorAll('#listTabs .ltab')).map(el => el.dataset.key).filter(Boolean);
+  return Array.from(document.querySelectorAll('#listTabs > .ltab:not(.ltab-ghost)')).map(el => el.dataset.key).filter(Boolean);
 }
 function listTabByIndex(i){
   const keys = listTabKeys();

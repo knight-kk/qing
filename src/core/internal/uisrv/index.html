@@ -1082,6 +1082,28 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
 </div>
 
+<!-- 自动更新提醒弹窗（复用 .rpd 外壳） -->
+<div class="overlay" id="updRemindOverlay"></div>
+<div class="rpd" id="updRemindDlg" role="dialog" aria-modal="true" aria-labelledby="updRemindTitle">
+  <div class="rpd-body" id="updRemindBody">
+    <div class="upd-remind-head">
+      <img class="upd-remind-logo" src="/favicon.ico" alt="qing" draggable="false">
+      <div class="upd-remind-meta">
+        <div class="upd-remind-title" id="updRemindTitle"></div>
+        <div class="upd-remind-sub" id="updRemindSub"></div>
+      </div>
+    </div>
+    <div class="upd-notes upd-remind-notes" id="updRemindNotes" data-sel-scope="upd-remind-notes" hidden></div>
+  </div>
+  <div class="rpd-foot">
+    <button class="btn" id="updRemindLater" type="button" data-i18n="upd.remind_later">稍后</button>
+    <button class="btn" id="updRemindSkip" type="button" data-i18n="upd.remind_skip">跳过此版本</button>
+    <span class="spacer"></span>
+    <button class="btn" id="updRemindReleases" type="button" data-i18n="upd.remind_releases">前往 Releases</button>
+    <button class="btn primary" id="updRemindDownload" type="button" data-i18n="upd.remind_download">下载更新</button>
+  </div>
+</div>
+
 <div class="overlay" id="mergeHarOverlay"></div>
 <div class="rpd" id="mergeHarDlg">
   <div class="rpd-head"><span data-i18n="htmlui.merge_har">合并 HAR</span></div>
@@ -2278,7 +2300,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                       <button class="btn sm" type="button" data-np-pick="file" data-np-target="setClientKey" data-np-title="选择客户端私钥" data-np-exts="pem,key" hidden data-i18n-np-title="htmlui.pick_client_key" data-i18n="htmlui.browse_ellipsis">选择…</button>
                     </span>
                   </div>
-                  <div class="set-row u-mt8">
+                  <div class="set-row">
                     <input class="finput u-flex1-min0" id="setClientCertPass" type="password" placeholder="全局 PKCS#12（.p12/.pfx）口令（无口令可留空）" autocomplete="new-password" spellcheck="false" data-i18n-placeholder="htmlui.set_client_pwd_ph">
                   </div>
                 </div>
@@ -3047,6 +3069,51 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
             </div>
           </div>
 
+          <div class="set-group" data-setgroup="自动更新" data-i18n-setgroup="htmlui.set_grp_about_update">
+            <h3 class="set-group-title" data-i18n="htmlui.set_grp_about_update">自动更新</h3>
+            <div class="set-card">
+              <label class="set-item set-item-click" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_refresh"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="upd.auto_check_title">自动检查更新</div>
+                  <div class="set-item-desc" data-i18n="upd.auto_check_desc">启动后延迟 15 秒及运行期间按间隔静默检查正式版，发现新版本时弹窗提醒</div>
+                </div>
+                <div class="set-item-ctrl">
+                  <span class="switch"><input type="checkbox" id="aboutAutoCheck" checked><span class="slider"></span></span>
+                </div>
+              </label>
+
+              <div class="set-item" id="aboutAutoCheckIntRow" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_history"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="upd.interval_title">检查间隔</div>
+                  <div class="set-item-desc" data-i18n="upd.interval_desc">「稍后」提醒也会跟随该间隔静默</div>
+                </div>
+                <div class="set-item-ctrl">
+                  <select data-qsel class="finput about-upd-int-sel" id="aboutAutoCheckInterval">
+                    <option value="1" data-i18n="upd.interval_1h">每 1 小时</option>
+                    <option value="6" data-i18n="upd.interval_6h">每 6 小时</option>
+                    <option value="12" data-i18n="upd.interval_12h">每 12 小时</option>
+                    <option value="24" selected data-i18n="upd.interval_24h">每 24 小时</option>
+                    <option value="72" data-i18n="upd.interval_72h">每 3 天</option>
+                    <option value="168" data-i18n="upd.interval_168h">每 7 天</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="set-item" id="aboutSkippedRow" data-setitem hidden>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_refresh"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" id="aboutSkippedTitle"></div>
+                  <div class="set-item-desc" data-i18n="upd.skipped_ver_desc">不再主动弹窗提醒该版本，直到有更高版本发布</div>
+                </div>
+                <div class="set-item-ctrl">
+                  <button class="btn sm" id="aboutRestoreSkipBtn" type="button" data-i18n="upd.restore_remind">恢复提醒</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="set-group" data-setgroup="第三方开源许可" data-i18n-setgroup="htmlui.about_third_party">
             <h3 class="set-group-title" data-i18n="htmlui.about_third_party">第三方开源许可</h3>
             <div class="set-card set-card-pad">
@@ -3368,8 +3435,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/flow_codegen.js"></script>
 <script src="/web/js/flow_actions.js"></script>
 <script src="/web/js/detail_body.js"></script>
+<script src="/web/js/detail_cm_viewer.js"></script>
 <script src="/web/js/detail_body_tabs.js"></script>
 <script src="/web/js/detail_image_viewer.js"></script>
+<script src="/web/js/detail_stream.js"></script>
 <script src="/web/js/detail_ws_decode.js"></script>
 <script src="/web/js/detail_status_tls.js"></script>
 <script src="/web/js/detail_forms.js"></script>
@@ -4623,6 +4692,7 @@ window.QApp = {
 };
 </script>
 <script src="/detail.js"></script>
+<script src="/web/js/detail_vtree.js"></script>
 <script src="/web/js/detail_viewers.js"></script>
 <script src="/web/js/detail_preview.js"></script>
 <script src="/web/js/detail_render.js"></script>

@@ -328,7 +328,7 @@ function openTabMenu(key, x, y){
   const m = $('#tabMenu'); if(!m) return;
   const isLive = (key === 'live');
   const isBatch = String(key).indexOf('batch:') === 0;
-  const n = isBatch ? tabFlowCount(key) : listedCount();
+  const n = tabFlowCount(key);
   const cap = { coreOnline: !!state.coreOnline, batch: isBatch, live: isLive };
   const allKeys = (typeof listTabKeys === 'function') ? listTabKeys() : [];
   const closableKeys = allKeys.filter(k => k && k !== 'live');

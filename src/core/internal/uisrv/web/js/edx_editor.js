@@ -2008,8 +2008,17 @@ function resolveMainInteractionArea(){
 
 function selectDetailBodyAll(root, side){
   if(!root) return false;
+  if(window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function'){
+    const cm = window.QDetailCM.ctrlOf(root);
+    if(cm && typeof cm.selectAll === 'function' && cm.selectAll()) return true;
+  }
   const vb = root.querySelector('.vbody');
   if(vb && typeof selectVirtualBodyAll === 'function' && selectVirtualBodyAll(vb)) return true;
+  const hx = root.querySelector('.qd-hex-wrap');
+  if(hx && hx._qdHexSel && typeof hx._qdHexSel.selectAll === 'function'){
+    hx._qdHexSel.selectAll();
+    return true;
+  }
   // 总览含 URL、基本信息表、连接表与 TLS 表多段数据，全选整个 .det-scroll（壳层标题与按钮因 user-select:none 自动排除）。
   if(side === 'req' && state.reqTab === 'overview'){
     selectTextWithin(root.querySelector('.det-scroll') || root);
@@ -2028,8 +2037,17 @@ function selectScopedPanelAll(scopeEl){
   const root = (scopeEl.classList && scopeEl.classList.contains('rest-resp'))
     ? (scopeEl.querySelector('#restRespBodyHost, #restRawHost, #restRespBody') || scopeEl)
     : scopeEl;
+  if(window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function'){
+    const cm = window.QDetailCM.ctrlOf(root);
+    if(cm && typeof cm.selectAll === 'function' && cm.selectAll()) return true;
+  }
   const vb = root.querySelector('.vbody');
   if(vb && typeof selectVirtualBodyAll === 'function' && selectVirtualBodyAll(vb)) return true;
+  const hx = root.querySelector('.qd-hex-wrap');
+  if(hx && hx._qdHexSel && typeof hx._qdHexSel.selectAll === 'function'){
+    hx._qdHexSel.selectAll();
+    return true;
+  }
   const inner = root.querySelector('.json-view, .raw-view, .raw-view-inner, .hex-view, .hex-view-inner, .hdr-table, .kv-table, .ov-table, .multipart-table, .plain-pre, .det-scroll') ||
                 root;
   selectTextWithin(inner);
@@ -2159,6 +2177,8 @@ function bindListKeyboard(){
       const order = (typeof currentVisibleRows === 'function' ? currentVisibleRows() : sortedFlows().filter(passFilter)).map(f => f.id);
       if(!order.length) return;
       e.preventDefault();
+      const _fbMute = $('#flowBody');
+      if(_fbMute) _fbMute.classList.toggle('ql-no-trans', !!e.repeat);
       setMainInteractionArea('list');
       const mod = (e.ctrlKey || e.metaKey);
       if(e.altKey && !e.shiftKey && !mod){
@@ -2203,6 +2223,11 @@ function bindListKeyboard(){
       }
       return;
     }
+  });
+  document.addEventListener('keyup', (e) => {
+    if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const _fbMute = $('#flowBody');
+    if(_fbMute) _fbMute.classList.remove('ql-no-trans');
   });
 }
 

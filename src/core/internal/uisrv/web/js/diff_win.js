@@ -19,12 +19,13 @@
   const HEX_PREVIEW_BYTES = 4096;
   const MAX_CHAR_DIFF_LINE = 1600;
   const HUNK_CONTEXT = 3;
-  const BINARY_CT_RE = /^(image\/|audio\/|video\/|font\/|application\/(octet-stream|x-protobuf|protobuf|grpc|zip|gzip|x-7z-compressed|x-rar-compressed|x-tar|pdf|wasm|vnd\.ms-|x-msdownload|x-font-))/i;
+  const BINARY_CT_RE = /^(image\/(?!svg\+xml\b)|audio\/|video\/|font\/|application\/(x-protobuf|protobuf|grpc|zip|gzip|x-7z-compressed|x-rar-compressed|x-tar|pdf|wasm|vnd\.ms-|x-msdownload|x-font-))/i;
 
   const DEFAULT_NOISE_KEYS = ['date', 'etag', 'expires', 'x-request-id', 'x-trace-id', 'requestId', 'timestamp', 'traceId'];
 
   const TABS = [
     { id: 'overview',    get label(){ return QI18N.t('diff.tab_overview'); } },
+    { id: 'query',       get label(){ return QI18N.t('diff.tab_query'); } },
     { id: 'reqHeaders',  get label(){ return QI18N.t('diff.tab_req_headers'); } },
     { id: 'reqBody',     get label(){ return QI18N.t('diff.tab_req_body'); } },
     { id: 'respHeaders', get label(){ return QI18N.t('diff.tab_resp_headers'); } },
@@ -78,11 +79,11 @@
     tab: 'respBody',
     viewMode: 'split',
     onlyChanges: true,
-    formatJson: true,
+    smartDecode: true,
     ignoreNoise: false,
     noiseKeys: initNoise.active,
     noisePool: initNoise.pool,
-    wrap: false,
+    wrap: true,
     expandedFolds: new Set(),
     hunkIdx: -1,
     findOpen: false,
@@ -202,6 +203,123 @@
     return pairs.map(p => p[0] + ': ' + p[1]).join('\n');
   }
 
+  function extractHeaderPairs(hs){
+    const pairs = [];
+    if(Array.isArray(hs)){
+      for(let i = 0; i < hs.length; i++){
+        const p = hs[i];
+        if(Array.isArray(p) && p.length >= 1){
+          const k = String(p[0] || '');
+          const v = String(p[1] == null ? '' : p[1]);
+          pairs.push({ rawKey: k, rawVal: v, key: k, val: v });
+        }
+      }
+    } else if(hs && typeof hs === 'object'){
+      Object.keys(hs).forEach(k => {
+        const v = hs[k];
+        if(Array.isArray(v)) v.forEach(item => {
+          const s = String(item == null ? '' : item);
+          pairs.push({ rawKey: k, rawVal: s, key: k, val: s });
+        });
+        else {
+          const s = String(v == null ? '' : v);
+          pairs.push({ rawKey: k, rawVal: s, key: k, val: s });
+        }
+      });
+    }
+    return pairs;
+  }
+
+  function kvCharset(ct){
+    const m = String(ct || '').match(/charset\s*=\s*"?([\w.-]+)/i);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  // URL/Form 解码必须手写字节还原以支持 GBK/GB18030，且保留 rawKey/rawVal 供原串对照
+  function decodeFormComponent(s, charset){
+    const base = String(s == null ? '' : s);
+    if(base.indexOf('%') < 0 && base.indexOf('+') < 0) return base;
+    const enc = (charset && charset !== 'utf-8' && charset !== 'utf8') ? charset : 'utf-8';
+    const bytes = [];
+    for(let i = 0; i < base.length; i++){
+      const ch = base[i];
+      if(ch === '%' && /^[0-9a-fA-F]{2}$/.test(base.substr(i + 1, 2))){
+        bytes.push(parseInt(base.substr(i + 1, 2), 16));
+        i += 2;
+        continue;
+      }
+      if(ch === '+'){ bytes.push(0x20); continue; }
+      const one = new TextEncoder().encode(ch);
+      for(let j = 0; j < one.length; j++) bytes.push(one[j]);
+    }
+    try{ return new TextDecoder(enc).decode(new Uint8Array(bytes)); }
+    catch(e){
+      try{ return new TextDecoder('utf-8').decode(new Uint8Array(bytes)); }
+      catch(e2){ return base; }
+    }
+  }
+
+  function parseFormPairs(raw, charset){
+    if(!raw) return [];
+    const s = String(raw);
+    const out = [];
+    const parts = s.split('&');
+    for(let i = 0; i < parts.length; i++){
+      const p = parts[i];
+      if(!p) continue;
+      const eq = p.indexOf('=');
+      const rk = eq < 0 ? p : p.slice(0, eq);
+      const rv = eq < 0 ? '' : p.slice(eq + 1);
+      out.push({
+        rawKey: rk,
+        rawVal: rv,
+        key: decodeFormComponent(rk, charset),
+        val: decodeFormComponent(rv, charset),
+      });
+    }
+    return out;
+  }
+
+  function looksLikeForm(body){
+    const s = String(body || '');
+    if(!s || s.length > 16384) return false;
+    if(/[\r\n]/.test(s)) return false;
+    if(/[<{\[]/.test(s)) return false;
+    const parts = s.split('&').filter(Boolean);
+    if(!parts.length) return false;
+    for(let i = 0; i < parts.length; i++){
+      const eq = parts[i].indexOf('=');
+      if(eq <= 0) return false;
+      if(/\s/.test(parts[i].slice(0, eq))) return false;
+    }
+    return true;
+  }
+
+  function isFormBody(ct, text){
+    const s = String(text || '').trim();
+    if(!s) return false;
+    const lowCt = String(ct || '').toLowerCase();
+    if(lowCt.indexOf('application/x-www-form-urlencoded') >= 0) return true;
+    if(!lowCt || /^text\/plain\b/.test(lowCt)) return looksLikeForm(s);
+    return false;
+  }
+
+  function extractQueryString(flow){
+    if(!flow) return '';
+    const rawUrl = String(flow.url || '');
+    if(rawUrl){
+      const hashIdx = rawUrl.indexOf('#');
+      const noHash = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+      const qi = noHash.indexOf('?');
+      if(qi >= 0) return noHash.slice(qi + 1);
+    }
+    const path = String(flow.path || '');
+    const pHash = path.indexOf('#');
+    const pNoHash = pHash >= 0 ? path.slice(0, pHash) : path;
+    const pq = pNoHash.indexOf('?');
+    return pq >= 0 ? pNoHash.slice(pq + 1) : '';
+  }
+
   function base64ToBytes(b64){
     try{
       const bin = atob(String(b64 || ''));
@@ -224,9 +342,22 @@
     }
   }
 
+  function decodeDiffBytes(bytes, ct){
+    if(typeof decodeBodyBytes === 'function') return decodeBodyBytes(bytes, ct);
+    const cs = kvCharset(ct);
+    const enc = (cs && cs !== 'utf-8' && cs !== 'utf8') ? cs : 'utf-8';
+    try{ return new TextDecoder(enc).decode(bytes); }
+    catch(_e){ return new TextDecoder('utf-8').decode(bytes); }
+  }
+
   function isLikelyBinaryBytes(bytes, ct){
     if(ct && BINARY_CT_RE.test(ct)) return true;
     if(!bytes || !bytes.length) return false;
+    if(typeof binReasonFromBytes === 'function') return !!binReasonFromBytes(bytes, ct);
+    const cs = kvCharset(ct);
+    const isUtf16 = cs === 'utf-16' || cs === 'utf-16le' || cs === 'utf-16be' ||
+      (bytes.length >= 2 && ((bytes[0] === 0xFF && bytes[1] === 0xFE) || (bytes[0] === 0xFE && bytes[1] === 0xFF)));
+    if(isUtf16) return false;
     const sample = Math.min(bytes.length, 4096);
     let ctrl = 0;
     for(let i = 0; i < sample; i++){
@@ -335,13 +466,13 @@
 
   function maybeFormatJson(text){
     const raw = String(text || '');
-    if(!D.formatJson) return raw;
+    if(!D.smartDecode) return { text: raw, isJson: false };
     const t = raw.trim();
-    if(!t) return raw;
+    if(!t) return { text: raw, isJson: false };
     if((t[0] === '{' && t[t.length - 1] === '}') || (t[0] === '[' && t[t.length - 1] === ']')){
-      try{ return JSON.stringify(sortJsonDeep(JSON.parse(t)), null, 2); }catch(e){}
+      try{ return { text: JSON.stringify(sortJsonDeep(JSON.parse(t)), null, 2), isJson: true }; }catch(e){}
     }
-    return raw;
+    return { text: raw, isJson: false };
   }
 
   function flowApiUrl(id, batch){
@@ -360,6 +491,8 @@
     const ct = isReq
       ? (flow.reqContentType || getHeaderVal(flow.reqHeaders, 'content-type') || '')
       : (flow.respContentType || getHeaderVal(flow.respHeaders, 'content-type') || '');
+    const ce = String(getHeaderVal(isReq ? flow.reqHeaders : flow.respHeaders, 'content-encoding') || '').trim().toLowerCase();
+    const hasEnc = !!(ce && ce !== 'identity');
     const rawText = isReq ? (flow.reqBody || '') : (flow.respBody || '');
     const rawB64 = isReq ? (flow.reqBodyBase64 || flow.reqBodyRawB64 || '') : (flow.respBodyBase64 || '');
     const fileSize = Number(isReq ? (flow.reqBodyFileSize || 0) : (flow.respBodyFileSize || 0)) || 0;
@@ -372,15 +505,19 @@
 
     if(rawB64){
       bytes = base64ToBytes(rawB64);
-      if(bytes && !text && !binary){
+      if(bytes && !text && !binary && !hasEnc){
         binary = isLikelyBinaryBytes(bytes, ct);
         if(!binary){
-          try{ text = new TextDecoder('utf-8').decode(bytes); }catch(e){ binary = true; }
+          try{ text = decodeDiffBytes(bytes, ct); }catch(e){ binary = true; }
         }
       }
     }
 
-    if(!text && !bytes && hasFile && ref && ref.id){
+    const needDecodedFetch = !!(ref && ref.id && (
+      (!text && !bytes && hasFile) ||
+      (hasEnc && !text)
+    ));
+    if(needDecodedFetch){
       const fetchAllowed = fileSize === 0 || fileSize <= 16 * 1024 * 1024;
       if(fetchAllowed){
         const base = flowApiUrl(ref.id, ref.batch || '');
@@ -390,12 +527,20 @@
           if(r.ok){
             const ab = await r.arrayBuffer();
             bytes = new Uint8Array(ab);
-            binary = isLikelyBinaryBytes(bytes, ct);
+            const effCt = r.headers.get('Content-Type') || ct;
+            binary = isLikelyBinaryBytes(bytes, effCt);
             if(!binary && bytes.length <= FULL_DIFF_BYTE_LIMIT){
-              text = new TextDecoder('utf-8').decode(bytes);
+              text = decodeDiffBytes(bytes, effCt);
             }
           }
         }catch(e){}
+      }
+    }
+
+    if(rawB64 && !text && !binary && bytes){
+      binary = isLikelyBinaryBytes(bytes, ct);
+      if(!binary){
+        try{ text = decodeDiffBytes(bytes, ct); }catch(e){ binary = true; }
       }
     }
 
@@ -468,6 +613,18 @@
     if(tabId === 'reqBody' || tabId === 'respBody'){
       const m = line.match(/^\s*"([^"]+)"\s*:/);
       if(m && noiseSet.has(m[1].toLowerCase())) return '__NOISE_JSON__:' + m[1].toLowerCase();
+      const eq = line.indexOf('=');
+      if(eq > 0 && !/\s/.test(line.slice(0, eq))){
+        const fk = line.slice(0, eq).toLowerCase();
+        if(noiseSet.has(fk)) return '__NOISE_FORM__:' + fk;
+      }
+    }
+    if(tabId === 'query'){
+      const eq = line.indexOf('=');
+      if(eq > 0){
+        const qk = line.slice(0, eq).toLowerCase();
+        if(noiseSet.has(qk)) return '__NOISE_QUERY__:' + qk;
+      }
     }
     return line;
   }
@@ -751,15 +908,16 @@
   function buildOverviewText(flow, ref){
     if(!flow) return '';
     const rawUrl = flow.url || ((flow.scheme || 'https') + '://' + (flow.host || '') + (flow.path || ''));
-    let host = flow.host || '', path = flow.path || '', query = '';
+    let host = flow.host || '', path = flow.path || '', query = extractQueryString(flow);
     try{
       const u = new URL(rawUrl);
       if(!host) host = u.host;
       path = u.pathname || '/';
-      query = u.search ? u.search.slice(1) : '';
-    }catch(e){
-      const qi = rawUrl.indexOf('?');
-      if(qi >= 0) query = rawUrl.slice(qi + 1);
+    }catch(e){}
+    let queryDisplay = query;
+    if(D.smartDecode && query){
+      const qp = parseFormPairs(query, '');
+      if(qp.length) queryDisplay = qp.map(p => p.key + '=' + p.val).join('&');
     }
     const status = flow.statusCode ? (flow.statusCode + (flow.statusText ? (' ' + flow.statusText) : '')) : '—';
     const dur = flow.durationMs != null ? (flow.durationMs + ' ms') : '—';
@@ -768,7 +926,7 @@
       QI18N.t('diff.ov_url') + ': ' + (rawUrl || '—'),
       QI18N.t('diff.ov_host') + ': ' + (host || '—'),
       QI18N.t('diff.ov_path') + ': ' + (path || '—'),
-      QI18N.t('diff.ov_query') + ': ' + (query || '—'),
+      QI18N.t('diff.ov_query') + ': ' + (queryDisplay || '—'),
       QI18N.t('diff.ov_status') + ': ' + status,
       QI18N.t('diff.ov_protocol') + ': ' + (flow.protocol || '—'),
       QI18N.t('diff.ov_duration') + ': ' + dur,
@@ -790,13 +948,120 @@
     return { lRef, rRef, lFlow, rFlow };
   }
 
+  function buildKvDiffModel(leftPairs, rightPairs, opts){
+    const ci = !!(opts && opts.caseInsensitiveKey);
+    const enableChar = !!(opts && opts.enableChar);
+    const noiseSet = buildLowerNoiseSet();
+    const groups = new Map();
+    const pushList = (list, side) => {
+      for(let i = 0; i < list.length; i++){
+        const p = list[i];
+        const canon = ci ? p.key.toLowerCase() : p.key;
+        let g = groups.get(canon);
+        if(!g){
+          g = { canon, displayKey: p.key, l: [], r: [] };
+          groups.set(canon, g);
+        }
+        if(side === 'l') g.l.push(p);
+        else g.r.push(p);
+      }
+    };
+    pushList(leftPairs || [], 'l');
+    pushList(rightPairs || [], 'r');
+
+    const sortedKeys = Array.from(groups.keys()).sort((a, b) => {
+      const al = a.toLowerCase(), bl = b.toLowerCase();
+      if(al !== bl) return al < bl ? -1 : 1;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+
+    const rows = [];
+    let hunkId = 0, addCount = 0, delCount = 0, modCount = 0, noiseIgnored = 0;
+    for(let gi = 0; gi < sortedKeys.length; gi++){
+      const g = groups.get(sortedKeys[gi]);
+      const maxLen = Math.max(g.l.length, g.r.length);
+      for(let idx = 0; idx < maxLen; idx++){
+        const l = g.l[idx] || null;
+        const r = g.r[idx] || null;
+        const key = (l && l.key) || (r && r.key) || g.displayKey;
+        const isNoiseKey = noiseSet.size > 0 && noiseSet.has(String(key).toLowerCase());
+        let origType = 'eq';
+        let encDiff = false;
+        if(l && !r) origType = 'del';
+        else if(!l && r) origType = 'add';
+        else if(l.val !== r.val) origType = 'mod';
+        else if(l.rawKey !== r.rawKey || l.rawVal !== r.rawVal) encDiff = true;
+
+        const noise = isNoiseKey && origType !== 'eq';
+        let type = origType;
+        let hunk = -1;
+        let hunkStart = false;
+        if(noise){
+          type = 'eq';
+          noiseIgnored++;
+        } else if(origType !== 'eq'){
+          hunk = hunkId++;
+          hunkStart = true;
+          if(origType === 'add') addCount++;
+          else if(origType === 'del') delCount++;
+          else modCount++;
+        }
+
+        let htmlL = '', htmlR = '';
+        if(l && r && origType === 'mod'){
+          const hl = renderInlineDiffPair(l.val, r.val, enableChar, 'kv');
+          htmlL = hl.leftHtml;
+          htmlR = hl.rightHtml;
+        } else {
+          htmlL = l ? escHtml(l.val) : '';
+          htmlR = r ? escHtml(r.val) : '';
+        }
+
+        rows.push({
+          type,
+          origType,
+          noise,
+          encDiff,
+          hunk,
+          hunkStart,
+          key,
+          dupIdx: maxLen > 1 ? idx : -1,
+          hasL: !!l,
+          hasR: !!r,
+          valL: l ? l.val : '',
+          valR: r ? r.val : '',
+          rawKeyL: l ? l.rawKey : '',
+          rawKeyR: r ? r.rawKey : '',
+          rawValL: l ? l.rawVal : '',
+          rawValR: r ? r.rawVal : '',
+          htmlKey: escHtml(key),
+          htmlL,
+          htmlR,
+        });
+      }
+    }
+
+    return {
+      mode: 'kv',
+      fmtBadge: (opts && opts.fmtBadge) || '',
+      banner: (opts && opts.banner) || '',
+      rows,
+      hunks: hunkId,
+      addCount,
+      delCount,
+      modCount,
+      diffCount: addCount + delCount + modCount,
+      noiseIgnored,
+    };
+  }
+
   function computeTabModel(tabId){
     const noiseSig = D.ignoreNoise ? Array.from(D.noiseKeys).sort().join(',') : 'off';
-    const cacheKey = [tabId, D.swapped ? '1' : '0', D.formatJson ? '1' : '0', noiseSig, D.loadSeq].join('|');
+    const cacheKey = [tabId, D.swapped ? '1' : '0', D.smartDecode ? '1' : '0', noiseSig, D.loadSeq].join('|');
     if(D.cache.has(cacheKey)) return D.cache.get(cacheKey);
     const { lRef, rRef, lFlow, rFlow } = effectiveSides();
     if(!lFlow || !rFlow){
-      const empty = { mode: 'empty', diffCount: 0, hunks: 0, addCount: 0, delCount: 0, noiseIgnored: 0, rows: [] };
+      const empty = { mode: 'empty', fmtBadge: '', diffCount: 0, hunks: 0, addCount: 0, delCount: 0, modCount: 0, noiseIgnored: 0, rows: [] };
       D.cache.set(cacheKey, empty);
       return empty;
     }
@@ -807,14 +1072,40 @@
       const rt = buildOverviewText(rFlow, rRef);
       const res = computeLineDiff(lt, rt, tabId);
       const paired = buildPairedRows(res.ops, true, tabId);
-      model = { mode: 'text', banner: '', rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount, diffCount: paired.addCount + paired.delCount, noiseIgnored: 0 };
+      model = { mode: 'text', fmtBadge: '', banner: '', rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount, diffCount: paired.addCount + paired.delCount, noiseIgnored: 0 };
+    } else if(tabId === 'query'){
+      const lq = extractQueryString(lFlow);
+      const rq = extractQueryString(rFlow);
+      if(D.smartDecode){
+        model = buildKvDiffModel(parseFormPairs(lq, ''), parseFormPairs(rq, ''), {
+          caseInsensitiveKey: false,
+          fmtBadge: QI18N.t('diff.fmt_query'),
+          enableChar: true,
+          tabId,
+        });
+      } else {
+        const res = computeLineDiff(lq, rq, tabId);
+        const paired = buildPairedRows(res.ops, true, tabId);
+        model = { mode: 'text', fmtBadge: QI18N.t('diff.fmt_raw'), banner: '', rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount, diffCount: paired.addCount + paired.delCount, noiseIgnored: res.noiseIgnored };
+      }
     } else if(tabId === 'reqHeaders' || tabId === 'respHeaders'){
       const isReq = tabId === 'reqHeaders';
-      const lt = normalizeHeaders(isReq ? lFlow.reqHeaders : lFlow.respHeaders);
-      const rt = normalizeHeaders(isReq ? rFlow.reqHeaders : rFlow.respHeaders);
-      const res = computeLineDiff(lt, rt, tabId);
-      const paired = buildPairedRows(res.ops, true, tabId);
-      model = { mode: 'text', banner: '', rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount, diffCount: paired.addCount + paired.delCount, noiseIgnored: res.noiseIgnored };
+      const lH = isReq ? lFlow.reqHeaders : lFlow.respHeaders;
+      const rH = isReq ? rFlow.reqHeaders : rFlow.respHeaders;
+      if(D.smartDecode){
+        model = buildKvDiffModel(extractHeaderPairs(lH), extractHeaderPairs(rH), {
+          caseInsensitiveKey: true,
+          fmtBadge: QI18N.t('diff.fmt_headers'),
+          enableChar: true,
+          tabId,
+        });
+      } else {
+        const lt = normalizeHeaders(lH);
+        const rt = normalizeHeaders(rH);
+        const res = computeLineDiff(lt, rt, tabId);
+        const paired = buildPairedRows(res.ops, true, tabId);
+        model = { mode: 'text', fmtBadge: QI18N.t('diff.fmt_raw'), banner: '', rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount, diffCount: paired.addCount + paired.delCount, noiseIgnored: res.noiseIgnored };
+      }
     } else {
       const side = tabId === 'reqBody' ? 'req' : 'resp';
       const lKey = (D.swapped ? 'R:' : 'L:') + side;
@@ -830,6 +1121,7 @@
         const dc = paired.addCount + paired.delCount + (hashDiff && paired.addCount + paired.delCount === 0 ? 1 : 0);
         model = {
           mode: 'binary',
+          fmtBadge: QI18N.t('diff.fmt_binary'),
           banner: hasHex ? QI18N.t('diff.binary_banner') : QI18N.t('diff.binary_only_summary'),
           leftInfo: lb, rightInfo: rb,
           rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount,
@@ -838,22 +1130,49 @@
       } else if(lb.byteLen > FULL_DIFF_BYTE_LIMIT || rb.byteLen > FULL_DIFF_BYTE_LIMIT){
         const hashDiff = (lb.sha256 && rb.sha256) ? (lb.sha256 !== rb.sha256) : (lb.byteLen !== rb.byteLen);
         model = {
-          mode: 'too_large', banner: QI18N.t('diff.too_large_banner'),
+          mode: 'too_large',
+          fmtBadge: QI18N.t('diff.fmt_text'),
+          banner: QI18N.t('diff.too_large_banner'),
           leftInfo: lb, rightInfo: rb,
           rows: [], hunks: 0, addCount: 0, delCount: 0, diffCount: hashDiff ? 1 : 0, noiseIgnored: 0,
         };
       } else {
-        const lt = maybeFormatJson(lb.text);
-        const rt = maybeFormatJson(rb.text);
-        const largeLineOnly = lb.byteLen > CHAR_DIFF_BYTE_LIMIT || rb.byteLen > CHAR_DIFF_BYTE_LIMIT || lt.length > CHAR_DIFF_BYTE_LIMIT || rt.length > CHAR_DIFF_BYTE_LIMIT;
-        const res = computeLineDiff(lt, rt, tabId);
-        const paired = buildPairedRows(res.ops, !largeLineOnly, tabId);
-        model = {
-          mode: 'text',
-          banner: largeLineOnly ? QI18N.t('diff.large_line_only') : '',
-          rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount,
-          diffCount: paired.addCount + paired.delCount, noiseIgnored: res.noiseIgnored,
-        };
+        const lEmpty = !String(lb.text || '').trim();
+        const rEmpty = !String(rb.text || '').trim();
+        const lForm = D.smartDecode && isFormBody(lb.ct, lb.text);
+        const rForm = D.smartDecode && isFormBody(rb.ct, rb.text);
+        const largeLineOnly = lb.byteLen > CHAR_DIFF_BYTE_LIMIT || rb.byteLen > CHAR_DIFF_BYTE_LIMIT;
+
+        if((lForm && (rForm || rEmpty)) || (rForm && lEmpty)){
+          const csL = kvCharset(lb.ct);
+          const csR = kvCharset(rb.ct);
+          const csLabel = (csL || csR || 'utf-8').toUpperCase();
+          const fmtBadge = QI18N.t('diff.fmt_form') + ' · ' + csLabel;
+          model = buildKvDiffModel(parseFormPairs(lb.text, csL), parseFormPairs(rb.text, csR), {
+            caseInsensitiveKey: false,
+            fmtBadge,
+            banner: largeLineOnly ? QI18N.t('diff.large_line_only') : '',
+            enableChar: !largeLineOnly,
+            tabId,
+          });
+        } else {
+          const fl = maybeFormatJson(lb.text);
+          const fr = maybeFormatJson(rb.text);
+          const textLarge = largeLineOnly || fl.text.length > CHAR_DIFF_BYTE_LIMIT || fr.text.length > CHAR_DIFF_BYTE_LIMIT;
+          const res = computeLineDiff(fl.text, fr.text, tabId);
+          const paired = buildPairedRows(res.ops, !textLarge, tabId);
+          const fmtBadge = !D.smartDecode
+            ? QI18N.t('diff.fmt_raw')
+            : ((fl.isJson || fr.isJson) ? QI18N.t('diff.fmt_json') : QI18N.t('diff.fmt_text'));
+          const mismatch = (lForm !== rForm) && !lEmpty && !rEmpty;
+          model = {
+            mode: 'text',
+            fmtBadge,
+            banner: mismatch ? QI18N.t('diff.kv_fmt_mismatch') : (textLarge ? QI18N.t('diff.large_line_only') : ''),
+            rows: paired.rows, hunks: paired.hunks, addCount: paired.addCount, delCount: paired.delCount,
+            diffCount: paired.addCount + paired.delCount, noiseIgnored: res.noiseIgnored,
+          };
+        }
       }
     }
     D.cache.set(cacheKey, model);
@@ -1029,7 +1348,7 @@
       }
     };
     setTxt('dwOnlyBtn', QI18N.t('diff.only_changes'), QI18N.t('diff.only_changes_tip'));
-    setTxt('dwJsonBtn', QI18N.t('diff.json_fmt'), QI18N.t('diff.json_fmt_tip'));
+    setTxt('dwJsonBtn', QI18N.t('diff.smart_decode'), QI18N.t('diff.smart_decode_tip'));
     setTxt('dwNoiseBtn', QI18N.t('diff.ignore_noise'), QI18N.t('diff.ignore_noise_tip'));
     setTxt('dwNoiseCfgBtn', '', QI18N.t('diff.noise_cfg_tip'));
     setTxt('dwWrapBtn', QI18N.t('diff.wrap'), QI18N.t('diff.wrap_tip'));
@@ -1068,8 +1387,8 @@
         if(!hasPair) return;
         swapBtn.classList.add('is-spun');
         D.swapped = !D.swapped;
-        D.hunkIdx = -1;
         D.expandedFolds.clear();
+        D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1;
         setTimeout(() => renderAll({ animateTabs: false }), document.body.classList.contains('motion-reduced') ? 0 : 90);
       };
     }
@@ -1136,15 +1455,23 @@
     const { lFlow, rFlow } = effectiveSides();
     const hasPair = !!(lFlow && rFlow);
     const modeSeg = document.getElementById('dwModeSeg');
+    const isKv = activeModel.mode === 'kv';
     if(modeSeg){
-      modeSeg.querySelectorAll('[data-dw-mode]').forEach(b => b.classList.toggle('on', b.getAttribute('data-dw-mode') === D.viewMode));
+      modeSeg.querySelectorAll('[data-dw-mode]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-dw-mode') === D.viewMode);
+        if(typeof setBtnDisabled === 'function'){
+          setBtnDisabled(b, isKv, QI18N.t('diff.kv_mode_disabled_tip'));
+        } else {
+          b.disabled = isKv;
+        }
+      });
       if(typeof syncTabIndicator === 'function'){
         syncTabIndicator(modeSeg, { variant: 'seg', activeSel: '.qseg-btn.on', keyAttr: 'data-dw-mode', animate: !!animateMode });
       }
     }
     const setOn = (id, on) => { const el = document.getElementById(id); if(el) el.classList.toggle('on', !!on); };
     setOn('dwOnlyBtn', D.onlyChanges);
-    setOn('dwJsonBtn', D.formatJson);
+    setOn('dwJsonBtn', D.smartDecode);
     setOn('dwNoiseBtn', D.ignoreNoise);
     setOn('dwWrapBtn', D.wrap);
     setOn('dwFindBtn', D.findOpen);
@@ -1178,17 +1505,27 @@
 
     const subbar = document.getElementById('dwSubbar');
     if(subbar){
-      const showSub = hasPair && (activeModel.mode === 'text' || (activeModel.mode === 'binary' && activeModel.rows.length > 0));
+      const showSub = hasPair && (activeModel.mode === 'text' || activeModel.mode === 'kv' || (activeModel.mode === 'binary' && activeModel.rows.length > 0));
       subbar.hidden = !showSub;
       if(showSub){
+        const fmtHtml = activeModel.fmtBadge
+          ? '<span class="dw-fmt-badge">' + escHtml(activeModel.fmtBadge) + '</span>'
+          : '';
         const noiseBtn = activeModel.noiseIgnored > 0
           ? '<button type="button" class="dw-noise-pill" id="dwNoiseFromBar">' + escHtml(QI18N.t('diff.noise_ignored_badge', { n: activeModel.noiseIgnored })) + '</button>'
           : '';
-        const statHtml = activeModel.diffCount === 0
-          ? '<span>' + escHtml(QI18N.t('diff.identical')) + '</span>'
-          : '<span class="dw-stat-add">+' + activeModel.addCount + '</span> / <span class="dw-stat-del">-' + activeModel.delCount + '</span> <span>' + escHtml(QI18N.t('diff.hunks_count', { hunks: activeModel.hunks })) + '</span>';
-        const hint = (D.viewMode === 'split' && !D.wrap) ? QI18N.t('diff.sync_scroll_hint') : QI18N.t('diff.shortcut_hint');
-        subbar.innerHTML = '<span class="dw-stats">' + statHtml + '</span>' + noiseBtn + '<span class="dw-subbar-hint">' + escHtml(hint) + '</span>';
+        let statHtml = '';
+        if(activeModel.diffCount === 0){
+          statHtml = '<span>' + escHtml(QI18N.t('diff.identical')) + '</span>';
+        } else if(activeModel.mode === 'kv'){
+          statHtml = '<span>' + escHtml(QI18N.t('diff.kv_fields_count', { diff: activeModel.diffCount, total: activeModel.rows.length })) + '</span>';
+        } else {
+          statHtml = '<span class="dw-stat-add">+' + activeModel.addCount + '</span> / <span class="dw-stat-del">-' + activeModel.delCount + '</span> <span>' + escHtml(QI18N.t('diff.hunks_count', { hunks: activeModel.hunks })) + '</span>';
+        }
+        const hint = activeModel.mode === 'kv'
+          ? QI18N.t('diff.kv_hint')
+          : ((D.viewMode === 'split' && !D.wrap) ? QI18N.t('diff.sync_scroll_hint') : QI18N.t('diff.shortcut_hint'));
+        subbar.innerHTML = fmtHtml + '<span class="dw-stats">' + statHtml + '</span>' + noiseBtn + '<span class="dw-subbar-hint">' + escHtml(hint) + '</span>';
         const nb = document.getElementById('dwNoiseFromBar');
         if(nb) nb.onclick = (e) => { e.stopPropagation(); openNoisePop(document.getElementById('dwNoiseCfgBtn') || nb); };
       }
@@ -1206,6 +1543,116 @@
         banner.innerHTML = warnIco + '<span>' + escHtml(msg) + '</span>';
       }
     }
+  }
+
+  function isNoiseKeyActive(key){
+    if(!D.ignoreNoise) return false;
+    const low = String(key || '').trim().toLowerCase();
+    if(!low) return false;
+    for(const item of D.noiseKeys){
+      if(String(item || '').trim().toLowerCase() === low) return true;
+    }
+    return false;
+  }
+
+  function toggleNoiseKeyFromRow(key){
+    const k = String(key || '').trim();
+    if(!k) return;
+    const low = k.toLowerCase();
+    let matched = '';
+    for(const item of D.noiseKeys){
+      if(String(item || '').trim().toLowerCase() === low){ matched = item; break; }
+    }
+    if(matched && D.ignoreNoise){
+      D.noiseKeys.delete(matched);
+      saveStoredNoise();
+      if(typeof toast === 'function') toast(QI18N.t('diff.kv_unignored_toast', { k }), { ms: 2000 });
+    } else {
+      if(D.noisePool.indexOf(k) < 0) D.noisePool.push(k);
+      D.noiseKeys.add(k);
+      D.ignoreNoise = true;
+      saveStoredNoise();
+      if(typeof toast === 'function') toast(QI18N.t('diff.kv_ignored_toast', { k }), { ms: 2000 });
+    }
+    D.cache.clear();
+    D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1;
+    renderTabs(false);
+    renderBody({ preserveScroll: true });
+  }
+
+  function renderKvTableHTML(model){
+    const rows = model.rows || [];
+    if(!rows.length){
+      const summaryHint = (D.tab !== 'overview' && (D.leftMissing || D.rightMissing))
+        ? '<div class="dw-empty-sub">' + escHtml(QI18N.t('diff.summary_only_hint')) + '</div>'
+        : '';
+      return '<div class="dw-empty"><div class="dw-empty-title">' + escHtml(QI18N.t('diff.both_empty')) + '</div>' + summaryHint + '</div>';
+    }
+    const vis = D.onlyChanges ? rows.filter(r => r.type !== 'eq' || r.noise) : rows;
+    if(model.diffCount === 0 && D.onlyChanges && !vis.length){
+      return ''
+        + '<div class="dw-empty">'
+        +   '<div class="dw-empty-title">' + escHtml(QI18N.t('diff.identical')) + '</div>'
+        +   (model.noiseIgnored > 0 ? '<div class="dw-empty-sub">' + escHtml(QI18N.t('diff.noise_ignored_badge', { n: model.noiseIgnored })) + '</div>' : '')
+        +   '<button type="button" class="btn sm" id="dwShowAllBtn">' + escHtml(QI18N.t('diff.kv_show_all_fields', { n: rows.length })) + '</button>'
+        + '</div>';
+    }
+    const copyIco = (typeof qSvg === 'function') ? qSvg('ic_action_copy', '') : '⧉';
+    const hiddenEq = rows.length - vis.length;
+    const out = ['<div class="dw-kv-wrap"><table class="dw-kv-tbl"><colgroup><col class="dw-kv-col-key"><col class="dw-kv-col-val"><col class="dw-kv-col-val"><col class="dw-kv-col-st"></colgroup><thead><tr>'
+      + '<th>' + escHtml(QI18N.t('diff.kv_col_key')) + '</th>'
+      + '<th>' + escHtml(QI18N.t('diff.kv_col_left')) + '</th>'
+      + '<th>' + escHtml(QI18N.t('diff.kv_col_right')) + '</th>'
+      + '<th>' + escHtml(QI18N.t('diff.kv_col_status')) + '</th>'
+      + '</tr></thead><tbody>'];
+
+    for(let i = 0; i < vis.length; i++){
+      const r = vis[i];
+      const rowCls = 'dw-kv-row' + (r.noise ? ' is-noise' : (' is-' + r.type));
+      const hAttr = r.hunkStart ? (' data-dw-hunk="' + r.hunk + '"') : '';
+      const dupHtml = r.dupIdx >= 0 ? ('<span class="dw-kv-dup">[' + r.dupIdx + ']</span>') : '';
+      const lTip = (r.hasL && r.rawValL !== r.valL) ? (' data-tip="' + escHtml(QI18N.t('diff.kv_raw_tip', { raw: r.rawValL })) + '"') : '';
+      const rTip = (r.hasR && r.rawValR !== r.valR) ? (' data-tip="' + escHtml(QI18N.t('diff.kv_raw_tip', { raw: r.rawValR })) + '"') : '';
+      const lCls = 'dw-kv-val-cell' + (!r.hasL ? ' is-empty' : ((r.origType === 'del' || r.origType === 'mod') && !r.noise ? ' is-del' : ''));
+      const rCls = 'dw-kv-val-cell' + (!r.hasR ? ' is-empty' : ((r.origType === 'add' || r.origType === 'mod') && !r.noise ? ' is-add' : ''));
+      const lContent = r.hasL ? (applyFindHighlight(r.htmlL) || '&nbsp;') : escHtml(QI18N.t('diff.kv_missing_val'));
+      const rContent = r.hasR ? (applyFindHighlight(r.htmlR) || '&nbsp;') : escHtml(QI18N.t('diff.kv_missing_val'));
+
+      let stBadge = '';
+      if(r.noise){
+        stBadge = '<span class="dw-kv-badge eq" data-tip="' + escHtml(QI18N.t('diff.noise_line_tip')) + '">' + escHtml(QI18N.t('diff.kv_st_noise')) + '</span>';
+      } else if(r.type === 'add'){
+        stBadge = '<span class="dw-kv-badge add">' + escHtml(QI18N.t('diff.kv_st_add')) + '</span>';
+      } else if(r.type === 'del'){
+        stBadge = '<span class="dw-kv-badge del">' + escHtml(QI18N.t('diff.kv_st_del')) + '</span>';
+      } else if(r.type === 'mod'){
+        stBadge = '<span class="dw-kv-badge mod">' + escHtml(QI18N.t('diff.kv_st_mod')) + '</span>';
+      } else {
+        stBadge = '<span class="dw-kv-badge eq">' + escHtml(QI18N.t('diff.kv_st_eq')) + '</span>';
+      }
+      if(r.encDiff && !r.noise){
+        const encTip = QI18N.t('diff.kv_enc_diff_tip', { l: r.rawKeyL + '=' + r.rawValL, r: r.rawKeyR + '=' + r.rawValR });
+        stBadge += '<span class="dw-kv-badge enc" data-tip="' + escHtml(encTip) + '">' + escHtml(QI18N.t('diff.kv_enc_diff')) + '</span>';
+      }
+
+      const ignored = isNoiseKeyActive(r.key);
+      const actCopyL = r.hasL ? ('<button type="button" class="dw-kv-act" data-dw-kv-copy="l" data-dw-kv-idx="' + i + '" data-tip="' + escHtml(QI18N.t('diff.kv_copy_left')) + '" aria-label="' + escHtml(QI18N.t('diff.kv_copy_left')) + '">' + copyIco + '</button>') : '';
+      const actCopyR = r.hasR ? ('<button type="button" class="dw-kv-act" data-dw-kv-copy="r" data-dw-kv-idx="' + i + '" data-tip="' + escHtml(QI18N.t('diff.kv_copy_right')) + '" aria-label="' + escHtml(QI18N.t('diff.kv_copy_right')) + '">' + copyIco + '</button>') : '';
+      const actIgnore = '<button type="button" class="dw-kv-act" data-dw-kv-ign="' + escHtml(r.key) + '">' + escHtml(ignored ? QI18N.t('diff.kv_unignore_key') : QI18N.t('diff.kv_ignore_key')) + '</button>';
+
+      out.push('<tr class="' + rowCls + '"' + hAttr + '>'
+        + '<td class="dw-kv-key-cell" data-sel-scope="diff-kv-key">' + applyFindHighlight(r.htmlKey) + dupHtml + '</td>'
+        + '<td class="' + lCls + '" data-sel-scope="diff-left"' + lTip + '>' + lContent + '</td>'
+        + '<td class="' + rCls + '" data-sel-scope="diff-right"' + rTip + '>' + rContent + '</td>'
+        + '<td class="dw-kv-st-cell"><div class="dw-kv-st-inner">' + stBadge + '<span class="dw-kv-acts">' + actCopyL + actCopyR + actIgnore + '</span></div></td>'
+        + '</tr>');
+    }
+    out.push('</tbody></table>');
+    if(hiddenEq > 0){
+      out.push('<div class="dw-kv-foot"><button type="button" class="dw-kv-foot-btn" id="dwShowAllBtn">' + escHtml(QI18N.t('diff.kv_show_all_fields', { n: rows.length })) + '</button></div>');
+    }
+    out.push('</div>');
+    return { html: out.join(''), vis };
   }
 
   function renderDiffContentHTML(model, items, expandKey){
@@ -1404,6 +1851,31 @@
       body.innerHTML = '<div class="dw-empty"><div class="dw-empty-title">' + escHtml(QI18N.t('diff.empty_title')) + '</div><div class="dw-empty-sub">' + escHtml(QI18N.t('diff.empty_sub')) + '</div></div>';
     } else if(activeModel.mode === 'too_large'){
       body.innerHTML = renderDigestHTML(activeModel);
+    } else if(activeModel.mode === 'kv'){
+      const rendered = renderKvTableHTML(activeModel);
+      if(typeof rendered === 'string'){
+        body.innerHTML = rendered;
+      } else {
+        body.innerHTML = rendered.html;
+        items = rendered.vis.map((row, idx) => ({ kind: 'row', row, idx }));
+        showMinimap = items.length > 0 && activeModel.diffCount > 0;
+        body.querySelectorAll('[data-dw-kv-copy]').forEach(btn => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const idx = Number(btn.getAttribute('data-dw-kv-idx'));
+            const row = rendered.vis[idx];
+            if(!row) return;
+            const val = btn.getAttribute('data-dw-kv-copy') === 'l' ? row.valL : row.valR;
+            if(typeof qCopyText === 'function') qCopyText(val, { okMsg: QI18N.t('diff.kv_copied_val') });
+          };
+        });
+        body.querySelectorAll('[data-dw-kv-ign]').forEach(btn => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            toggleNoiseKeyFromRow(btn.getAttribute('data-dw-kv-ign'));
+          };
+        });
+      }
     } else if(activeModel.mode === 'binary'){
       const hexN = Math.max((activeModel.leftInfo && activeModel.leftInfo.hexBytes) || 0, (activeModel.rightInfo && activeModel.rightInfo.hexBytes) || 0);
       items = hexN > 0 ? buildVisibleItems(activeModel.rows) : [];
@@ -1437,7 +1909,7 @@
       };
     });
 
-    if(D.viewMode === 'split'){
+    if(D.viewMode === 'split' && activeModel.mode !== 'kv'){
       bindSplitHorizontalSync();
       if(D.wrap) scheduleWrapSync();
     }
@@ -1566,6 +2038,7 @@
         D.ignoreNoise = true;
         saveStoredNoise();
         D.cache.clear();
+        D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1;
         renderNoiseChips();
         renderTabs(false);
         renderBody({ preserveScroll: true });
@@ -1920,7 +2393,7 @@
         const next = btn.getAttribute('data-dw-tab');
         if(next && next !== D.tab){
           D.tab = next;
-          D.hunkIdx = -1;
+          D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1;
           D.expandedFolds.clear();
           renderTabs(true);
           renderBody({ fade: true });
@@ -1943,9 +2416,9 @@
     }
 
     const bindClick = (id, fn) => { const el = document.getElementById(id); if(el) el.onclick = fn; };
-    bindClick('dwOnlyBtn', () => { D.onlyChanges = !D.onlyChanges; D.hunkIdx = -1; D.expandedFolds.clear(); renderBody(); });
-    bindClick('dwJsonBtn', () => { D.formatJson = !D.formatJson; D.hunkIdx = -1; D.cache.clear(); renderTabs(false); renderBody(); });
-    bindClick('dwNoiseBtn', () => { D.ignoreNoise = !D.ignoreNoise; D.hunkIdx = -1; D.cache.clear(); renderTabs(false); renderBody({ preserveScroll: true }); });
+    bindClick('dwOnlyBtn', () => { D.onlyChanges = !D.onlyChanges; D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1; D.expandedFolds.clear(); renderBody(); });
+    bindClick('dwJsonBtn', () => { D.smartDecode = !D.smartDecode; D.cache.clear(); D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1; renderTabs(false); renderBody(); });
+    bindClick('dwNoiseBtn', () => { D.ignoreNoise = !D.ignoreNoise; D.cache.clear(); D.hunkIdx = computeTabModel(D.tab).hunks > 0 ? 0 : -1; renderTabs(false); renderBody({ preserveScroll: true }); });
     bindClick('dwNoiseCfgBtn', (e) => { e.stopPropagation(); openNoisePop(e.currentTarget); });
     bindClick('dwWrapBtn', () => {
       D.wrap = !D.wrap;
@@ -2066,13 +2539,14 @@
     D.bodyCache.set('R:resp', rRespB);
     D.loading = false;
 
-    const order = ['respBody', 'reqBody', 'respHeaders', 'reqHeaders', 'overview'];
-    let pick = 'respBody';
+    const order = ['respBody', 'reqBody', 'query', 'reqHeaders', 'respHeaders', 'overview'];
+    let pick = 'overview';
     for(let i = 0; i < order.length; i++){
       const m = computeTabModel(order[i]);
       if(m.diffCount > 0){ pick = order[i]; break; }
     }
     D.tab = pick;
+    D.hunkIdx = computeTabModel(pick).hunks > 0 ? 0 : -1;
     renderAll({ animateTabs: false, fade: true });
     if(sameRef(D.leftRef, D.rightRef) && typeof toast === 'function'){
       toast(QI18N.t('diff.same_flow_warn'), { ms: 3000 });

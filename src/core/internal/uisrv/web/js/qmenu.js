@@ -115,7 +115,7 @@ var QMENU = (function(){
       if(!anyOpen) return;
       e.preventDefault();
       e.stopImmediatePropagation();   // 挡住各菜单早年自己挂的 Esc，避免一次关两层
-      try{ if(window.LAYER){ if(topMenu() && topMenu().id === 'pickMenu') pickClose(true); else if(LAYER.ids().slice(-1)[0] === 'aiModelPop') aiModelPopOpen(false, true); else LAYER.escape(); } }catch(_){}
+      try{ if(window.LAYER){ if(topMenu() && topMenu().id === 'pickMenu') pickClose(true); else if(LAYER.ids().slice(-1)[0] === 'aiModelPop') aiModelPopOpen(false, true); else if(LAYER.ids().slice(-1)[0] === 'qkvOverlay' && window.QKVOverlay && typeof QKVOverlay.handleEscape === 'function' && QKVOverlay.handleEscape()) {} else LAYER.escape(); } }catch(_){}
       // 关掉菜单后把键盘高亮状态也清掉（原来由本模块的 closeTop 负责，现在关闭动作交给了 LAYER）
       if(hi){ hi.classList.remove('qm-hi'); hi = null; }
       return;

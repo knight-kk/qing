@@ -581,6 +581,11 @@ async function closeAllTabs(){
     okVariant: (dirtyCount > 0 || wsActiveCount > 0) ? 'danger' : 'primary',
   });
   if(!ok) return;
+  const allKeys = batchKeys.map(id => 'batch:' + id).concat(restTabs.map(rt => rt && rt.key).filter(Boolean));
+  if(typeof closeListTabsBatch === 'function'){
+    await closeListTabsBatch(allKeys, 'live', { skipConfirm: true });
+    return;
+  }
   batchKeys.forEach(id => { if(typeof closeListTab === 'function') closeListTab('batch:' + id); });
   for(const rt of restTabs){
     if(rt && rt.key && window.QRest && typeof window.QRest.closeTab === 'function'){
@@ -1123,6 +1128,7 @@ async function ruleSubItems(kind){
   let enabled = false;
   let rules = [];
   let folders = [];
+  let mutexFolders = [];
   let activeIndex = -1;
   const folderKinds = { mirror:true, script:true, rewrite:true, breakpoint:true, gateway:true };
   try{
@@ -1132,6 +1138,7 @@ async function ruleSubItems(kind){
         const j = await r.json();
         enabled = !!j.enabled;
         folders = Array.isArray(j.folders) ? j.folders : [];
+        mutexFolders = Array.isArray(j.mutexFolders) ? j.mutexFolders : [];
         rules = (j.gateways || []);
       }
     }else if(kind === 'mirror' || kind === 'script'){
@@ -1154,6 +1161,7 @@ async function ruleSubItems(kind){
           const cj = await cr.json();
           enabled = (typeof cj.enabled === 'boolean') ? cj.enabled : (rules.length > 0);
           folders = Array.isArray(cj.folders) ? cj.folders : [];
+          mutexFolders = Array.isArray(cj.mutexFolders) ? cj.mutexFolders : [];
         } else {
           enabled = rules.length > 0;
         }
@@ -1205,6 +1213,7 @@ async function ruleSubItems(kind){
       if(rules[ri] && !rules[ri].id) ruleIdxMap.set(rules[ri], ri);
     }
     const tree = QRFOLDER.buildRuleTreeMenu(normFolders, rules, {
+      mutexFolders,
       getFolder: rl => {
         const fp = QRFOLDER.norm(rl && rl.folder);
         return (fp && folderSet.has(fp)) ? fp : '';
@@ -1221,6 +1230,8 @@ async function ruleSubItems(kind){
           t: t('rule.fallback_n', { n: n }) + ': ' + nd.name,
           dis: locked,
           why: lockedWhy,
+          isMutex: !!nd.isMutex,
+          hasEnabled: !!(nd._enabled > 0),
           qrfChildren: nd.children,
         });
       } else {
@@ -1306,9 +1317,28 @@ async function toggleRuleItem(kind, id){
       const j = await r.json();
       const target = findTarget(j.gateways);
       if(!target) return;
-      target.enabled = !target.enabled;
+      const want = !target.enabled;
+      const gFolders = window.QRFOLDER ? QRFOLDER.ensureAncestors(Array.isArray(j.folders) ? j.folders : []) : [];
+      const gMutex = Array.isArray(j.mutexFolders) ? j.mutexFolders : [];
+      if(want && window.QRFOLDER && gMutex.length){
+        QRFOLDER.enableRulesWithMutex(gMutex, j.gateways, [target], {
+          getFolder: x => {
+            const fp = QRFOLDER.norm(x && x.folder);
+            return (fp && gFolders.indexOf(fp) >= 0) ? fp : '';
+          },
+          isEnabled: x => !!(x && x.enabled),
+          mutexLastKey: typeof GW_MUTEX_LAST_KEY === 'string' ? GW_MUTEX_LAST_KEY : 'qing.gw.mutexLast',
+        });
+      } else {
+        target.enabled = want;
+      }
       const pr = await coreFetch(CORE + '/api/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
+      if(window.QRFOLDER && QRFOLDER.cascade && QRFOLDER.cascade.isOpen()){
+        const byId = new Map();
+        (j.gateways || []).forEach((x, idx) => { if(x) byId.set(x.id ? ('rule:' + x.id) : ('idx:' + idx), !!x.enabled); });
+        QRFOLDER.cascade.syncRules({ isEnabledById: (rid) => (byId.has(rid) ? byId.get(rid) : null) });
+      }
       notifyRuleMenuChanged();
       toast(t(target.enabled ? 'rule.enabled_item' : 'rule.disabled_item', { name: ruleDisplayName(target, 0) }));
       return;
@@ -1329,16 +1359,48 @@ async function toggleRuleItem(kind, id){
       return;
     }
     if(kind === 'rewrite'){
-      const r = await coreFetch(CORE + '/api/rules', { cache:'no-store' });
+      const [r, cr] = await Promise.all([
+        coreFetch(CORE + '/api/rules', { cache:'no-store' }),
+        coreFetch(CORE + '/api/rewrite/config', { cache:'no-store' }).catch(() => null),
+      ]);
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const rules = await r.json();
       const target = findTarget(rules);
       if(!target) return;
-      target.enabled = (target.enabled === false);
+      const want = (target.enabled === false);
+      let rFolders = [];
+      let rMutex = [];
+      if(cr && cr.ok){
+        try{
+          const cj = await cr.json();
+          rFolders = Array.isArray(cj.folders) ? cj.folders : [];
+          rMutex = Array.isArray(cj.mutexFolders) ? cj.mutexFolders : [];
+        }catch(e){}
+      }
+      if(want && window.QRFOLDER && rMutex.length){
+        const normF = QRFOLDER.ensureAncestors(rFolders);
+        QRFOLDER.enableRulesWithMutex(rMutex, rules, [target], {
+          getFolder: x => {
+            const fp = QRFOLDER.norm(x && x.folder);
+            return (fp && normF.indexOf(fp) >= 0) ? fp : '';
+          },
+          mutexLastKey: typeof RW_MUTEX_LAST_KEY === 'string' ? RW_MUTEX_LAST_KEY : 'qing.rw.mutexLast',
+        });
+      } else {
+        target.enabled = want;
+      }
       const pr = await coreFetch(CORE + '/api/rules', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(rules) });
       if(!pr.ok) throw new Error('HTTP ' + pr.status);
+      if(window.QRFOLDER && QRFOLDER.cascade && QRFOLDER.cascade.isOpen()){
+        const byId = new Map();
+        (rules || []).forEach((x, idx) => { if(x) byId.set(x.id ? ('rule:' + x.id) : ('idx:' + idx), x.enabled !== false); });
+        QRFOLDER.cascade.syncRules({ isEnabledById: (rid) => (byId.has(rid) ? byId.get(rid) : null) });
+      }
       if(typeof state === 'object' && state && Array.isArray(state.rules)){
         state.rules = rules;
+        if(rMutex.length || (cr && cr.ok)){
+          state.rwMutexFolders = window.QRFOLDER ? QRFOLDER.normalizeMutexFolders(rMutex, rFolders) : rMutex;
+        }
         if(typeof renderRules === 'function') try{ renderRules(); }catch(e){}
       }
       notifyRuleMenuChanged();

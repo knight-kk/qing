@@ -548,7 +548,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
   @keyframes wbItemIn{from{opacity:0;max-height:0;padding-top:0;padding-bottom:0;transform:translate3d(-8px,0,0)}to{opacity:1;max-height:64px;transform:none}}
   @keyframes wbItemOut{from{opacity:1;max-height:64px;transform:none}to{opacity:0;max-height:0;padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:0;transform:translate3d(-8px,0,0)}}
   @keyframes qmTabIn{from{opacity:0;transform:translate3d(-6px,0,0)}to{opacity:1;transform:none}}
-  @keyframes qmTabOut{from{opacity:1;max-width:220px}to{opacity:0;max-width:0;padding-left:0;padding-right:0;margin:0;border-width:0}}
+  @keyframes qmTabOut{from{opacity:1;max-width:var(--ltab-w,220px)}to{opacity:0;max-width:0;padding-left:0;padding-right:0;margin:0;gap:0;border-width:0}}
   /* 打开/切换内嵌详情时不做 padding 逐帧过渡（避免 60fps 全表格重排卡顿），由 #detailPane 合成层滑入承载流畅动效。 */
   #listPane{transition:none}
   #listPane.det-closing{transition:none !important}
@@ -729,6 +729,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
   .wb-enter{overflow:hidden;animation:wbItemIn var(--m-base) var(--ease-enter) backwards}
   .wb-leave{overflow:hidden;pointer-events:none;animation:wbItemOut var(--m-fast) var(--ease-exit) forwards}
   .listtabs .ltab.ltab-enter{animation:qmTabIn var(--m-fast) var(--ease-enter) backwards}
+  .listtabs .ltab.ltab-ghost{flex:0 0 auto;min-width:0;overflow:hidden;pointer-events:none}
   .listtabs .ltab.ltab-leave{overflow:hidden;pointer-events:none;animation:qmTabOut var(--m-micro) var(--ease-exit) forwards}
   .listtabs .ltab.ltab-leave .lt-label{text-overflow:clip}
   .win-page.open{transition:opacity var(--m-page) var(--ease-enter),transform var(--m-page) var(--ease-enter)}
@@ -1037,10 +1038,14 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
   body.motion-reduced .toolrail .tool.active::before{animation:none}
   body.motion-reduced .qtab-ind,body.motion-reduced .kindbar .kind-filter-btn,body.motion-reduced #aiSettingsModal .ai-set-nav-ind{transition:none !important}
   body.motion-reduced #flowBody tr:not(.vpad),
+  body.motion-reduced #flowBody tr:not(.vpad) td,
+  body.motion-reduced #flowBody .fico,
   body.motion-reduced table.qlist-table tbody tr,
+  body.motion-reduced table.qlist-table tbody td,
   body.motion-reduced table.qlist-table tbody td.qlist-pin-right,
   body.motion-reduced .rwtable tr.frow,
   body.motion-reduced .bptable tbody tr,
+  body.motion-reduced .bptable tbody td,
   body.motion-reduced .work-item,
   body.motion-reduced .work-leaf,
   body.motion-reduced .hist-batch,
@@ -1187,6 +1192,10 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     body[data-motion="system"] .dw-noise-pop,
     body[data-motion="system"] .dw-find-float,
     body[data-motion="system"] .qm-row-in,
+    body[data-motion="system"] .wb-enter,
+    body[data-motion="system"] .wb-leave,
+    body[data-motion="system"] .ltab-enter,
+    body[data-motion="system"] .ltab-leave,
     body[data-motion="system"] .qtab-ind,
     body[data-motion="system"] #aiSettingsModal .ai-set-nav-ind,
     body[data-motion="system"] #aiSettingsModal .ai-set-pane:not([hidden]),
@@ -1213,7 +1222,18 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     body[data-motion="system"] .qdlg-stage,
     body[data-motion="system"] .qdlg-sk,body[data-motion="system"] .qdlg-fade,
     body[data-motion="system"] .qdlg-sk-bar,body[data-motion="system"] .qdlg-sk-card,
+    body[data-motion="system"] #flowBody tr:not(.vpad),
+    body[data-motion="system"] #flowBody tr:not(.vpad) td,
+    body[data-motion="system"] #flowBody .fico,
+    body[data-motion="system"] table.qlist-table tbody tr,
+    body[data-motion="system"] table.qlist-table tbody td,
+    body[data-motion="system"] .bptable tbody tr,
+    body[data-motion="system"] .bptable tbody td,
+    body[data-motion="system"] #qsRoot tr.qs-row,
+    body[data-motion="system"] #qsRoot tr.qs-row td,
     body[data-motion="system"] table.ai-fp-table tbody tr:not(.vpad){transition:none !important;animation:none !important} /* ssot-allow: 无障碍强制降级 */
+    body[data-motion="system"] :is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-glow-on,
+    body[data-motion="system"] table.qlist-table tbody > tr.ql-glow-on td.qlist-pin-right{background-image:none}
     body[data-motion="system"] .qdlg-sk{opacity:1}
   }
 
@@ -1728,3 +1748,18 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-dl-path{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--fg3);word-break:break-all;-webkit-user-select:text;user-select:text}
   .upd-dl-foot{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
   #updDlg .rpd-foot{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+
+  /* ---- 自动更新提醒弹窗（精简居中卡片，复用 .rpd 视觉外壳） ---- */
+  /* 抬升至 --z-modal-top + 18/+19：压住顶栏与各类页内浮层，同时让位于确认框 #cfmDlg (+20/+21) 与 toast (+30)。 */
+  #updRemindOverlay{z-index:calc(var(--z-modal-top) + 18)}
+  #updRemindDlg{z-index:calc(var(--z-modal-top) + 19);width:min(500px, calc(100vw - 40px));max-height:min(78vh, 520px)}
+  #updRemindBody{display:flex;flex-direction:column;gap:12px;overflow:hidden;min-height:0}
+  .upd-remind-head{display:flex;align-items:center;gap:14px;flex:0 0 auto}
+  .upd-remind-logo{width:52px;height:52px;border-radius:var(--r-xl);object-fit:contain;flex:0 0 auto;background:var(--bg2);border:1px solid var(--line);padding:4px;box-sizing:border-box}
+  .upd-remind-meta{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:4px}
+  .upd-remind-title{font-size:var(--fs-5);font-weight:600;line-height:var(--lh-title);color:var(--fg)}
+  .upd-remind-sub{font-size:var(--fs-2);color:var(--fg2);font-variant-numeric:tabular-nums}
+  .upd-remind-notes{flex:1 1 auto;min-height:56px;max-height:280px;overflow-y:auto;overflow-x:hidden}
+  #updRemindDlg .rpd-foot{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .upd-unskip-btn{margin-left:auto}
+  .about-upd-int-sel{min-width:116px}

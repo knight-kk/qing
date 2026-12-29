@@ -617,8 +617,9 @@ async function fetchBodyText(f, side){
     const url = flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (side === 'req' ? '?side=req' : '');
     const r = await coreFetch(url, { cache: 'no-store' });
     if(!r.ok) return null;
-    const buf = await r.arrayBuffer();
-    return new TextDecoder('utf-8').decode(buf);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const ct = r.headers.get('Content-Type') || (side === 'req' ? (f.reqContentType || headerVal(f.reqHeaders, 'content-type')) : (f.respContentType || headerVal(f.respHeaders, 'content-type'))) || '';
+    return typeof decodeBodyBytes === 'function' ? decodeBodyBytes(buf, ct) : new TextDecoder('utf-8').decode(buf);
   }catch(e){ return null; }
 }
 

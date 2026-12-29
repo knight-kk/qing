@@ -656,7 +656,7 @@
   /* 文件夹行的占位：宽度 = 缩进 - 勾选框宽 - 一个间距。
      这样「文件夹图标」的左边界正好等于「组内规则勾选框」的左边界（上下平行）。
      （折叠箭头已按需求去掉，展开/折叠改由**双击文件夹行**触发，见 renderRules 的 ondblclick） */
-  .rwtable .rw-foldind{width:calc(var(--rw-ind) - var(--rw-chk) - var(--rw-gap));flex:0 0 auto}
+  .rwtable .rw-foldind{position:relative;width:calc(var(--rw-ind) - var(--rw-chk) - var(--rw-gap));height:var(--ico-sm);flex:0 0 auto}
   /* 文件夹行：整体略亮的底 + 无底边，与规则行区分 */
   .rwtable tr.folder td{background:var(--bg2);border-bottom:0}
   .rwtable tr.folder .rwname{color:var(--fg)}
@@ -669,7 +669,7 @@
   .rwtable tr.frow.sel,.rwtable tr.frow.sel:hover,.rwtable tr.frow.multi,.rwtable tr.frow.multi:hover,
   .rwtable tr.folder.sel,.rwtable tr.folder.sel:hover,.rwtable tr.folder.multi,.rwtable tr.folder.multi:hover{background-color:var(--tbl-sel-bg)}
   .rwtable tr.frow.sel td,.rwtable tr.frow.multi td,
-  .rwtable tr.folder.sel td,.rwtable tr.folder.multi td{background:transparent;color:var(--tbl-sel-ink);border-bottom-color:var(--tbl-sel-line)}
+  .rwtable tr.folder.sel td,.rwtable tr.folder.multi td{background:transparent;color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line)}
   .rwtable tr.frow.sel .rwname,.rwtable tr.frow.sel .pat,.rwtable tr.frow.sel td.bhv,.rwtable tr.frow.sel .fi,
   .rwtable tr.frow.multi .rwname,.rwtable tr.frow.multi .pat,.rwtable tr.frow.multi td.bhv,.rwtable tr.frow.multi .fi,
   .rwtable tr.folder.sel .rwname,.rwtable tr.folder.sel .rwico,.rwtable tr.folder.multi .rwname,.rwtable tr.folder.multi .rwico{color:var(--tbl-sel-ink)}
@@ -687,7 +687,7 @@
 
   /* 规则选择子菜单（悬停文件夹时弹出）：左侧 ✓ 槽位 + 规则名，过长可滚动（.bpmenu.rwsubmenu .mi 已收口于 qmenu_tokens.css） */
   .rwsubmenu{max-height:calc(100vh - 20px);overflow:auto;min-width:200px;max-width:330px}
-  .rwsubmenu .rwsub-chk{width:12px;flex:0 0 auto;color:var(--qm-check);font-size:var(--fs-2);text-align:center}
+  .rwsubmenu .rwsub-chk{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;color:var(--qm-check);font-size:var(--fs-2);text-align:center;line-height:1}
   .rwsubmenu .rwsub-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.45;padding-block:1px;margin-block:-1px}
 
   /* ---------- 独立会话详情窗口模式（/detail）----------

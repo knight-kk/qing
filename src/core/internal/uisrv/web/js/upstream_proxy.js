@@ -992,7 +992,7 @@ async function upDetectOpen(){
       + '<td>' + upEsc(String(it.scheme || 'http').toUpperCase()) + '</td>'
       + '<td class="pat">' + upEsc(it.url) + '</td>'
       + '<td class="tabular-nums">' + upEsc(String(it.latencyMs || 0) + ' ms') + '</td>'
-      + '<td class="u-tr"><button class="btn primary" type="button" data-det-idx="' + i + '">' + upEsc(QI18N.t('up.add_and_enable')) + '</button></td>'
+      + '<td class="qlist-pin-right u-tr"><button class="qlist-act-btn" type="button" data-det-idx="' + i + '">' + upEsc(QI18N.t('up.add_and_enable')) + '</button></td>'
       + '</tr>'
     ).join('');
     tbody._items = items;

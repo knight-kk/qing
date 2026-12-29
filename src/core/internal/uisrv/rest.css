@@ -345,8 +345,12 @@
 .rest-resp-content > .qd-preview-wrap,
 .rest-resp-content > .qd-hex-wrap,
 .rest-resp-content > .qd-jtree-wrap,
-.rest-resp-content > .qd-xml-wrap{
+.rest-resp-content > .qd-xml-wrap,
+.rest-resp-content > .qd-cm-shell.qd-cm-full{
   flex:1;min-height:0;height:100%;margin:0;
+}
+.rest-resp-content > .det-scroll:has(> .qd-cm-full){
+  padding:0;overflow:hidden;display:flex;flex-direction:column;
 }
 .rest-resp-view{
   flex:1;min-width:0;min-height:0;overflow:auto;padding:8px 10px;

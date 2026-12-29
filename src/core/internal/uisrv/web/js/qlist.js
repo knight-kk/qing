@@ -1081,6 +1081,7 @@ var QLIST = (function(){
         if(!plainRows.length) return;
         if(!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')){
           e.preventDefault();
+          tbody.classList.toggle('ql-no-trans', !!e.repeat);
           tbody.classList.remove('sel-dimmed');
           var curIdx = plainRows.findIndex(function(r){ return r.classList.contains('sel') || r.classList.contains('focus'); });
           var step0 = e.key === 'ArrowDown' ? 1 : -1;
@@ -1121,6 +1122,7 @@ var QLIST = (function(){
       }
       if(!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')){
         e.preventDefault();
+        tbody.classList.toggle('ql-no-trans', !!e.repeat);
         tbody.classList.remove('sel-dimmed');
         var step = e.key === 'ArrowDown' ? 1 : -1;
         var idx = ctrl.primary ? ids.indexOf(ctrl.primary) : -1;
@@ -1167,6 +1169,11 @@ var QLIST = (function(){
         e.preventDefault();
         ctrl.onDelete(visDel);
       }
+    });
+    document.addEventListener('keyup', function(e){
+      if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      var tbs = document.querySelectorAll('table.qlist-table tbody.ql-no-trans, .bptable tbody.ql-no-trans, .rwtable tbody.ql-no-trans, #qsRoot tbody.ql-no-trans');
+      for(var i = 0; i < tbs.length; i++) tbs[i].classList.remove('ql-no-trans');
     });
   }
 
@@ -1375,7 +1382,7 @@ var QLIST = (function(){
     const el = (t && t.nodeType === 3) ? t.parentElement : t;
     if(!el || !el.closest) return false;
     if(el.closest('.ro-field, .kv-table, .hdr-table, .reqhdr-table, .ov-table')) return false;
-    if(el.closest('textarea:not([readonly]):not([disabled]), .cm-content')) return true;
+    if(el.closest('textarea:not([readonly]):not([disabled]), .cm-content:not([contenteditable="false"])')) return true;
     const inp = el.closest('input:not([readonly]):not([disabled])');
     if(inp){
       const tp = String(inp.type || 'text').toLowerCase();
@@ -1502,8 +1509,228 @@ var QLIST = (function(){
       }
     });
   }
+  // 全站调试与数据表格按压宽羽化淡灰柔光引擎（不含历史记录/AI 历史/工作台卡片）：
+  // 需先于 ensureGlobalTableFocus 绑定 pointerdown 捕获，才能在失焦类 .sel-dimmed 移除前判断复焦路径。
+  var _pressGlowBound = false;
+  var _glowStates = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var _activePressCtx = null;
+  var GLOW_TBODY_SEL = '#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody';
+  var GLOW_IGNORE_SEL = 'input,button,a,select,.sslradio,.qlist-chk,.qlist-resizer,.col-resizer,.qdrag-grip';
+
+  function getListMotionMode(){
+    var b = document.body;
+    if(!b) return 'full';
+    if(b.classList.contains('motion-reduced')) return 'reduced';
+    if(b.getAttribute('data-motion') === 'system'){
+      try{
+        if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'reduced';
+      }catch(_e){}
+    }
+    if(b.classList.contains('motion-eco')) return 'eco';
+    return 'full';
+  }
+  function clearRowGlow(tr){
+    if(!tr) return;
+    var st = _glowStates ? _glowStates.get(tr) : null;
+    if(st){
+      if(st.animR){ try{ st.animR.cancel(); }catch(_e){} }
+      if(st.animOp){ try{ st.animOp.cancel(); }catch(_e){} }
+      _glowStates.delete(tr);
+    }
+    if(tr.classList) tr.classList.remove('ql-glow-on', 'ql-pressing');
+    if(tr.style){
+      tr.style.removeProperty('--ql-x');
+      tr.style.removeProperty('--ql-y');
+      tr.style.removeProperty('--ql-pin-x');
+      tr.style.removeProperty('--ql-active-glow');
+      tr.style.removeProperty('--ql-r');
+      tr.style.removeProperty('--ql-op');
+    }
+  }
+  function startRowGlow(tr, clientX, clientY, kind){
+    if(!tr || !tr.isConnected) return null;
+    var mode = getListMotionMode();
+    clearRowGlow(tr);
+    if(mode === 'eco' || mode === 'reduced'){
+      tr.classList.add('ql-pressing');
+      var stLite = { mode: mode, kind: kind };
+      if(_glowStates) _glowStates.set(tr, stLite);
+      return stLite;
+    }
+    if(typeof tr.animate !== 'function'){
+      tr.classList.add('ql-pressing');
+      var stFb = { mode: 'eco', kind: kind };
+      if(_glowStates) _glowStates.set(tr, stFb);
+      return stFb;
+    }
+    var rect = tr.getBoundingClientRect();
+    if(rect.width <= 0 || rect.height <= 0) return null;
+    var rx = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    var ry = Math.max(0, Math.min(rect.height, clientY - rect.top));
+    var feather = 160;
+    var pressDur = 110;
+    var spreadDur = 900;
+    var settleDur = 240;
+    var isLight = !!(document.body && document.body.classList.contains('light'));
+    var baseAlpha = isLight ? 0.11 : 0.14;
+    var maxDistX = Math.max(rx, rect.width - rx);
+    var maxDistY = Math.max(ry, rect.height - ry);
+    var endR = Math.hypot(maxDistX, maxDistY) + feather;
+    var startR = Math.min(36, Math.max(18, rect.height * 0.9));
+
+    // 右侧 sticky 吸顶列按相对左边缘点击 X 坐标无缝拼接整行柔光
+    var pinCell = tr.querySelector('td.qlist-pin-right');
+    if(pinCell){
+      var pr = pinCell.getBoundingClientRect();
+      tr.style.setProperty('--ql-pin-x', (clientX - pr.left).toFixed(1) + 'px');
+    }
+    tr.style.setProperty('--ql-x', rx.toFixed(1) + 'px');
+    tr.style.setProperty('--ql-y', ry.toFixed(1) + 'px');
+
+    var targetAlpha = baseAlpha;
+    if(kind === 'selected'){
+      tr.style.setProperty('--ql-active-glow', 'var(--ql-glow-sel)');
+      targetAlpha = Math.max(0.14, Math.min(0.28, baseAlpha * 1.45));
+    } else if(kind === 'dimmed'){
+      tr.style.setProperty('--ql-active-glow', 'var(--ql-glow-dim)');
+      targetAlpha = Math.max(0.22, Math.min(0.42, baseAlpha * 2.1));
+    } else {
+      tr.style.setProperty('--ql-active-glow', 'var(--ql-glow-gray)');
+    }
+
+    tr.classList.add('ql-glow-on', 'ql-pressing');
+    var animOp = null, animR = null;
+    try{
+      animOp = tr.animate(
+        [{ '--ql-op': 0 }, { '--ql-op': targetAlpha }],
+        { duration: pressDur, easing: 'cubic-bezier(0.10, 0.92, 0.22, 1)', fill: 'forwards' }
+      );
+      animR = tr.animate(
+        [{ '--ql-r': startR.toFixed(1) + 'px' }, { '--ql-r': endR.toFixed(1) + 'px' }],
+        { duration: spreadDur, easing: 'cubic-bezier(0.08, 0.90, 0.20, 1)', fill: 'forwards' }
+      );
+    }catch(_e){
+      clearRowGlow(tr);
+      return null;
+    }
+    var st = {
+      mode: 'full',
+      kind: kind,
+      animR: animR,
+      animOp: animOp,
+      targetAlpha: targetAlpha,
+      spreadDur: spreadDur,
+      settleDur: settleDur,
+      startedAt: (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()
+    };
+    if(_glowStates) _glowStates.set(tr, st);
+    return st;
+  }
+  function finishRowGlow(tr, committed){
+    if(!tr) return;
+    if(tr.classList) tr.classList.remove('ql-pressing');
+    var st = _glowStates ? _glowStates.get(tr) : null;
+    if(!st) return;
+    if(st.mode !== 'full'){
+      _glowStates.delete(tr);
+      return;
+    }
+    var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    var elapsed = now - st.startedAt;
+    var remain = committed ? Math.max(30, st.spreadDur - elapsed) : 0;
+    var fadeDur = committed ? Math.max(120, Math.round(st.settleDur * 0.92)) : Math.max(110, Math.round(st.settleDur * 0.85));
+    var curOp = st.targetAlpha;
+    try{
+      var cs = getComputedStyle(tr);
+      var parsedOp = parseFloat(cs.getPropertyValue('--ql-op'));
+      if(!isNaN(parsedOp) && isFinite(parsedOp)) curOp = parsedOp;
+      if(!committed){
+        var curR = cs.getPropertyValue('--ql-r') || '40px';
+        if(st.animR){ try{ st.animR.cancel(); }catch(_e){} }
+        tr.style.setProperty('--ql-r', curR);
+      }
+    }catch(_e){}
+    if(st.animOp){ try{ st.animOp.cancel(); }catch(_e){} }
+    var fadeAnim = null;
+    try{
+      fadeAnim = tr.animate(
+        [{ '--ql-op': curOp }, { '--ql-op': 0 }],
+        {
+          delay: committed ? Math.min(remain * 0.28, 70) : 0,
+          duration: fadeDur,
+          easing: 'cubic-bezier(0.12, 0.90, 0.24, 1)',
+          fill: 'forwards'
+        }
+      );
+    }catch(_e){
+      clearRowGlow(tr);
+      return;
+    }
+    st.animOp = fadeAnim;
+    fadeAnim.onfinish = function(){
+      if(_glowStates && _glowStates.get(tr) === st) clearRowGlow(tr);
+    };
+  }
+  function ensureGlobalTablePressGlow(){
+    if(_pressGlowBound) return;
+    _pressGlowBound = true;
+    function abortActive(){
+      if(!_activePressCtx) return;
+      var ctx = _activePressCtx;
+      _activePressCtx = null;
+      if(!ctx.cancelled) finishRowGlow(ctx.tr, false);
+    }
+    window.addEventListener('pointerdown', function(e){
+      if(_activePressCtx) abortActive();
+      if(e.button !== 0) return;
+      var t = e.target;
+      if(!t || !t.closest) return;
+      if(t.closest(GLOW_IGNORE_SEL)) return;
+      var tr = t.closest('tr');
+      if(!tr || tr.classList.contains('vpad')) return;
+      var tb = tr.closest(GLOW_TBODY_SEL);
+      if(!tb) return;
+      // Shift 批量连选与 Ctrl 取消单行走整行渐变，不触发按压柔光
+      var isSel = tr.classList.contains('sel') || tr.classList.contains('multi') || tr.classList.contains('focus');
+      if(e.shiftKey) return;
+      if((e.ctrlKey || e.metaKey) && isSel) return;
+      var isDimmed = tb.classList.contains('sel-dimmed');
+      var kind = !isSel ? 'unselected' : (isDimmed ? 'dimmed' : 'selected');
+      var st = startRowGlow(tr, e.clientX, e.clientY, kind);
+      if(!st) return;
+      _activePressCtx = { tr: tr, tb: tb, x: e.clientX, y: e.clientY, cancelled: false };
+    }, true);
+    window.addEventListener('pointermove', function(e){
+      var ctx = _activePressCtx;
+      if(!ctx || ctx.cancelled) return;
+      if(!ctx.tr.isConnected || ctx.tr.classList.contains('qrf-dragging') || ctx.tb.classList.contains('qrf-reordering')){
+        ctx.cancelled = true;
+        finishRowGlow(ctx.tr, false);
+        return;
+      }
+      var dx = Math.abs(e.clientX - ctx.x);
+      var dy = Math.abs(e.clientY - ctx.y);
+      var r = ctx.tr.getBoundingClientRect();
+      var out = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      if(out || dx > 12 || dy > 12){
+        ctx.cancelled = true;
+        finishRowGlow(ctx.tr, false);
+      }
+    }, true);
+    window.addEventListener('pointerup', function(){
+      var ctx = _activePressCtx;
+      if(!ctx) return;
+      _activePressCtx = null;
+      if(ctx.cancelled) return;
+      finishRowGlow(ctx.tr, true);
+    }, true);
+    window.addEventListener('pointercancel', abortActive, true);
+    window.addEventListener('contextmenu', abortActive, true);
+    window.addEventListener('blur', abortActive);
+  }
   function boot(){
     ensureGlobalRowKeys();
+    ensureGlobalTablePressGlow();
     ensureGlobalTableFocus();
     // 首屏先按本地缓存挂载，不等 GET /api/listui 返回，避免首屏无拖拽柄或闪烁
     var specs = (typeof QLIST_SPECS !== 'undefined') ? QLIST_SPECS : {};
@@ -1590,6 +1817,7 @@ var QLIST = (function(){
     getVisibleSelected: getVisibleSelected,
     setSelected: function(tableOrId, id){ var ent = findEntry(tableOrId); if(ent && ent._rowCtrl) ent._rowCtrl.selectOnly(id); },
     clearSelected: function(tableOrId){ var ent = findEntry(tableOrId); if(ent && ent._rowCtrl) ent._rowCtrl.clear(); },
+    clearRowGlow: clearRowGlow,
     meta: getMeta
   };
 })();

@@ -20,10 +20,15 @@ window.QSELSCOPE = (() => {
   ].join(',');
 
   const EDITABLE_SEL = 'input,textarea,select,[contenteditable="true"],[contenteditable=""],.cm-editor,.cm-content';
+  const HEX_CONTAINER_SEL = '.hex-view, .qkv-hex';
+  const HEX_BYTES_SEL = '.hxbytes, .qkv-hx-bytes';
+  const HEX_ASCII_SEL = '.hxascii, .qkv-hx-ascii';
 
   let dragScope = null;
   let mutedEls = [];
   let clamping = false;
+  let pointerPressed = false;
+  let activeHexWrap = null;
 
   function toElement(node) {
     if (!node) return null;
@@ -39,6 +44,97 @@ window.QSELSCOPE = (() => {
     const el = toElement(node);
     if (!el || !el.closest) return null;
     return el.closest(SCOPE_SEL);
+  }
+
+  function hexColOf(node) {
+    const el = toElement(node);
+    if (!el || !el.closest) return null;
+    const wrap = el.closest(HEX_CONTAINER_SEL);
+    if (!wrap) return null;
+    if (el.closest(HEX_BYTES_SEL)) return { wrap, col: 'bytes' };
+    if (el.closest(HEX_ASCII_SEL)) return { wrap, col: 'ascii' };
+    return null;
+  }
+
+  function clearHexColLock() {
+    if (!activeHexWrap) return;
+    activeHexWrap.removeAttribute('data-hex-col');
+    activeHexWrap = null;
+  }
+
+  function lockHexCol(wrap, col) {
+    if (activeHexWrap && activeHexWrap !== wrap) {
+      activeHexWrap.removeAttribute('data-hex-col');
+    }
+    activeHexWrap = wrap;
+    if (wrap && col) wrap.setAttribute('data-hex-col', col);
+  }
+
+  function extractHexColumnText(wrap, range, col) {
+    if (!wrap || !range || !col) return '';
+    const colSel = col === 'ascii' ? HEX_ASCII_SEL : HEX_BYTES_SEL;
+    const walker = document.createTreeWalker(wrap, NodeFilter.SHOW_TEXT, null);
+    const parts = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.data) continue;
+      let intersects = false;
+      try { intersects = range.intersectsNode(node); } catch (_e) {}
+      if (!intersects) continue;
+      const parent = node.parentElement;
+      if (!parent || !parent.closest(colSel)) continue;
+      let from = node === range.startContainer ? range.startOffset : 0;
+      let to = node === range.endContainer ? range.endOffset : node.data.length;
+      if (col === 'ascii') {
+        // 静态 Hex 与浮层 Hex 的 ASCII 列以 |...| 包裹，仅剥离行首尾装饰竖线而保留数据内的真实 |。
+        const raw = node.data;
+        const minFrom = raw.charAt(0) === '|' ? 1 : 0;
+        const maxTo = (raw.length > 1 && raw.charAt(raw.length - 1) === '|') ? raw.length - 1 : raw.length;
+        from = Math.max(from, minFrom);
+        to = Math.min(to, maxTo);
+        if (to > from) parts.push(raw.slice(from, to));
+      } else {
+        if (to > from) {
+          const seg = node.data.slice(from, to).trim().replace(/\s+/g, ' ');
+          if (seg) parts.push(seg);
+        }
+      }
+    }
+    return col === 'ascii' ? parts.join('') : parts.join(' ');
+  }
+
+  function resolveHexSelection(sel) {
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+    const range = sel.getRangeAt(0);
+    const sEl = toElement(range.startContainer);
+    const eEl = toElement(range.endContainer);
+    const wrap = (sEl && sEl.closest && sEl.closest(HEX_CONTAINER_SEL))
+      || (eEl && eEl.closest && eEl.closest(HEX_CONTAINER_SEL))
+      || (activeHexWrap && activeHexWrap.isConnected && (() => {
+        try { return range.intersectsNode(activeHexWrap) ? activeHexWrap : null; } catch (_e) { return null; }
+      })());
+    if (!wrap) return null;
+    let col = wrap.getAttribute('data-hex-col') || '';
+    if (!col) {
+      const h1 = hexColOf(range.startContainer);
+      const h2 = hexColOf(range.endContainer);
+      if (h1 && h2 && h1.wrap === wrap && h2.wrap === wrap && h1.col === h2.col) {
+        col = h1.col;
+      }
+    }
+    if (!col) return null;
+    return { wrap, range, col };
+  }
+
+  function getCleanSelectionText(sel) {
+    const targetSel = sel || window.getSelection();
+    if (!targetSel || targetSel.isCollapsed || targetSel.rangeCount === 0) return '';
+    const hexInfo = resolveHexSelection(targetSel);
+    if (hexInfo) {
+      const clean = extractHexColumnText(hexInfo.wrap, hexInfo.range, hexInfo.col);
+      if (clean) return clean;
+    }
+    return String(targetSel);
   }
 
   function isNodeSelectable(node) {
@@ -176,6 +272,13 @@ window.QSELSCOPE = (() => {
 
   function onPointerDown(e) {
     if (e.button !== 0) return;
+    pointerPressed = true;
+    const hexHit = hexColOf(e.target);
+    if (hexHit) {
+      lockHexCol(hexHit.wrap, hexHit.col);
+    } else if (activeHexWrap) {
+      clearHexColLock();
+    }
     if (isEditableTarget(e.target)) {
       dragScope = null;
       unlockMuted();
@@ -188,6 +291,7 @@ window.QSELSCOPE = (() => {
   }
 
   function onPointerEnd() {
+    pointerPressed = false;
     if (dragScope) clampSelection(dragScope);
     dragScope = null;
     unlockMuted();
@@ -203,9 +307,27 @@ window.QSELSCOPE = (() => {
     window.addEventListener('blur', onPointerEnd, true);
     document.addEventListener('selectionchange', () => {
       clampSelection(dragScope);
+      if (!pointerPressed && activeHexWrap) {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || !activeHexWrap.isConnected) {
+          clearHexColLock();
+        } else {
+          let inside = false;
+          try { inside = sel.rangeCount > 0 && sel.getRangeAt(0).intersectsNode(activeHexWrap); } catch (_e) {}
+          if (!inside) clearHexColLock();
+        }
+      }
     });
-    document.addEventListener('copy', () => {
+    document.addEventListener('copy', (e) => {
       clampSelection(dragScope);
+      if (!e || !e.clipboardData) return;
+      const sel = window.getSelection();
+      const hexInfo = resolveHexSelection(sel);
+      if (!hexInfo) return;
+      const clean = extractHexColumnText(hexInfo.wrap, hexInfo.range, hexInfo.col);
+      if (!clean) return;
+      e.clipboardData.setData('text/plain', clean);
+      e.preventDefault();
     }, true);
   }
 
@@ -218,6 +340,7 @@ window.QSELSCOPE = (() => {
   return {
     scopeOf,
     clamp: () => clampSelection(dragScope),
+    getCleanSelectionText,
     selector: SCOPE_SEL,
   };
 })();

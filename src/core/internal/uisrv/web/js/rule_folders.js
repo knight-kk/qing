@@ -165,6 +165,7 @@ window.QRFOLDER = (() => {
     const getFolder = c.getFolder || (r => norm(r && r.folder));
     const isEnabled = c.isEnabled || (r => r && r.enabled !== false);
     const openSet = c.openSet instanceof Set ? c.openSet : new Set();
+    const mutexSet = _toMutexSet(c.mutexSet || c.mutexFolders);
     const q = String(c.query || '').trim().toLowerCase();
     const matchRule = c.matchRule || (() => true);
 
@@ -234,6 +235,8 @@ window.QRFOLDER = (() => {
         indentPx: indentPx(nd.depth),
         hasChildren,
         open: isOpen,
+        isMutex: mutexSet.has(nd.path),
+        inMutex: mutexSet.has(parent(nd.path)),
         subtreeRuleCount: st.total,
         enabledRuleCount: st.enabled,
         checkState: st.checkState,
@@ -248,6 +251,7 @@ window.QRFOLDER = (() => {
           folder: nd.path,
           depth: nd.depth + 1,
           indentPx: indentPx(nd.depth + 1),
+          inMutex: mutexSet.has(nd.path),
         });
       });
     }
@@ -327,6 +331,7 @@ window.QRFOLDER = (() => {
     });
     _replaceSetPrefix(o.openSet, oldP, newP);
     _replaceSetPrefix(o.selSet, oldP, newP);
+    _replaceSetPrefix(o.mutexSet, oldP, newP);
     if(o.collapsedMap && typeof o.collapsedMap === 'object'){
       Object.keys(o.collapsedMap).forEach(k => {
         if(isSameOrDescendant(k, oldP)){
@@ -336,7 +341,14 @@ window.QRFOLDER = (() => {
         }
       });
     }
-    return { ok: true, folders: ensureAncestors(nextFolders), newPath: newP, errKey: '' };
+    const normNext = ensureAncestors(nextFolders);
+    const nextMutex = Array.isArray(o.mutexFolders)
+      ? normalizeMutexFolders(o.mutexFolders.map(m => renamePrefix(m, oldP, newP)), normNext)
+      : undefined;
+    if(o.mutexLastKey) mutexLastStore.renamePrefix(o.mutexLastKey, oldP, newP);
+    const res = { ok: true, folders: normNext, newPath: newP, errKey: '' };
+    if(nextMutex !== undefined) res.mutexFolders = nextMutex;
+    return res;
   }
 
   function deleteFolderSummary(folders, rules, targetPath, getFolder){
@@ -369,12 +381,18 @@ window.QRFOLDER = (() => {
     const nextRules = (Array.isArray(rules) ? rules : []).filter(r => !r || !isSameOrDescendant(getFolder(r), tp));
     _cleanSetPrefix(o.openSet, tp);
     _cleanSetPrefix(o.selSet, tp);
+    _cleanSetPrefix(o.mutexSet, tp);
     if(o.collapsedMap && typeof o.collapsedMap === 'object'){
       Object.keys(o.collapsedMap).forEach(k => {
         if(isSameOrDescendant(k, tp)) delete o.collapsedMap[k];
       });
     }
-    return { folders: nextFolders, rules: nextRules };
+    const res = { folders: nextFolders, rules: nextRules };
+    if(Array.isArray(o.mutexFolders)){
+      res.mutexFolders = normalizeMutexFolders(o.mutexFolders.filter(m => !isSameOrDescendant(m, tp)), nextFolders);
+    }
+    if(o.mutexLastKey) mutexLastStore.removePrefix(o.mutexLastKey, tp);
+    return res;
   }
 
   function deleteSelection(folders, rules, selFolders, selRuleIds, opts){
@@ -403,8 +421,17 @@ window.QRFOLDER = (() => {
     folderRoots.forEach(fp => {
       _cleanSetPrefix(o.openSet, fp);
       _cleanSetPrefix(o.selSet, fp);
+      _cleanSetPrefix(o.mutexSet, fp);
+      if(o.mutexLastKey) mutexLastStore.removePrefix(o.mutexLastKey, fp);
     });
-    return { folders: nextFolders, rules: nextRules, deletedFolders, deletedRules };
+    const res = { folders: nextFolders, rules: nextRules, deletedFolders, deletedRules };
+    if(Array.isArray(o.mutexFolders)){
+      res.mutexFolders = normalizeMutexFolders(
+        o.mutexFolders.filter(m => !folderRoots.some(root => isSameOrDescendant(m, root))),
+        nextFolders
+      );
+    }
+    return res;
   }
 
   function _extractSubtreeBlock(list, rootPath){
@@ -462,9 +489,19 @@ window.QRFOLDER = (() => {
       });
       _replaceSetPrefix(o.openSet, src, newPath);
       _replaceSetPrefix(o.selSet, src, newPath);
+      _replaceSetPrefix(o.mutexSet, src, newPath);
+      if(o.mutexLastKey) mutexLastStore.renamePrefix(o.mutexLastKey, src, newPath);
     }
     if(destParent && o.openSet instanceof Set) o.openSet.add(destParent);
-    return { ok: true, folders: ensureAncestors(rest), newPath, errKey: '' };
+    const normRest = ensureAncestors(rest);
+    const res = { ok: true, folders: normRest, newPath, errKey: '' };
+    if(Array.isArray(o.mutexFolders)){
+      res.mutexFolders = normalizeMutexFolders(
+        newPath !== src ? o.mutexFolders.map(m => renamePrefix(m, src, newPath)) : o.mutexFolders,
+        normRest
+      );
+    }
+    return res;
   }
 
   function reorderSiblingFolder(folders, path, dir){
@@ -525,6 +562,338 @@ window.QRFOLDER = (() => {
       }
     }
     return { changed, rules: Array.isArray(rules) ? rules : remain };
+  }
+
+  function _toMutexSet(val){
+    const set = new Set();
+    if(val instanceof Set){
+      val.forEach(v => { const n = norm(v); if(n) set.add(n); });
+    } else if(Array.isArray(val)){
+      val.forEach(v => { const n = norm(v); if(n) set.add(n); });
+    }
+    return set;
+  }
+
+  function normalizeMutexFolders(mutexFolders, validFolders){
+    const valid = new Set(ensureAncestors(validFolders));
+    if(!valid.size || !Array.isArray(mutexFolders)) return [];
+    const seen = new Set();
+    const out = [];
+    mutexFolders.forEach(raw => {
+      const n = norm(raw);
+      if(!n || !valid.has(n) || seen.has(n)) return;
+      seen.add(n);
+      out.push(n);
+    });
+    return out;
+  }
+
+  function directSlotOf(ruleFolder, mutexPath, ruleId){
+    const m = norm(mutexPath);
+    const rf = norm(ruleFolder);
+    if(!m || !rf) return '';
+    if(rf === m) return 'r:' + String(ruleId || '');
+    const prefix = m + '/';
+    if(rf.indexOf(prefix) === 0){
+      const rest = rf.slice(prefix.length);
+      const cut = rest.indexOf('/');
+      return 'f:' + (cut >= 0 ? rest.slice(0, cut) : rest);
+    }
+    return '';
+  }
+
+  function _sortedMutexPaths(mutexFolders){
+    return Array.from(_toMutexSet(mutexFolders)).sort((a, b) => {
+      const da = depth(a), db = depth(b);
+      if(da !== db) return da - db;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+  }
+
+  function enforceMutexRules(mutexFolders, rules, opts){
+    const o = opts || {};
+    const sorted = _sortedMutexPaths(mutexFolders);
+    const list = Array.isArray(rules) ? rules : [];
+    if(!sorted.length || !list.length) return { changed: false, disabled: [], keptByFolder: new Map() };
+    const getFolder = o.getFolder || (r => norm(r && r.folder));
+    const getId = o.getId || ((r, idx) => (r && r.id) ? r.id : String(idx));
+    const isEnabled = o.isEnabled || (r => r && r.enabled !== false);
+    const setEnabled = o.setEnabled || ((r, on) => { if(r) r.enabled = on; });
+
+    const disabled = [];
+    const keptByFolder = new Map();
+    sorted.forEach(m => {
+      let winner = '';
+      for(let i = 0; i < list.length; i++){
+        const r = list[i];
+        if(!r || !isEnabled(r)) continue;
+        const slot = directSlotOf(getFolder(r), m, getId(r, i));
+        if(!slot) continue;
+        if(!winner){
+          winner = slot;
+          keptByFolder.set(m, { slot, rule: r });
+        } else if(slot !== winner){
+          setEnabled(r, false);
+          disabled.push(r);
+        }
+      }
+    });
+    return { changed: disabled.length > 0, disabled, keptByFolder };
+  }
+
+  // 启用指定规则列表并沿祖先链逐级收敛互斥组：保留本次激活项所在直属槽位，关闭同组其他槽位。
+  function enableRulesWithMutex(mutexFolders, rules, targetRules, opts){
+    const o = opts || {};
+    const mutexSet = _toMutexSet(mutexFolders);
+    const list = Array.isArray(rules) ? rules : [];
+    const targets = Array.isArray(targetRules) ? targetRules.filter(Boolean) : [];
+    const getFolder = o.getFolder || (r => norm(r && r.folder));
+    const getId = o.getId || ((r, idx) => (r && r.id) ? r.id : String(idx));
+    const isEnabled = o.isEnabled || (r => r && r.enabled !== false);
+    const setEnabled = o.setEnabled || ((r, on) => { if(r) r.enabled = on; });
+
+    const targetSet = new Set(targets);
+    const disabledOthers = [];
+    const disabledSet = new Set();
+
+    targets.forEach(r => setEnabled(r, true));
+    if(mutexSet.size && targets.length){
+      // 对每个涉及的互斥祖先，保留目标项所在槽位，关闭其他槽位中仍处于启用态的规则
+      const activeSlotsByMutex = new Map();
+      targets.forEach((r, idx) => {
+        const rf = norm(getFolder(r));
+        if(!rf) return;
+        const chain = [rf].concat(ancestors(rf));
+        chain.forEach(m => {
+          if(!mutexSet.has(m)) return;
+          const slot = directSlotOf(rf, m, getId(r, idx));
+          if(!slot) return;
+          if(!activeSlotsByMutex.has(m)) activeSlotsByMutex.set(m, slot);
+          if(o.mutexLastKey) mutexLastStore.set(o.mutexLastKey, m, slot);
+        });
+      });
+
+      activeSlotsByMutex.forEach((winSlot, m) => {
+        for(let i = 0; i < list.length; i++){
+          const r = list[i];
+          if(!r || targetSet.has(r) || disabledSet.has(r) || !isEnabled(r)) continue;
+          const slot = directSlotOf(getFolder(r), m, getId(r, i));
+          if(slot && slot !== winSlot){
+            setEnabled(r, false);
+            disabledSet.add(r);
+            disabledOthers.push(r);
+          }
+        }
+      });
+
+      // 目标项内部若跨越子互斥组，也兜底收敛一次
+      const inner = enforceMutexRules(Array.from(mutexSet), list, opts);
+      inner.disabled.forEach(r => {
+        if(!disabledSet.has(r) && !targetSet.has(r)){
+          disabledSet.add(r);
+          disabledOthers.push(r);
+        }
+      });
+    }
+    return { changed: targets.length > 0 || disabledOthers.length > 0, disabledOthers };
+  }
+
+  // 规则新建/移入互斥组（或其祖先为互斥组）时：若目标组已有其他活跃槽位，将新入规则置为停用，不顶掉当前生效方案。
+  function filterIncomingToMutex(mutexFolders, existingRules, incomingRules, destFolder, opts){
+    const o = opts || {};
+    const mutexSet = _toMutexSet(mutexFolders);
+    const dest = norm(destFolder);
+    const incoming = Array.isArray(incomingRules) ? incomingRules.filter(Boolean) : [];
+    if(!mutexSet.size || !dest || !incoming.length) return { autoDisabled: [] };
+    const getFolder = o.getFolder || (r => norm(r && r.folder));
+    const getId = o.getId || ((r, idx) => (r && r.id) ? r.id : String(idx));
+    const isEnabled = o.isEnabled || (r => r && r.enabled !== false);
+    const setEnabled = o.setEnabled || ((r, on) => { if(r) r.enabled = on; });
+
+    const incomingSet = new Set(incoming);
+    const chain = [dest].concat(ancestors(dest)).filter(m => mutexSet.has(m));
+    if(!chain.length) return { autoDisabled: [] };
+
+    const autoDisabled = [];
+    const disabledSet = new Set();
+    const list = Array.isArray(existingRules) ? existingRules : [];
+
+    chain.forEach(m => {
+      let existingWinSlot = '';
+      for(let i = 0; i < list.length; i++){
+        const r = list[i];
+        if(!r || incomingSet.has(r) || !isEnabled(r)) continue;
+        const slot = directSlotOf(getFolder(r), m, getId(r, i));
+        if(slot){ existingWinSlot = slot; break; }
+      }
+      incoming.forEach((r, idx) => {
+        if(!r || disabledSet.has(r) || !isEnabled(r)) return;
+        const slot = directSlotOf(dest, m, getId(r, idx));
+        if(!slot) return;
+        if(!existingWinSlot){
+          existingWinSlot = slot;
+        } else if(slot !== existingWinSlot){
+          setEnabled(r, false);
+          disabledSet.add(r);
+          autoDisabled.push(r);
+        }
+      });
+    });
+    return { autoDisabled };
+  }
+
+  // 计算互斥文件夹从「全关」重新勾选时应激活的目标规则集合（优先上次激活槽位，否则取首个直属项）。
+  function resolveMutexFolderActivateTargets(mutexPath, folders, rules, lastSlot, opts){
+    const o = opts || {};
+    const m = norm(mutexPath);
+    if(!m) return { slot: '', rules: [] };
+    const getFolder = o.getFolder || (r => norm(r && r.folder));
+    const getId = o.getId || ((r, idx) => (r && r.id) ? r.id : String(idx));
+    const allRules = Array.isArray(rules) ? rules : [];
+    const allFolders = ensureAncestors(folders);
+
+    const rulesBySlot = new Map();
+    const slotOrder = [];
+    const addRuleToSlot = (slot, r) => {
+      if(!slot) return;
+      if(!rulesBySlot.has(slot)){
+        rulesBySlot.set(slot, []);
+        slotOrder.push(slot);
+      }
+      rulesBySlot.get(slot).push(r);
+    };
+
+    allRules.forEach((r, idx) => {
+      if(!r) return;
+      const slot = directSlotOf(getFolder(r), m, getId(r, idx));
+      if(slot) addRuleToSlot(slot, r);
+    });
+
+    // 若上次记住的是有效且仍有规则的槽位，优先恢复
+    if(lastSlot && rulesBySlot.has(lastSlot) && rulesBySlot.get(lastSlot).length){
+      return { slot: lastSlot, rules: rulesBySlot.get(lastSlot) };
+    }
+    if(slotOrder.length){
+      // 优先选直属子文件夹或列表首个有规则的直属项
+      const firstSlot = slotOrder[0];
+      return { slot: firstSlot, rules: rulesBySlot.get(firstSlot) };
+    }
+    // 兜底：若直属规则在列表顺序外但子文件夹存在，仍返回空
+    void allFolders;
+    return { slot: '', rules: [] };
+  }
+
+  function _readLastMap(storageKey){
+    if(!storageKey) return {};
+    try{
+      const raw = localStorage.getItem(storageKey);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+    }catch(_e){
+      return {};
+    }
+  }
+  function _writeLastMap(storageKey, map){
+    if(!storageKey) return;
+    try{ localStorage.setItem(storageKey, JSON.stringify(map || {})); }catch(_e){}
+  }
+
+  const mutexLastStore = {
+    get(storageKey, folderPath){
+      const fp = norm(folderPath);
+      if(!storageKey || !fp) return '';
+      const map = _readLastMap(storageKey);
+      return typeof map[fp] === 'string' ? map[fp] : '';
+    },
+    set(storageKey, folderPath, slot){
+      const fp = norm(folderPath);
+      if(!storageKey || !fp) return;
+      const map = _readLastMap(storageKey);
+      if(slot) map[fp] = String(slot);
+      else delete map[fp];
+      _writeLastMap(storageKey, map);
+    },
+    rememberActive(storageKey, mutexFolders, rules, opts){
+      const o = opts || {};
+      const sorted = _sortedMutexPaths(mutexFolders);
+      if(!storageKey || !sorted.length) return;
+      const getFolder = o.getFolder || (r => norm(r && r.folder));
+      const getId = o.getId || ((r, idx) => (r && r.id) ? r.id : String(idx));
+      const isEnabled = o.isEnabled || (r => r && r.enabled !== false);
+      const list = Array.isArray(rules) ? rules : [];
+      const map = _readLastMap(storageKey);
+      sorted.forEach(m => {
+        for(let i = 0; i < list.length; i++){
+          const r = list[i];
+          if(!r || !isEnabled(r)) continue;
+          const slot = directSlotOf(getFolder(r), m, getId(r, i));
+          if(slot){ map[m] = slot; break; }
+        }
+      });
+      _writeLastMap(storageKey, map);
+    },
+    renamePrefix(storageKey, oldPrefix, newPrefix){
+      if(!storageKey) return;
+      const oldP = norm(oldPrefix);
+      const newP = norm(newPrefix);
+      if(!oldP) return;
+      const map = _readLastMap(storageKey);
+      let changed = false;
+      Object.keys(map).forEach(k => {
+        if(isSameOrDescendant(k, oldP)){
+          const nk = renamePrefix(k, oldP, newP);
+          if(nk !== k){
+            map[nk] = map[k];
+            delete map[k];
+            changed = true;
+          }
+        }
+      });
+      if(changed) _writeLastMap(storageKey, map);
+    },
+    removePrefix(storageKey, targetPrefix){
+      if(!storageKey) return;
+      const tp = norm(targetPrefix);
+      if(!tp) return;
+      const map = _readLastMap(storageKey);
+      let changed = false;
+      Object.keys(map).forEach(k => {
+        if(isSameOrDescendant(k, tp)){
+          delete map[k];
+          changed = true;
+        }
+      });
+      if(changed) _writeLastMap(storageKey, map);
+    },
+  };
+
+  // 用 SVG 同心圆替代 CSS 边框+伪元素，避免非整数边框与奇偶尺寸在低 DPI 下产生半像素偏心。
+  const MUTEX_ICO_SVG = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
+    '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+    '<circle cx="6" cy="6" r="2" fill="currentColor"/>' +
+  '</svg>';
+
+  function mutexBadgeHTML(tip, active){
+    const attr = tip ? (' data-tip="' + _esc(tip) + '"') : '';
+    return '<span class="qrf-mutex-badge' + (active ? ' on' : '') + '"' + attr + '>' + MUTEX_ICO_SVG + '</span>';
+  }
+
+  function mutexMenuIconHTML(active){
+    return '<span class="qrf-menu-mutex-ico' + (active ? ' on' : '') + '" aria-hidden="true">' + MUTEX_ICO_SVG + '</span>';
+  }
+
+  function _setMenuTickDOM(tk, on, isRadio){
+    if(!tk) return;
+    if(isRadio){
+      const dot = tk.querySelector('.qrf-menu-radio');
+      if(dot){
+        dot.classList.toggle('on', !!on);
+      } else {
+        tk.innerHTML = '<span class="qrf-menu-radio' + (on ? ' on' : '') + '"></span>';
+      }
+    } else {
+      tk.textContent = on ? '✓' : '';
+    }
   }
 
   function toggleFolderRules(rules, targetPath, wantEnabled, opts){
@@ -1174,19 +1543,38 @@ window.QRFOLDER = (() => {
     }
   }
 
-  function _placeSubPanel(subEl, anchorEl){
+  function _placeSubPanel(subEl, anchorEl, preferredDir){
     const ar = anchorEl.getBoundingClientRect();
     const sr = subEl.getBoundingClientRect();
-    let left = ar.right - 2;
-    if(left + sr.width > window.innerWidth - 6){
-      left = Math.max(6, ar.left - sr.width + 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 6;
+    const overlap = 2;
+    const rightLeft = ar.right - overlap;
+    const leftLeft = ar.left - sr.width + overlap;
+    const canRight = rightLeft + sr.width <= vw - margin;
+    const canLeft = leftLeft >= margin;
+
+    // 继承父级展开方向，避免靠近右边缘时子级反向弹回并遮挡主菜单。
+    let dir = preferredDir || 'right';
+    if(dir === 'left'){
+      if(!canLeft && canRight) dir = 'right';
+      else if(!canLeft && !canRight) dir = (ar.left - margin) >= (vw - margin - ar.right) ? 'left' : 'right';
+    } else {
+      if(!canRight && canLeft) dir = 'left';
+      else if(!canRight && !canLeft) dir = (ar.left - margin) > (vw - margin - ar.right) ? 'left' : 'right';
     }
-    let top = ar.top - 4;
-    if(top + sr.height > window.innerHeight - 6){
-      top = Math.max(6, window.innerHeight - sr.height - 6);
+
+    let left = dir === 'left' ? leftLeft : rightLeft;
+    left = Math.max(margin, Math.min(left, vw - sr.width - margin));
+    let top = ar.top - 5;
+    if(top + sr.height > vh - margin){
+      top = Math.max(margin, vh - sr.height - margin);
     }
     subEl.style.left = Math.round(left) + 'px';
     subEl.style.top = Math.round(top) + 'px';
+    subEl.dataset.qrfDir = dir;
+    return dir;
   }
 
   function _esc(s){
@@ -1278,13 +1666,17 @@ window.QRFOLDER = (() => {
 
         if(meta.isMd){
           if(nd.kind === 'folder'){
+            const mtxIco = nd.isMutex ? mutexMenuIconHTML(nd._enabled > 0) : '';
             return `<button type="button" class="${meta.itemCls} has-sub qrf-mi-folder${disCls}" data-qrf-idx="${idx}" data-qrf-folder="${_esc(nd.path)}"${whyAttr}>` +
-              `<span class="md-lead"><span class="md-tick"></span><span>${_esc(nd.name)}</span></span>` +
+              `<span class="md-lead"><span class="md-tick">${mtxIco}</span><span>${_esc(nd.name)}</span></span>` +
               `<span class="md-tail"><span class="chev">›</span></span>` +
             `</button>`;
           }
+          const leadTick = nd.inMutex
+            ? `<span class="qrf-menu-radio${nd.enabled ? ' on' : ''}"></span>`
+            : (nd.enabled ? '✓' : '');
           return `<button type="button" class="${meta.itemCls}${disCls}" data-qrf-idx="${idx}" data-qrf-rule="${_esc(nd.id)}"${whyAttr}>` +
-            `<span class="md-lead"><span class="md-tick">${nd.enabled ? '✓' : ''}</span><span>${_esc(nd.name)}</span></span>` +
+            `<span class="md-lead"><span class="md-tick">${leadTick}</span><span>${_esc(nd.name)}</span></span>` +
           `</button>`;
         }
 
@@ -1301,8 +1693,9 @@ window.QRFOLDER = (() => {
         }
 
         if(nd.kind === 'folder'){
+          const mtxIco = nd.isMutex ? mutexMenuIconHTML(nd._enabled > 0) : '';
           return `<div class="${meta.itemCls} qrf-mi-folder${disCls}" data-qrf-idx="${idx}" data-qrf-folder="${_esc(nd.path)}"${whyAttr}>` +
-            `<span class="${meta.tickCls}"></span>` +
+            `<span class="${meta.tickCls}">${mtxIco}</span>` +
             `<span class="rwsub-name">${_esc(nd.name)}</span>` +
             `<span class="chev">›</span>` +
           `</div>`;
@@ -1313,8 +1706,11 @@ window.QRFOLDER = (() => {
             `<span class="rwsub-name">${_esc(nd.label || nd.name)}</span>` +
           `</div>`;
         }
+        const tickInner = nd.inMutex
+          ? `<span class="qrf-menu-radio${nd.enabled ? ' on' : ''}"></span>`
+          : (nd.enabled ? '✓' : '');
         return `<div class="${meta.itemCls}${disCls}" data-qrf-idx="${idx}" data-qrf-rule="${_esc(nd.id)}"${whyAttr}>` +
-          `<span class="${meta.tickCls}">${nd.enabled ? '✓' : ''}</span>` +
+          `<span class="${meta.tickCls}">${tickInner}</span>` +
           `<span class="rwsub-name">${_esc(nd.name)}</span>` +
         `</div>`;
       }).join('');
@@ -1324,8 +1720,10 @@ window.QRFOLDER = (() => {
     if(anchorEl && anchorEl.classList){
       anchorEl.classList.add(meta.isMd ? 'on' : 'sub-open');
     }
-    _placeSubPanel(sub, anchorEl);
-    _cascadePanels[level] = { el: sub, anchor: anchorEl, nodes, meta };
+    const parentPanel = level > 0 ? _cascadePanels[level - 1] : null;
+    const preferredDir = (parentPanel && parentPanel.dir) ? parentPanel.dir : '';
+    const dir = _placeSubPanel(sub, anchorEl, preferredDir);
+    _cascadePanels[level] = { el: sub, anchor: anchorEl, nodes, meta, dir };
     if(window.LAYER && typeof LAYER.sync === 'function'){
       try{ LAYER.sync(); }catch(_e){}
     }
@@ -1388,11 +1786,31 @@ window.QRFOLDER = (() => {
               nd.enabled = !nd.enabled;
             }
             const tk = mi.querySelector('.' + meta.tickCls);
-            if(tk) tk.textContent = nd.enabled ? '✓' : '';
+            _setMenuTickDOM(tk, nd.enabled, !!nd.inMutex);
           }
         }
       });
     });
+  }
+
+  function _syncSubtreeEnabled(nodes, isEnabledById){
+    if(!Array.isArray(nodes)) return 0;
+    let enabled = 0;
+    for(let i = 0; i < nodes.length; i++){
+      const nd = nodes[i];
+      if(!nd) continue;
+      if(nd.kind === 'rule'){
+        const on = isEnabledById(nd.id);
+        if(typeof on === 'boolean') nd.enabled = on;
+        if(nd.enabled) enabled++;
+      } else if(nd.kind === 'folder'){
+        const cnt = _syncSubtreeEnabled(nd.children, isEnabledById);
+        nd._enabled = cnt;
+        nd.hasEnabled = cnt > 0;
+        enabled += cnt;
+      }
+    }
+    return enabled;
   }
 
   function syncCascadeRules(opts){
@@ -1403,6 +1821,11 @@ window.QRFOLDER = (() => {
       return;
     }
     const isEnabledById = typeof o.isEnabledById === 'function' ? o.isEnabledById : null;
+    if(isEnabledById){
+      _cascadePanels.forEach(p => {
+        if(p && p.nodes) _syncSubtreeEnabled(p.nodes, isEnabledById);
+      });
+    }
     _cascadePanels.forEach(p => {
       if(!p || !p.el || !p.el.isConnected) return;
       const meta = p.meta;
@@ -1417,9 +1840,15 @@ window.QRFOLDER = (() => {
           if(typeof on === 'boolean'){
             if(nd) nd.enabled = on;
             const tk = mi.querySelector('.' + meta.tickCls);
-            if(tk) tk.textContent = on ? '✓' : '';
+            _setMenuTickDOM(tk, on, !!(nd && nd.inMutex));
           }
         }
+      });
+      p.el.querySelectorAll('[data-qrf-folder]').forEach(mi => {
+        const idx = Number(mi.getAttribute('data-qrf-idx'));
+        const nd = p.nodes && p.nodes[idx];
+        const mtx = mi.querySelector('.qrf-menu-mutex-ico');
+        if(mtx && nd) mtx.classList.toggle('on', !!(nd._enabled > 0));
       });
     });
   }
@@ -1430,9 +1859,11 @@ window.QRFOLDER = (() => {
     const getId = o.getId || (r => r && r.id);
     const getName = o.getName || ((r, i) => (r && (r.name || r.urlPattern)) || ('#' + (i + 1)));
     const isEnabled = o.isEnabled || (r => r && r.enabled !== false);
+    const mutexSet = _toMutexSet(o.mutexSet || o.mutexFolders);
     const { roots, rootRules } = buildTreeNodes(folders, rules, { getFolder });
 
     function convertFolder(nd){
+      const isMutex = mutexSet.has(nd.path);
       const children = [];
       let total = 0;
       let enabled = 0;
@@ -1452,6 +1883,7 @@ window.QRFOLDER = (() => {
           rule: r,
           name: getName(r, idx),
           enabled: on,
+          inMutex: isMutex,
         });
       });
       const checkState = total === 0 ? 'none' : (enabled === total ? 'all' : (enabled === 0 ? 'none' : 'some'));
@@ -1459,6 +1891,8 @@ window.QRFOLDER = (() => {
         kind: 'folder',
         path: nd.path,
         name: nd.name,
+        isMutex,
+        inMutex: mutexSet.has(parent(nd.path)),
         checkState,
         _total: total,
         _enabled: enabled,
@@ -1566,6 +2000,15 @@ window.QRFOLDER = (() => {
     reorderSiblingFolder,
     moveRules,
     toggleFolderRules,
+    normalizeMutexFolders,
+    directSlotOf,
+    enforceMutexRules,
+    enableRulesWithMutex,
+    filterIncomingToMutex,
+    resolveMutexFolderActivateTargets,
+    mutexLastStore,
+    mutexBadgeHTML,
+    mutexMenuIconHTML,
     formatFolderOptions,
     collectExport,
     planImportFolders,

@@ -28,29 +28,32 @@ table.qlist-table tbody td{
   box-sizing:border-box;border-bottom:1px solid var(--divider);padding:0 12px;height:30px;font-weight:350;
   color:var(--fg-row);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;
   font-variant-numeric:tabular-nums;
+  transition:color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out);
 }
-table.qlist-table tbody tr{cursor:default;transition:background-color var(--m-micro) var(--ease-enter)}
+table.qlist-table tbody tr{cursor:default;background-repeat:no-repeat;transition:background-color var(--m-list-settle) var(--ql-ease-out)}
 table.qlist-table tbody tr:hover,table.qlist-table tbody tr.row-hover{background-color:transparent}
 table.qlist-table tbody tr.off,table.qlist-table tbody tr.off:hover{background-color:var(--bg-dis)}
 table.qlist-table tbody tr.off td:not(.qlist-pin-right){color:var(--fg-dis);background-color:transparent}
 /* 全站表格失焦态：
-   tbody 挂 .sel-dimmed 时，--tbl-sel-* 统一切换为「强调色+淡化」与左侧 3px 指示条 */
+   tbody 挂 .sel-dimmed 时，--tbl-sel-* 统一切换为 35% 主题淡底 + APCA 自动字色，与聚焦态 87% 叠底清晰分层（均无左侧强调条） */
+#flowBody.sel-dimmed,
 table.qlist-table tbody.sel-dimmed,
 .bptable tbody.sel-dimmed,
 .rwtable tbody.sel-dimmed,
 #qsRoot tbody.sel-dimmed{
-  --tbl-sel-bg:var(--list-sel);
-  --tbl-sel-press:var(--list-sel-press);
-  --tbl-sel-ink:var(--list-sel-ink);
-  --tbl-sel-ink-muted:var(--list-sel-ink-muted);
+  --tbl-sel-bg:var(--list-sel-dim);
+  --tbl-sel-press:var(--list-sel-dim-press);
+  --tbl-sel-ink:var(--list-sel-dim-ink);
+  --tbl-sel-ink-muted:var(--list-sel-dim-ink-muted);
   --tbl-sel-line:var(--list-sel-line);
-  --tbl-sel-bar:inset 3px 0 0 var(--accent);
+  --tbl-sel-bar:none;
+  --tbl-sel-fw:350;
 }
 table.qlist-table tbody tr.sel,table.qlist-table tbody tr.multi,
 table.qlist-table tbody tr.sel:hover,table.qlist-table tbody tr.multi:hover,
 table.qlist-table tbody tr.sel.off,table.qlist-table tbody tr.multi.off,
 table.qlist-table tbody tr.sel.off:hover,table.qlist-table tbody tr.multi.off:hover{background-color:var(--tbl-sel-bg)}
-table.qlist-table tbody tr.sel td:not(.qlist-pin-right),table.qlist-table tbody tr.multi td:not(.qlist-pin-right){background-color:transparent;color:var(--tbl-sel-ink);border-bottom-color:var(--tbl-sel-line);transition:color var(--m-micro) var(--ease-enter),border-bottom-color var(--m-micro) var(--ease-enter)}
+table.qlist-table tbody tr.sel td:not(.qlist-pin-right),table.qlist-table tbody tr.multi td:not(.qlist-pin-right){background-color:transparent;color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line);transition:color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out)}
 table.qlist-table tbody tr.sel .rwname,table.qlist-table tbody tr.multi .rwname,
 table.qlist-table tbody tr.sel .pat,table.qlist-table tbody tr.multi .pat,
 table.qlist-table tbody tr.sel td.bhv,table.qlist-table tbody tr.multi td.bhv,
@@ -60,14 +63,14 @@ table.qlist-table tbody tr.sel.off .rwname,table.qlist-table tbody tr.multi.off 
 table.qlist-table tbody tr.sel.off .pat,table.qlist-table tbody tr.multi.off .pat,
 table.qlist-table tbody tr.sel.off td.bhv,table.qlist-table tbody tr.multi.off td.bhv{color:var(--tbl-sel-ink-muted)}
 table.qlist-table tbody tr.sel td:first-child,table.qlist-table tbody tr.multi td:first-child{box-shadow:var(--tbl-sel-bar)}
-/* 聚焦实心高亮行内复选框 / 单选框：透明底 + 高对比描边与对勾/圆点，避免与强调色行底撞色或出现突兀黑块；失焦淡化态恢复常规配色 */
+/* 聚焦柔化高亮行内复选框 / 单选框：透明底 + 跟随 --tbl-sel-ink 高对比描边与对勾/圆点，失焦淡化态恢复常规配色 */
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"],
 table.qlist-table tbody:not(.sel-dimmed) tr.multi input[type="checkbox"],
 .bptable tbody:not(.sel-dimmed) tr.sel input[type="checkbox"],
 .bptable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"],
 .rwtable tbody:not(.sel-dimmed) tr.sel input[type="checkbox"],
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]{
-  background:transparent;border-color:color-mix(in srgb, var(--accent-ink) 68%, transparent);
+  background:transparent;border-color:color-mix(in srgb, var(--tbl-sel-ink) 74%, transparent);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:not(:disabled):hover,
 table.qlist-table tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:not(:disabled):hover,
@@ -75,7 +78,7 @@ table.qlist-table tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:not(:di
 .bptable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:not(:disabled):hover,
 .rwtable tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:not(:disabled):hover,
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:not(:disabled):hover{
-  border-color:var(--accent-ink);
+  border-color:var(--tbl-sel-ink);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:checked,
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:indeterminate,
@@ -89,7 +92,7 @@ table.qlist-table tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:indeter
 .rwtable tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:indeterminate,
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:checked,
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:indeterminate{
-  background:transparent;border-color:var(--accent-ink);
+  background:transparent;border-color:var(--tbl-sel-ink);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:checked::after,
 table.qlist-table tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:indeterminate::after,
@@ -103,19 +106,19 @@ table.qlist-table tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:indeter
 .rwtable tbody:not(.sel-dimmed) tr.sel input[type="checkbox"]:indeterminate::after,
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:checked::after,
 .rwtable tbody:not(.sel-dimmed) tr.multi input[type="checkbox"]:indeterminate::after{
-  background-color:var(--accent-ink);
+  background-color:var(--tbl-sel-ink);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel .sslradio,
 table.qlist-table tbody:not(.sel-dimmed) tr.multi .sslradio{
-  border-color:color-mix(in srgb, var(--accent-ink) 68%, transparent);
+  border-color:color-mix(in srgb, var(--tbl-sel-ink) 74%, transparent);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel .sslradio.on,
 table.qlist-table tbody:not(.sel-dimmed) tr.multi .sslradio.on{
-  border-color:var(--accent-ink);
+  border-color:var(--tbl-sel-ink);
 }
 table.qlist-table tbody:not(.sel-dimmed) tr.sel .sslradio.on::after,
 table.qlist-table tbody:not(.sel-dimmed) tr.multi .sslradio.on::after{
-  background:var(--accent-ink);
+  background:var(--tbl-sel-ink);
 }
 /* 右侧锁定操作列：sticky right:0 常驻可视 + 紧凑内边距防按钮裁切 + 溢滚左阴影 */
 table.qlist-table thead th.qlist-pin-right{
@@ -125,9 +128,9 @@ table.qlist-table thead th.qlist-pin-right{
 }
 table.qlist-table thead th.qlist-pin-right:hover{background-color:var(--th-hover)}
 table.qlist-table tbody td.qlist-pin-right{
-  position:sticky;right:0;z-index:2;background-color:var(--bg);
+  position:sticky;right:0;z-index:2;background-color:var(--bg);background-repeat:no-repeat;
   padding:0 8px;text-overflow:clip;white-space:nowrap;
-  box-shadow:none;transition:background-color var(--m-base) var(--ease-enter),color var(--m-micro) var(--ease-enter);
+  box-shadow:none;transition:background-color var(--m-list-settle) var(--ql-ease-out),color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out);
 }
 body.motion-reduced #flowBody tr:not(.vpad),body.motion-reduced table.qlist-table tbody tr,body.motion-reduced table.qlist-table tbody td.qlist-pin-right,body.motion-reduced .rwtable tr.frow,body.motion-reduced .bptable tbody tr,body.motion-reduced .work-item,body.motion-reduced .hist-batch,body.motion-reduced .ai-hist-item{transition:none !important}
 table.qlist-table tbody td.qlist-pin-right button{white-space:nowrap;flex-shrink:0}
@@ -138,7 +141,7 @@ table.qlist-table tbody td.qlist-pin-right .btn.sm{
   height:22px;padding:0 7px;border:1px solid transparent;border-radius:var(--r-sm);
   background:transparent;color:var(--accent-text);font:inherit;font-size:var(--fs-1);font-weight:400;line-height:1.35;
   cursor:pointer;white-space:nowrap;vertical-align:middle;
-  transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter);
+  transition:background-color var(--m-list-settle) var(--ql-ease-out),color var(--m-list-settle) var(--ql-ease-out);
 }
 table.qlist-table tbody td.qlist-pin-right .qlist-act-btn:not(:disabled):hover,
 table.qlist-table tbody td.qlist-pin-right .btn.sm:not(:disabled):hover{
@@ -158,7 +161,7 @@ table.qlist-table tbody:not(.sel-dimmed) tr.focus td.qlist-pin-right .qlist-act-
 table.qlist-table tbody:not(.sel-dimmed) tr.sel td.qlist-pin-right .btn.sm,
 table.qlist-table tbody:not(.sel-dimmed) tr.multi td.qlist-pin-right .btn.sm,
 table.qlist-table tbody:not(.sel-dimmed) tr.focus td.qlist-pin-right .btn.sm{
-  color:var(--accent-ink);
+  color:var(--tbl-sel-ink);
 }
 table.qlist-table tbody tr.sel td.qlist-pin-right .qlist-act-btn:not(:disabled):hover,
 table.qlist-table tbody tr.multi td.qlist-pin-right .qlist-act-btn:not(:disabled):hover,
@@ -188,13 +191,64 @@ table.qlist-table tbody tr.off td.qlist-pin-right{background-color:var(--bg-dis)
 table.qlist-table tbody tr.sel td.qlist-pin-right,
 table.qlist-table tbody tr.multi td.qlist-pin-right,
 table.qlist-table tbody tr.sel.off td.qlist-pin-right,
-table.qlist-table tbody tr.multi.off td.qlist-pin-right{background-color:var(--tbl-sel-bg)}
-table.qlist-table tbody tr:not(.sel):not(.multi):not(.focus):active:hover:not(:has(input:active,button:active)){background-color:var(--btn-press) !important}
-table.qlist-table tbody tr:not(.sel):not(.multi):not(.focus):active:hover:not(:has(input:active,button:active)) td.qlist-pin-right{background-color:var(--btn-press) !important}
-table.qlist-table tbody tr.sel:active:hover:not(:has(input:active,button:active)),
-table.qlist-table tbody tr.multi:active:hover:not(:has(input:active,button:active)){background-color:var(--tbl-sel-press) !important}
-table.qlist-table tbody tr.sel:active:hover:not(:has(input:active,button:active)) td.qlist-pin-right,
-table.qlist-table tbody tr.multi:active:hover:not(:has(input:active,button:active)) td.qlist-pin-right{background-color:var(--tbl-sel-press) !important}
+table.qlist-table tbody tr.multi.off td.qlist-pin-right{background-color:var(--tbl-sel-bg);border-bottom-color:var(--tbl-sel-line)}
+/* 全站调试/数据表格按压点击点宽羽化淡灰柔光与同频过渡（唯一真源，标注见 docs/ui/UI-基础控件与动效规范.md）：
+   标准档按下由 qlist.js 以点击坐标驱动 --ql-r/--ql-op 宽羽化淡灰柔光（不闪原字）；
+   节能档关闭径向柔光改走快进淡灰/加深底色；减弱档瞬间切换；虚拟滚动复用与键盘连发由 .ql-no-trans 静音。 */
+:is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-glow-on{
+  background-image:radial-gradient(
+    circle at var(--ql-x) var(--ql-y),
+    color-mix(in srgb, var(--ql-active-glow) calc(var(--ql-op) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--ql-active-glow) calc(var(--ql-op) * 100%), transparent) max(0px, calc(var(--ql-r) - var(--ql-feather))),
+    transparent var(--ql-r)
+  );
+}
+table.qlist-table tbody > tr.ql-glow-on td.qlist-pin-right{
+  background-image:radial-gradient(
+    circle at var(--ql-pin-x) var(--ql-y),
+    color-mix(in srgb, var(--ql-active-glow) calc(var(--ql-op) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--ql-active-glow) calc(var(--ql-op) * 100%), transparent) max(0px, calc(var(--ql-r) - var(--ql-feather))),
+    transparent var(--ql-r)
+  );
+}
+body.motion-eco :is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-glow-on,
+body.motion-eco table.qlist-table tbody > tr.ql-glow-on td.qlist-pin-right,
+body.motion-reduced :is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-glow-on,
+body.motion-reduced table.qlist-table tbody > tr.ql-glow-on td.qlist-pin-right{
+  background-image:none;
+}
+:is(body.motion-eco, body.motion-reduced) :is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-pressing:not(.sel):not(.multi):not(.focus),
+:is(body.motion-eco, body.motion-reduced) table.qlist-table tbody > tr.ql-pressing:not(.sel):not(.multi):not(.focus) td.qlist-pin-right{
+  background-color:var(--ql-eco-press-bg);
+  transition-duration:var(--m-list-press);
+  transition-timing-function:var(--ql-ease-in);
+}
+:is(body.motion-eco, body.motion-reduced) :is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) > tr.ql-pressing:is(.sel, .multi, .focus),
+:is(body.motion-eco, body.motion-reduced) table.qlist-table tbody > tr.ql-pressing:is(.sel, .multi, .focus) td.qlist-pin-right{
+  background-color:var(--tbl-sel-press);
+  transition-duration:var(--m-list-press);
+  transition-timing-function:var(--ql-ease-in);
+}
+/* 虚拟滚动复用帧 / 键盘长按连发静音护栏 */
+.ql-no-trans,
+.ql-no-trans tr,
+.ql-no-trans td,
+.ql-no-trans .fico,
+.ql-no-trans .qlist-badge,
+.ql-no-trans .qlist-tag,
+.ql-no-trans .qlist-tag-outline,
+.ql-no-trans .qlist-act-btn,
+.ql-no-trans input[type="checkbox"]{transition:none !important} /* ssot-allow: 虚拟滚动与键盘连发当帧静音护栏 */
+/* 行内徽章、图标与控件常态补齐同频过渡，确保聚焦/失焦/退选与行底同步变色 */
+:is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) :is(.qlist-badge, .rw-tag-direct, .org-badge, .qlist-tag, .rp-mark, .gw-tag, .qs-phase-badge, .qs-filter-badge, .qlist-tag-outline){
+  transition:background-color var(--m-list-settle) var(--ql-ease-out),color var(--m-list-settle) var(--ql-ease-out),border-color var(--m-list-settle) var(--ql-ease-out),box-shadow var(--m-list-settle) var(--ql-ease-out);
+}
+:is(#flowBody, table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) :is(.qrf-mutex-badge, .u-purple, .app-ico-fb-wrap, .pb-type-link, .u-fg3, .u-fg3-ml6, .ssllock, .rwname, .pat, .fi){
+  transition:color var(--m-list-settle) var(--ql-ease-out);
+}
+:is(table.qlist-table tbody, .bptable tbody, .rwtable tbody, #qsRoot tbody) :is(input[type="checkbox"], .sslradio){
+  transition:background-color var(--m-list-settle) var(--ql-ease-out),border-color var(--m-list-settle) var(--ql-ease-out);
+}
 table.qlist-table.qlist-rshadow thead th.qlist-pin-right{
   box-shadow:var(--pin-rshadow),-1px 0 0 var(--th-line);
 }
@@ -227,13 +281,10 @@ table.qlist-table.qlist-table th.c-mt,table.qlist-table.qlist-table td.c-mt{
   display:inline-block;margin-left:8px;padding:0 6px;height:18px;line-height:18px;border-radius:9px;
   background:var(--accent-a15);color:var(--accent-text);font-size:var(--fs-0);vertical-align:1px;
 }
-table.qlist-table tbody tr.sel .qlist-badge,table.qlist-table tbody tr.multi .qlist-badge{
-  background:transparent;color:var(--tbl-sel-ink);box-shadow:inset 0 0 0 1px currentColor;
-}
 /* 列表行 Pointer 实时排序状态（对齐首页页签实体浮起跟手与文件夹中部放入高亮） */
 table.qlist-table tbody.qrf-reordering tr:hover{background:transparent}
 table.qlist-table tbody tr.qrf-dragging{
-  position:relative;z-index:var(--z-local);background:var(--bg2);
+  position:relative;z-index:var(--z-local);background-color:var(--bg2);background-image:none;
   box-shadow:var(--sh-2);pointer-events:none;will-change:transform;
 }
 table.qlist-table tbody tr.qrf-dragging.sel{background:var(--list-sel)}
@@ -252,3 +303,94 @@ table.qlist-table tbody tr.qrf-drop-into > td{background:var(--accent-a15);box-s
 .qrf-d4{padding-left:64px}
 .qrf-d5{padding-left:80px}
 .qrf-d6{padding-left:96px}
+/* 互斥文件夹直属子项的单选外观（高出 :where(input[type="checkbox"]) 一级特异性，无需 !important） */
+input[type="checkbox"].rwchk.qrf-radio{
+  border-radius:var(--r-pill);
+}
+input[type="checkbox"].rwchk.qrf-radio:checked,
+input[type="checkbox"].rwchk.qrf-radio:indeterminate{
+  background:transparent;
+  border-color:var(--accent);
+}
+input[type="checkbox"].rwchk.qrf-radio::after{
+  inset:3px;
+  border-radius:var(--r-pill);
+  background-color:var(--accent);
+  -webkit-mask:none;
+  mask:none;
+  transform:scale(.2);
+}
+input[type="checkbox"].rwchk.qrf-radio:checked::after{
+  opacity:1;
+  transform:scale(1);
+}
+input[type="checkbox"].rwchk.qrf-radio:indeterminate::after{
+  inset:5px 3px;
+  border-radius:var(--r-pill);
+  background-color:var(--accent);
+  -webkit-mask:none;
+  mask:none;
+  opacity:1;
+  transform:scale(1);
+}
+/* 互斥文件夹行小型单选徽标（SVG 同心圆保证各 DPI 居中；置于文件夹前预留槽位 .rw-foldind 中，不挤动图标与名称对齐） */
+.qrf-mutex-badge{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  width:12px;height:12px;color:var(--fg3);opacity:.68;
+}
+.qrf-mutex-badge svg{display:block;width:12px;height:12px}
+.qrf-mutex-badge.on{
+  color:var(--accent);opacity:1;
+}
+.rwtable .rw-foldind > .qrf-mutex-badge{
+  position:absolute;left:-5px;top:2px;
+}
+/* 全站可选表格聚焦选中行内高对比适配（唯一真源）：
+   聚焦态行底为 87% 主题叠底 var(--list-sel-solid)，行内带主题色/彩色/弱灰的徽章、图标、互斥单选与链接
+   统一走 APCA 高对比字色（--tbl-sel-ink / 停用行 --tbl-sel-ink-muted），避免 17 套主题色下被底色吃色或对比度跌破 3:1；
+   失焦态（tbody.sel-dimmed）退回 35% 主题淡底 --list-sel-dim + --list-sel-dim-ink，自动恢复常规语义色。
+   后续新增行内无边框/有边框徽章优先直接挂 .qlist-tag / .qlist-tag-outline。 */
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr:is(.sel, .multi, .focus) :is(.qlist-badge, .rw-tag-direct, .org-badge, .qlist-tag){
+  background:color-mix(in srgb, var(--tbl-sel-ink) 10%, transparent);
+  color:var(--tbl-sel-ink);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--tbl-sel-ink) 34%, transparent);
+}
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr.off:is(.sel, .multi, .focus) :is(.qlist-badge, .rw-tag-direct, .org-badge, .qlist-tag){
+  background:color-mix(in srgb, var(--tbl-sel-ink) 7%, transparent);
+  color:var(--tbl-sel-ink-muted);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--tbl-sel-ink-muted) 38%, transparent);
+}
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr:is(.sel, .multi, .focus) :is(.rp-mark, .gw-tag, .qs-phase-badge, .qs-filter-badge, .qlist-tag-outline){
+  background:color-mix(in srgb, var(--tbl-sel-ink) 10%, transparent);
+  color:var(--tbl-sel-ink);
+  border-color:color-mix(in srgb, var(--tbl-sel-ink) 34%, transparent);
+}
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr.off:is(.sel, .multi, .focus) :is(.rp-mark, .gw-tag, .qs-phase-badge, .qs-filter-badge, .qlist-tag-outline){
+  background:color-mix(in srgb, var(--tbl-sel-ink) 7%, transparent);
+  color:var(--tbl-sel-ink-muted);
+  border-color:color-mix(in srgb, var(--tbl-sel-ink-muted) 38%, transparent);
+}
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr:is(.sel, .multi, .focus) :is(.qrf-mutex-badge.on, .u-purple, .app-ico-fb-wrap, .pb-type-link){
+  color:var(--tbl-sel-ink);
+  opacity:1;
+}
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr:is(.sel, .multi, .focus) .qrf-mutex-badge:not(.on),
+:is(#flowBody, table.qlist-table tbody):not(.sel-dimmed) > tr.off:is(.sel, .multi, .focus) :is(.qrf-mutex-badge, .u-purple, .pb-type-link){
+  color:var(--tbl-sel-ink-muted);
+  opacity:1;
+}
+:is(#flowBody, table.qlist-table tbody) > tr:is(.sel, .multi, .focus) :is(.u-fg3, .u-fg3-ml6, .ssllock){
+  color:var(--tbl-sel-ink-muted);
+}
+#flowBody.sel-dimmed > tr:is(.sel, .multi) .app-ico-fb-wrap{
+  color:var(--list-sel-dim-ink);
+}
+table.qlist-table tbody:not(.sel-dimmed) > tr:is(.sel, .multi, .focus) input[type="checkbox"].rwchk.qrf-radio:checked,
+table.qlist-table tbody:not(.sel-dimmed) > tr:is(.sel, .multi, .focus) input[type="checkbox"].rwchk.qrf-radio:indeterminate{
+  background:transparent;
+  border-color:var(--tbl-sel-ink);
+}
+table.qlist-table tbody:not(.sel-dimmed) > tr:is(.sel, .multi, .focus) input[type="checkbox"].rwchk.qrf-radio:checked::after,
+table.qlist-table tbody:not(.sel-dimmed) > tr:is(.sel, .multi, .focus) input[type="checkbox"].rwchk.qrf-radio:indeterminate::after{
+  background-color:var(--tbl-sel-ink);
+}

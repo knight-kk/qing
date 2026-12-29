@@ -21,9 +21,9 @@ var BODYCTX = (function(){
     var caret = document.caretRangeFromPoint(e.clientX, e.clientY);
     if(!caret || caret.startContainer.nodeType !== Node.TEXT_NODE) return null;
     var node = caret.startContainer, host = node.parentElement;
-    if(!field && (!e.target || !e.target.closest || !e.target.closest('.rawtext, .jcontent, .hxbytes, .hxascii, .plain-pre, .vbody-allsel-plain'))) return null;
-    if(!host || !pane.contains(host) || (!field && !host.closest('.rawtext, .jcontent, .hxbytes, .hxascii, .plain-pre, .vbody-allsel-plain'))) return null;
-    if(host.closest('.rh-binary, .rh-oversize, .vbody-foldsum')) return null;
+    if(!field && (!e.target || !e.target.closest || !e.target.closest('.rawtext, .jcontent, .hxbytes, .hxascii, .plain-pre, .vbody-allsel-plain, .cm-content'))) return null;
+    if(!host || !pane.contains(host) || (!field && !host.closest('.rawtext, .jcontent, .hxbytes, .hxascii, .plain-pre, .vbody-allsel-plain, .cm-content'))) return null;
+    if(host.closest('.rh-binary, .rh-oversize, .vbody-foldsum, .cm-gutters, .cm-foldPlaceholder')) return null;
     var text = node.data, positions = [caret.startOffset, caret.startOffset - 1];
     for(var i = 0; i < positions.length; i++){
       var at = positions[i];
@@ -42,13 +42,30 @@ var BODYCTX = (function(){
   }
   function selectedAt(pane, hit){
     try{
+      if(window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function'){
+        var cmCtrl = window.QDetailCM.ctrlOf(pane);
+        if(cmCtrl && cmCtrl.isAllSelected()) return cmCtrl.getDocText();
+      }
       var sel = window.getSelection();
       if(!sel || sel.isCollapsed || !sel.rangeCount) return '';
       var r = sel.getRangeAt(0);
       if(!pane.contains(r.startContainer) || !pane.contains(r.endContainer)) return '';
       if(r.comparePoint(hit.node, hit.offset) !== 0 || r.comparePoint(hit.node, hit.offset + 1) !== 0) return '';
+      if(window.QSELSCOPE && typeof window.QSELSCOPE.getCleanSelectionText === 'function'){
+        return window.QSELSCOPE.getCleanSelectionText(sel);
+      }
       return String(sel);
     }catch(e){ return ''; }
+  }
+  function hexViewerSelectedAt(pane, target){
+    if(!target || !target.closest) return '';
+    var cell = target.closest('[data-bi]');
+    if(!cell || !pane.contains(cell)) return '';
+    var wrap = cell.closest('.qd-hex-wrap');
+    if(!wrap || !wrap._qdHexSel || !wrap._qdHexSel.hasSelection()) return '';
+    var bi = Number(cell.getAttribute('data-bi'));
+    if(!isFinite(bi) || !wrap._qdHexSel.isByteSelected(bi)) return '';
+    return wrap._qdHexSel.getSelectionText() || '';
   }
   function fieldAt(e, p, f, tab){
     var target = e.target;
@@ -255,12 +272,18 @@ var BODYCTX = (function(){
       if(!img || !p.el.contains(img) || !img.complete || !img.naturalWidth) return;
     }else{
       hit = textHit(e, p.el);
-      if(!hit) return;
+      if(!hit){
+        var cmFallback = (window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function') ? window.QDetailCM.ctrlOf(p.el) : null;
+        if(!cmFallback || !e.target || !e.target.closest || !e.target.closest('.cm-scroller')) return;
+      }
     }
     e.preventDefault();
     e.stopPropagation();
+    var cmCtrlCtx = (!field && window.QDetailCM && typeof window.QDetailCM.ctrlOf === 'function') ? window.QDetailCM.ctrlOf(p.el) : null;
+    var cmSelText = (cmCtrlCtx && cmCtrlCtx.isAllSelected()) ? cmCtrlCtx.getDocText() : '';
+    var selText = field ? field.selected : (cmSelText || hexViewerSelectedAt(p.el, e.target) || (hit ? selectedAt(p.el, hit) : ''));
     open(e.clientX, e.clientY, { side:p.side, tab:tab, view:view, flow:f,
-      image:image, field:field, selected:field ? field.selected : (hit ? selectedAt(p.el, hit) : '') });
+      image:image, field:field, selected:selText });
   }, true);
   return { open:open, keyboard:keyboard, restoreFocus:restoreFocus, captureRepaintFocus:captureRepaintFocus, isOpen:function(){ var m = menuEl(); return !!(m && m.classList.contains('show')); } };
 })();

@@ -63,10 +63,14 @@ const RW_FOLDER_ICO_OPEN   = qSvg('ic_action_folder_expand');
 const RW_FOLDER_ICO = RW_FOLDER_ICO_CLOSED;
 function RW_FOLDER_ICO_FOR(open){ return open ? RW_FOLDER_ICO_OPEN : RW_FOLDER_ICO_CLOSED; }
 
+const RW_MUTEX_LAST_KEY = 'qing.rw.mutexLast';
+
 // rwEnsureState 懒初始化：不改 state 定义处，避免与其它分支的字段新增互相踩。
 function rwEnsureState(){
   if(!Array.isArray(state.rwFolders)) state.rwFolders = [];
   if(window.QRFOLDER) state.rwFolders = QRFOLDER.ensureAncestors(state.rwFolders);
+  if(!Array.isArray(state.rwMutexFolders)) state.rwMutexFolders = [];
+  if(window.QRFOLDER) state.rwMutexFolders = QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, state.rwFolders);
   if(!(state.rwOpen instanceof Set)) state.rwOpen = new Set();
   if(typeof state.rwEnabled !== 'boolean') state.rwEnabled = true;
   if(typeof state.rwSearch !== 'string') state.rwSearch = '';
@@ -74,6 +78,11 @@ function rwEnsureState(){
   if(!(state.rwSel instanceof Set)) state.rwSel = new Set();
   if(typeof state.rwAnchor !== 'string') state.rwAnchor = '';
   if(!(state.rwSelF instanceof Set)) state.rwSelF = new Set();
+}
+
+function rwIsMutexFolder(f){
+  const fp = window.QRFOLDER ? QRFOLDER.norm(f) : String(f || '');
+  return !!(fp && Array.isArray(state.rwMutexFolders) && state.rwMutexFolders.indexOf(fp) >= 0);
 }
 
 function rwFind(id){ return (state.rules || []).find(r => r && r.id === id) || null; }
@@ -107,7 +116,7 @@ const RW_BHV_NAME = {
 
 // 规则行：名称列内 = (缩进占位) + 勾选框(行选中) + 名字。
 // 注意规则行**没有图标**（图里就是这样），编辑走双击 / 右键菜单。
-function rwRowHTML(r, idx, depth){
+function rwRowHTML(r, idx, depth, inMutex){
   const sm = ruleSummary(r);
   const on = r.enabled !== false;
   const sel = state.rwSel.has(r.id);
@@ -125,9 +134,10 @@ function rwRowHTML(r, idx, depth){
   const remarkHTML = remarkOneLine
     ? `<span class="rwremark" data-tip="${esc(remarkRaw)}">${esc(remarkOneLine)}</span>`
     : '';
+  const chkCls = inMutex ? 'rwchk qrf-radio' : 'rwchk';
   return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}${remarkOneLine ? ' has-remark' : ''}" data-id="${esc(r.id)}">
 
-    <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-act="sel" ${on ? 'checked' : ''}></td>
+    <td class="c-chk qlist-chk"><input type="checkbox" class="${chkCls}" data-act="sel" ${on ? 'checked' : ''}></td>
     <td><div class="nm${dCls ? ' ' + dCls : ''}${remarkOneLine ? ' has-remark' : ''}">
       <span class="rw-foldind"></span><span class="rw-nm-col"><span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span>${remarkHTML}</span></div></td>
     <td class="pat">${mtPre}${pat}</td>
@@ -258,6 +268,7 @@ function renderRules(opts){
     rules: state.rules,
     getFolder: rwFolderOf,
     openSet: state.rwOpen,
+    mutexFolders: state.rwMutexFolders,
     query: q,
     matchRule: (r, kw) => rwRuleMatchesSearch(r, kw),
   }) : [];
@@ -266,16 +277,20 @@ function renderRules(opts){
   treeRows.forEach(item => {
     if(item.kind === 'folder'){
       const dCls = QRFOLDER.depthClass(item.depth);
-      const allOn = item.checkState === 'all';
-      html += `<tr class="folder${state.rwSelF.has(item.path) ? ' sel' : ''}" data-folder="${esc(item.path)}" data-chk="${item.checkState}">
-        <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-grp="1" ${allOn ? 'checked' : ''}></td>
+      const isMtx = !!item.isMutex;
+      const isChk = isMtx ? (item.enabledRuleCount > 0) : (item.checkState === 'all');
+      const chkState = isMtx ? (isChk ? 'all' : 'none') : item.checkState;
+      const chkCls = item.inMutex ? 'rwchk qrf-radio' : 'rwchk';
+      const badge = isMtx ? QRFOLDER.mutexBadgeHTML(QI18N.t('rl.mutex_badge_tip'), item.enabledRuleCount > 0) : '';
+      html += `<tr class="folder${state.rwSelF.has(item.path) ? ' sel' : ''}" data-folder="${esc(item.path)}" data-chk="${chkState}">
+        <td class="c-chk qlist-chk"><input type="checkbox" class="${chkCls}" data-grp="1" ${isChk ? 'checked' : ''}></td>
         <td><div class="nm${dCls ? ' ' + dCls : ''}">
-          <span class="rw-foldind"></span>
+          <span class="rw-foldind">${badge}</span>
           <span class="rwico">${RW_FOLDER_ICO_FOR(item.open)}</span>
           <span class="rwname">${esc(item.name)}</span>
         </div></td><td></td><td></td></tr>`;
     } else {
-      html += rwRowHTML(item.rule, state.rules.indexOf(item.rule), item.depth);
+      html += rwRowHTML(item.rule, state.rules.indexOf(item.rule), item.depth, !!item.inMutex);
     }
   });
 
@@ -444,6 +459,8 @@ async function rwLoadConfig(opts){
         const d = await r.json();
         state.rwEnabled = d.enabled !== false;
         state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
+        state.rwMutexFolders = Array.isArray(d.mutexFolders) ? d.mutexFolders.slice() : [];
+        if(window.QRFOLDER) state.rwMutexFolders = QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, state.rwFolders);
         state.rwCfgLoaded = true; // 载入成功才允许 rwSaveConfig 写回
         if(!_rwCfgSaving && !_rwCfgDirty) _rwCfgConfirmed = !!state.rwEnabled;
         const m = document.getElementById('rwMenu');
@@ -466,7 +483,7 @@ async function rwSaveConfig(){
   try{
     const r = await coreFetch(CORE + '/api/rewrite/config', {
       method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ enabled: !!state.rwEnabled, folders: state.rwFolders }),
+      body: JSON.stringify({ enabled: !!state.rwEnabled, folders: state.rwFolders, mutexFolders: state.rwMutexFolders }),
     });
     // （需求3）：总开关的变更也要广播
     // —— syncRules 只覆盖单条规则，总开关走的是这里。
@@ -499,6 +516,8 @@ async function rwReloadAll(opts){
       const d = await cr.json();
       state.rwEnabled = d.enabled !== false;
       state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
+      state.rwMutexFolders = Array.isArray(d.mutexFolders) ? d.mutexFolders.slice() : [];
+      if(window.QRFOLDER) state.rwMutexFolders = QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, state.rwFolders);
       state.rwCfgLoaded = true;
       if(!_rwCfgSaving && !_rwCfgDirty) _rwCfgConfirmed = !!state.rwEnabled;
     }catch(e){}
@@ -536,6 +555,15 @@ function rwCtxSyncDOM(){
     else el.removeAttribute('data-why');
     const chev = el.querySelector('.chev');
     if(chev) chev.textContent = locked ? '' : '›';
+    const fp = el.getAttribute('data-gsub') || '';
+    const mtx = el.querySelector('.qrf-menu-mutex-ico');
+    if(mtx && fp && window.QRFOLDER){
+      const hasOn = rules.some(r => {
+        const rf = rwFolderOf(r);
+        return rf && QRFOLDER.isSameOrDescendant(rf, fp) && r.enabled !== false;
+      });
+      mtx.classList.toggle('on', hasOn);
+    }
   });
   m.querySelectorAll('.mi[data-rtoggle]').forEach(el => {
     el.classList.toggle('dis', locked);
@@ -654,10 +682,13 @@ function rwRenameFolder(f){
       const res = QRFOLDER.renameFolder(state.rwFolders, state.rules, f, name, {
         openSet: state.rwOpen,
         selSet: state.rwSelF,
+        mutexFolders: state.rwMutexFolders,
+        mutexLastKey: RW_MUTEX_LAST_KEY,
       });
       if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
       if(res.newPath === f) return;
       state.rwFolders = res.folders;
+      if(Array.isArray(res.mutexFolders)) state.rwMutexFolders = res.mutexFolders;
       renderRules(); await rwSaveConfig(); await syncRules();
       toast(QI18N.t('rl.renamed_to', { name: res.newPath }));
       return;
@@ -691,9 +722,11 @@ async function rwDeleteFolder(f){
   if(window.QRFOLDER){
     const res = QRFOLDER.deleteFolder(state.rwFolders, state.rules, f, {
       getFolder: rwFolderOf, openSet: state.rwOpen, selSet: state.rwSelF,
+      mutexFolders: state.rwMutexFolders, mutexLastKey: RW_MUTEX_LAST_KEY,
     });
     state.rwFolders = res.folders;
     state.rules = res.rules;
+    if(Array.isArray(res.mutexFolders)) state.rwMutexFolders = res.mutexFolders;
   } else {
     state.rules = (state.rules || []).filter(r => rwFolderOf(r) !== f);
     state.rwFolders = state.rwFolders.filter(x => x !== f);
@@ -716,9 +749,11 @@ async function rwDeleteSel(ctx){
   if(window.QRFOLDER){
     const res = QRFOLDER.deleteSelection(state.rwFolders, state.rules, folders, ids, {
       getFolder: rwFolderOf, openSet: state.rwOpen, selSet: state.rwSelF,
+      mutexFolders: state.rwMutexFolders, mutexLastKey: RW_MUTEX_LAST_KEY,
     });
     state.rwFolders = res.folders;
     state.rules = res.rules;
+    if(Array.isArray(res.mutexFolders)) state.rwMutexFolders = res.mutexFolders;
     ids.forEach(i => state.rwSel.delete(i));
   } else {
     if(folders.length){
@@ -759,9 +794,15 @@ async function rwMoveFolderToParent(srcFolder, destParent, ref){
     ...(ref || {}),
     openSet: state.rwOpen,
     selSet: state.rwSelF,
+    mutexFolders: state.rwMutexFolders,
+    mutexLastKey: RW_MUTEX_LAST_KEY,
   });
   if(!res.ok){ if(res.errKey) toast(QI18N.t(res.errKey)); return; }
   state.rwFolders = res.folders;
+  if(Array.isArray(res.mutexFolders)) state.rwMutexFolders = res.mutexFolders;
+  if(res.newPath !== srcFolder && destParent){
+    QRFOLDER.enforceMutexRules(state.rwMutexFolders, state.rules, { getFolder: rwFolderOf });
+  }
   renderRules(); await rwSaveConfig(); await syncRules();
   if(res.newPath !== srcFolder){
     const destName = destParent ? ('「' + destParent + '」') : QI18N.t('rl.root_dir');
@@ -796,13 +837,20 @@ async function rwMoveToFolder(idsOrId, folder, ref){
   } else {
     toMove.forEach(r => { r.folder = dest; });
   }
+  let autoDisCount = 0;
+  if(window.QRFOLDER && toMove.length && dest){
+    const fRes = QRFOLDER.filterIncomingToMutex(state.rwMutexFolders, state.rules, toMove, dest, { getFolder: rwFolderOf });
+    autoDisCount = fRes.autoDisabled.length;
+  }
   if(dest){
     if(window.QRFOLDER) QRFOLDER.ancestors(dest).forEach(a => state.rwOpen.add(a));
     state.rwOpen.add(dest);
   }
   renderRules();
   await syncRules();
-  if(toMove.length){
+  if(autoDisCount > 0){
+    toast(QI18N.t('rl.mutex_move_disabled', { n: autoDisCount, dest: destName }));
+  } else if(toMove.length){
     if(targets.length === 1){
       toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
     } else {
@@ -812,6 +860,7 @@ async function rwMoveToFolder(idsOrId, folder, ref){
 }
 
 async function rwSetFolderEnabled(folder, on){
+  rwEnsureState();
   let targets = [];
   if(window.QRFOLDER){
     targets = (state.rules || []).filter(r => r && QRFOLDER.isSameOrDescendant(rwFolderOf(r), folder));
@@ -819,12 +868,75 @@ async function rwSetFolderEnabled(folder, on){
     targets = (state.rules || []).filter(r => rwFolderOf(r) === folder);
   }
   if(!targets.length){ toast(QI18N.t('rl.folder_no_rules')); renderRules(); return; }
-  const prev = targets.map(r => [r, r.enabled !== false]);
-  targets.forEach(r => { r.enabled = on; });
-  renderRules();
+  const prev = (state.rules || []).map(r => [r, r.enabled !== false]);
+  if(on && window.QRFOLDER){
+    if(rwIsMutexFolder(folder)){
+      const lastSlot = QRFOLDER.mutexLastStore.get(RW_MUTEX_LAST_KEY, folder);
+      const pick = QRFOLDER.resolveMutexFolderActivateTargets(folder, state.rwFolders, state.rules, lastSlot, { getFolder: rwFolderOf });
+      if(!pick.rules.length){ toast(QI18N.t('rl.folder_no_rules')); renderRules(); return; }
+      QRFOLDER.enableRulesWithMutex(state.rwMutexFolders, state.rules, pick.rules, { getFolder: rwFolderOf, mutexLastKey: RW_MUTEX_LAST_KEY });
+    } else {
+      QRFOLDER.enableRulesWithMutex(state.rwMutexFolders, state.rules, targets, { getFolder: rwFolderOf, mutexLastKey: RW_MUTEX_LAST_KEY });
+    }
+  } else {
+    if(!on && window.QRFOLDER && rwIsMutexFolder(folder)){
+      QRFOLDER.mutexLastStore.rememberActive(RW_MUTEX_LAST_KEY, [folder], state.rules, { getFolder: rwFolderOf });
+    }
+    targets.forEach(r => { r.enabled = on; });
+  }
+  rwSyncAllUI();
   const ok = await syncRules();
-  if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); renderRules(); return; }
-  toast(QI18N.t(on ? 'rl.enabled_folder_n' : 'rl.disabled_folder_n', { name: folder, n: targets.length }));
+  if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); rwSyncAllUI(); return; }
+  if(on && rwIsMutexFolder(folder)){
+    const actCount = targets.filter(r => r.enabled !== false).length;
+    toast(QI18N.t('rl.enabled_folder_n', { name: folder, n: actCount }));
+  } else {
+    toast(QI18N.t(on ? 'rl.enabled_folder_n' : 'rl.disabled_folder_n', { name: folder, n: targets.length }));
+  }
+}
+
+async function rwToggleMutexFolder(folder){
+  rwEnsureState();
+  if(!folder) return;
+  const normF = window.QRFOLDER ? QRFOLDER.norm(folder) : folder;
+  const idx = state.rwMutexFolders.indexOf(normF);
+  const turningOn = idx < 0;
+  const prevMutex = state.rwMutexFolders.slice();
+  const prevRules = (state.rules || []).map(r => [r, r.enabled !== false]);
+  let disabledCount = 0;
+  let keptName = '';
+
+  if(turningOn){
+    state.rwMutexFolders.push(normF);
+    if(window.QRFOLDER){
+      const res = QRFOLDER.enforceMutexRules(state.rwMutexFolders, state.rules, { getFolder: rwFolderOf });
+      disabledCount = res.disabled.length;
+      const kept = res.keptByFolder.get(normF);
+      if(kept && kept.rule) keptName = kept.rule.name || QI18N.t('rl.unnamed');
+      QRFOLDER.mutexLastStore.rememberActive(RW_MUTEX_LAST_KEY, [normF], state.rules, { getFolder: rwFolderOf });
+    }
+  } else {
+    state.rwMutexFolders.splice(idx, 1);
+  }
+  const m = document.getElementById('rwMenu');
+  if(m) m._rwTree = null;
+  rwSyncAllUI();
+  const okCfg = await rwSaveConfig();
+  let okRules = true;
+  if(disabledCount > 0) okRules = await syncRules();
+  if(!okCfg || !okRules){
+    state.rwMutexFolders = prevMutex;
+    prevRules.forEach(p => { p[0].enabled = p[1]; });
+    rwSyncAllUI();
+    return;
+  }
+  if(turningOn){
+    toast(disabledCount > 0
+      ? QI18N.t('rl.mutex_enabled_kept', { name: keptName || normF, n: disabledCount })
+      : QI18N.t('rl.mutex_enabled', { name: normF }));
+  } else {
+    toast(QI18N.t('rl.mutex_disabled', { name: normF }));
+  }
 }
 
 // ---------- 重写右键菜单（行级 + 顶栏快捷菜单共用容器 #rwMenu） ----------
@@ -911,6 +1023,7 @@ function rwMenuSpec(){
   }
   if(isFolder){
     const f = c.folders[0] || '';
+    const isMtx = rwIsMutexFolder(f);
     const par = window.QRFOLDER ? QRFOLDER.parent(f) : '';
     const sibs = (state.rwFolders || []).filter(x => (window.QRFOLDER ? QRFOLDER.parent(x) : '') === par);
     const si = sibs.indexOf(f);
@@ -919,6 +1032,7 @@ function rwMenuSpec(){
       I('newsubfolder', QI18N.t('rl.new_subfolder'), '', { disabled: multi, why: QI18N.t('rl.no_multi_new_rule') }),
       { sep:true },
       toggle,
+      I('mutex', QI18N.t(isMtx ? 'rl.mutex_off' : 'rl.mutex_on'), '', { disabled: multi, why: QI18N.t('rl.no_multi_mutex') }),
       I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
       I('move', QI18N.t('rl.move_to'), 'Ctrl+M', { sub:true, disabled: multi, why: QI18N.t('rl.no_multi_move') }),
       { sep:true },
@@ -1115,14 +1229,29 @@ async function rwMenuAction(act){
         toast(ctx.kind === 'folder' ? QI18N.t('rl.sel_folder_no_rules') : QI18N.t('rl.sel_no_rules'));
         break;
       }
-      const prev = targets.map(r => [r, r.enabled !== false]);
-      targets.forEach(r => { r.enabled = want; });
-      renderRules();
+      const prev = (state.rules || []).map(r => [r, r.enabled !== false]);
+      if(want && window.QRFOLDER){
+        if(ctx.kind === 'folder' && ctx.folders.length === 1 && rwIsMutexFolder(ctx.folders[0])){
+          const mf = ctx.folders[0];
+          const lastSlot = QRFOLDER.mutexLastStore.get(RW_MUTEX_LAST_KEY, mf);
+          const pick = QRFOLDER.resolveMutexFolderActivateTargets(mf, state.rwFolders, state.rules, lastSlot, { getFolder: rwFolderOf });
+          QRFOLDER.enableRulesWithMutex(state.rwMutexFolders, state.rules, pick.rules.length ? pick.rules : [targets[0]], { getFolder: rwFolderOf, mutexLastKey: RW_MUTEX_LAST_KEY });
+        } else {
+          QRFOLDER.enableRulesWithMutex(state.rwMutexFolders, state.rules, targets, { getFolder: rwFolderOf, mutexLastKey: RW_MUTEX_LAST_KEY });
+        }
+      } else {
+        targets.forEach(r => { r.enabled = want; });
+      }
+      rwSyncAllUI();
       const ok = await syncRules();
-      if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); renderRules(); break; }
+      if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); rwSyncAllUI(); break; }
       toast(want ? QI18N.t('rl.enabled_n', { n: targets.length }) : QI18N.t('rl.disabled_n', { n: targets.length }));
       break;
     }
+    case 'mutex':
+      if(ctx.kind !== 'folder' || ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_mutex')); break; }
+      await rwToggleMutexFolder(ctx.folders[0]);
+      break;
     case 'move': {
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_move')); break; }
       if(ctx.kind === 'folder' && ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_move')); break; }
@@ -1246,6 +1375,7 @@ function rwExport(){
     _version: 2,
     enabled: !!state.rwEnabled,
     folders: picked.folders,
+    mutexFolders: window.QRFOLDER ? QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, picked.folders) : [],
     items: picked.rules,
   };
   const nm = (scoped && ctx.folders && ctx.folders.length === 1 && !(ctx.ids || []).length)
@@ -1288,6 +1418,15 @@ function rwImport(){
       state.rules.push(cp); n++;
     });
     if(window.QRFOLDER) state.rwFolders = QRFOLDER.ensureAncestors(state.rwFolders);
+    const srcMutex = (d && Array.isArray(d.mutexFolders)) ? d.mutexFolders.filter(x => typeof x === 'string') : [];
+    if(srcMutex.length && window.QRFOLDER){
+      srcMutex.forEach(mf => {
+        const mapped = plan ? plan.mapFolder(mf) : mf;
+        if(mapped && state.rwMutexFolders.indexOf(mapped) < 0) state.rwMutexFolders.push(mapped);
+      });
+      state.rwMutexFolders = QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, state.rwFolders);
+      QRFOLDER.enforceMutexRules(state.rwMutexFolders, state.rules, { getFolder: rwFolderOf });
+    }
     renderRules(); syncRules(); rwSaveConfig();
     toast(QI18N.t('rl.imported_n_rules', { n: n }));
   });
@@ -1332,7 +1471,12 @@ function rwCtxHTML(){
   const unnamedText = QI18N.t('rl.unnamed');
   rootFolders.forEach(f => {
     n++;
-    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-gsub="' + esc(f) + '"' + lockedWhy + '><span>' + ruleWord + n + ': ' + esc(f) + '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
+    const hasOn = (state.rules || []).some(r => {
+      const rf = rwFolderOf(r);
+      return rf && window.QRFOLDER && QRFOLDER.isSameOrDescendant(rf, f) && r.enabled !== false;
+    });
+    const mtxIco = (rwIsMutexFolder(f) && window.QRFOLDER) ? QRFOLDER.mutexMenuIconHTML(hasOn) : '';
+    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-gsub="' + esc(f) + '"' + lockedWhy + '><span class="ctxchk">' + mtxIco + '</span><span>' + ruleWord + n + ': ' + esc(f) + '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
   });
   (state.rules || []).forEach(r => {
     const fp = (r && r.folder && window.QRFOLDER) ? QRFOLDER.norm(r.folder) : ((r && r.folder) || '');
@@ -1353,6 +1497,8 @@ function rwCtxHTML(){
 // 打开顶栏「重写」的快捷菜单（右键触发）。
 // 注意：子菜单的展开由 document 上的 mouseover 委托负责（见下方 bindRwMenu 区），
 // 这里只负责把主菜单渲染出来并贴边收拢。
+let _rwCtxOpenSeq = 0;
+
 function rwCtxOpen(x, y){
   const m = $('#rwMenu');
   if(!m) return;
@@ -1366,6 +1512,30 @@ function rwCtxOpen(x, y){
   // ：定位统一走 ctxPlace（真实尺寸 + 下方放不下向上翻）
   ctxPlace(m, x, y, 6);
   try{ if(window.LAYER && LAYER.sync) LAYER.sync(); }catch(e){}
+
+  // 主窗口不绑定 rwEnsureConfigSync，打开右键菜单时异步核对一次配置以防跨窗修改滞后。
+  if(state.coreOnline && !_rwCfgSaving && !_rwCfgDirty){
+    const seq = ++_rwCtxOpenSeq;
+    const prevKey = JSON.stringify([!!state.rwEnabled, state.rwFolders, state.rwMutexFolders]);
+    coreFetch(CORE + '/api/rewrite/config', { cache: 'no-store' }).then(async r => {
+      if(!r || !r.ok || seq !== _rwCtxOpenSeq || _rwCfgSaving || _rwCfgDirty) return;
+      const d = await r.json();
+      if(seq !== _rwCtxOpenSeq || _rwCfgSaving || _rwCfgDirty) return;
+      state.rwEnabled = d.enabled !== false;
+      state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
+      state.rwMutexFolders = Array.isArray(d.mutexFolders) ? d.mutexFolders.slice() : [];
+      if(window.QRFOLDER) state.rwMutexFolders = QRFOLDER.normalizeMutexFolders(state.rwMutexFolders, state.rwFolders);
+      state.rwCfgLoaded = true;
+      const nextKey = JSON.stringify([!!state.rwEnabled, state.rwFolders, state.rwMutexFolders]);
+      if(prevKey === nextKey) return;
+      m._rwTree = null;
+      if(m.classList.contains('show') && m.classList.contains('rwctx')){
+        hideRwMenuSub();
+        m.innerHTML = rwCtxHTML();
+      }
+      if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+    }).catch(() => {});
+  }
 }
 
 let _rwRulesSaving = false;
@@ -1415,11 +1585,25 @@ function rwToggleRule(id){
   if(!r) return Promise.resolve();
   if(!_rwRulesSaving) _rwRulesConfirmed = rwCaptureRuleEnabledMap();
   const want = !(r.enabled !== false);
-  r.enabled = want;
+  let disabledOthers = [];
+  if(want && window.QRFOLDER){
+    const res = QRFOLDER.enableRulesWithMutex(state.rwMutexFolders, state.rules, [r], {
+      getFolder: rwFolderOf,
+      mutexLastKey: RW_MUTEX_LAST_KEY,
+    });
+    disabledOthers = res.disabledOthers || [];
+  } else {
+    r.enabled = want;
+  }
   _rwRulesSeq++;
   _rwRulesDirty = true;
   rwSyncAllUI();
-  toast(want ? QI18N.t('rl.rule_enabled_name', { name: r.name || QI18N.t('rl.unnamed') }) : QI18N.t('rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
+  const nm = r.name || QI18N.t('rl.unnamed');
+  if(want && disabledOthers.length > 0){
+    toast(QI18N.t('rl.mutex_switched', { name: nm, n: disabledOthers.length }));
+  } else {
+    toast(want ? QI18N.t('rl.rule_enabled_name', { name: nm }) : QI18N.t('rl.rule_disabled_name', { name: nm }));
+  }
   return rwFlushRulesToggle();
 }
 
@@ -1442,6 +1626,7 @@ function rwFolderSubMenu(folder, anchorEl){
     const folderSet = new Set(state.rwFolders || []);
     const unnamedText = QI18N.t('rl.unnamed');
     tree = QRFOLDER.buildRuleTreeMenu(state.rwFolders, state.rules, {
+      mutexFolders: state.rwMutexFolders,
       getFolder: r => {
         const fp = (r && r.folder) ? QRFOLDER.norm(r.folder) : '';
         return (fp && folderSet.has(fp)) ? fp : '';

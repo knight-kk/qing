@@ -6,6 +6,8 @@
    （壳契约「WebView 初始背景色」），改值必须同步改两个壳。
    纪律：只新增，不改既有变量名与值。blur 只允许用在浮层（弹窗/菜单/抽屉）。
    ============================================================ */
+@property --ql-r{syntax:'<length>';inherits:true;initial-value:0px}
+@property --ql-op{syntax:'<number>';inherits:true;initial-value:0}
 :root{
     /* ===== 视觉令牌（A 档 · 澎湃OS 神似）｜ · DECISIONS D52 / SPEC §4 =====
        纪律：只新增，**不改**既有变量名与值（--bg/--bg2/--panel/--line/--accent/--fg* 原样保留，
@@ -82,6 +84,17 @@
        （Safari 17.2 / Chromium 113 起，spec #18「浏览器引擎下限」），旧引擎回退 cubic-bezier。 */
     --m-micro:130ms; --m-fast:180ms; --m-base:220ms; --m-slow:250ms; --m-page:250ms; --m-det-close:360ms; --m-theme:420ms;
     --m-exit-menu:120ms; --m-exit-dlg:155ms; --m-exit-fold:165ms;
+    --m-list-press:110ms; --m-list-settle:240ms; --m-list-spread:900ms;
+    --ql-feather:160px; --ql-press-alpha:0.14;
+    --ql-ease-in:cubic-bezier(0.10, 0.92, 0.22, 1);
+    --ql-ease-out:cubic-bezier(0.12, 0.90, 0.24, 1);
+    --ql-ease-spread:cubic-bezier(0.08, 0.90, 0.20, 1);
+    --ql-glow-gray:#e2e6ee;
+    --ql-glow-sel:color-mix(in srgb, var(--tbl-sel-ink) 24%, var(--accent));
+    --ql-glow-dim:var(--list-sel-solid);
+    --ql-eco-press-bg:color-mix(in srgb, var(--ql-glow-gray) 12%, var(--bg));
+    --ql-x:50%; --ql-y:50%; --ql-pin-x:-999px; --ql-r:0px; --ql-op:0;
+    --ql-active-glow:var(--ql-glow-gray);
     --ease-enter:cubic-bezier(0.22, 1, 0.36, 1);
     --ease-exit:cubic-bezier(0.4, 0, 1, 1);
     --ease-move:cubic-bezier(0.22, 1, 0.36, 1);
@@ -288,6 +301,8 @@
     --sel:#d3f0fd;
     --list-sel:#e5f6fe; --list-sel-press:#dff4fe; --list-sel-solid-press:#34b1e8; --list-sel-ink:#24272c; --list-sel-ink-muted:rgba(36,39,44,.58);
     --list-sel-dim:#e3e5e8; --list-sel-line:rgba(15,23,42,.06);
+    --ql-glow-gray:#334155; --ql-press-alpha:0.11;
+    --ql-eco-press-bg:color-mix(in srgb, var(--ql-glow-gray) 10%, var(--bg));
     /* 见 SPEC/ref §10 */
     --rowsel:#f7f8f8;
     --chipbg:#dff4fe; --chipbd:#abe3fc; --chipfg:#00acf8;
@@ -438,10 +453,12 @@
   body.motion-eco{
     --m-micro:85ms; --m-fast:115ms; --m-base:140ms; --m-slow:160ms; --m-page:150ms; --m-det-close:220ms; --m-theme:240ms;
     --m-exit-menu:85ms; --m-exit-dlg:110ms; --m-exit-fold:115ms;
+    --m-list-press:50ms; --m-list-settle:95ms; --m-list-spread:0ms;
     --ease-spring:var(--ease-enter); --m-press-scale:1;
   }
   body.motion-reduced{
     --m-micro:60ms; --m-fast:70ms; --m-base:80ms; --m-slow:80ms; --m-page:80ms; --m-det-close:80ms; --m-theme:0ms;
     --m-exit-menu:60ms; --m-exit-dlg:70ms; --m-exit-fold:70ms;
+    --m-list-press:0ms; --m-list-settle:0ms; --m-list-spread:0ms;
     --ease-spring:var(--ease-enter); --m-press-scale:1;
   }

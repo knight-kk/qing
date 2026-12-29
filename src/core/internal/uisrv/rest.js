@@ -593,7 +593,7 @@ function openEnvTab(envId){
   if(app().setActiveListTab) app().setActiveListTab(key);
 }
 
-async function closeTab(key, skipConfirm){
+async function closeTab(key, skipConfirm, silent){
   const idx = restState.tabs.findIndex(t => t.key === key);
   if(idx < 0) return;
   const tab = restState.tabs[idx];
@@ -612,20 +612,39 @@ async function closeTab(key, skipConfirm){
     try{ await disconnectWsTab(key, true); }catch(_){}
     try{ disposeWsRuntime(key); }catch(_){}
   }
+  const curIdx = restState.tabs.findIndex(t => t.key === key);
+  if(curIdx < 0) return;
   const keysBefore = (app().listTabKeys && typeof app().listTabKeys === 'function') ? app().listTabKeys() : [];
   const domIdx = keysBefore.indexOf(key);
-  restState.tabs.splice(idx, 1);
+  const wasActive = !!(app().state && app().state.listTab === key);
+  let prevRect = null;
+  if(!silent){
+    const box = document.getElementById('listTabs');
+    if(wasActive && typeof window.captureListTabIndicatorVisualRect === 'function'){
+      prevRect = window.captureListTabIndicatorVisualRect(box);
+    }
+    if(typeof window.spawnListTabGhost === 'function') window.spawnListTabGhost(key);
+  }
+  restState.tabs.splice(curIdx, 1);
+  if(app().state && Array.isArray(app().state.tabOrder)){
+    const oi = app().state.tabOrder.indexOf(key);
+    if(oi >= 0) app().state.tabOrder.splice(oi, 1);
+  }
   scheduleSaveWorkspace();
-  if(app().state && app().state.listTab === key){
+  if(silent) return;
+  if(wasActive){
     const remainKeys = keysBefore.filter(k => k !== key);
     let nextKey = '';
     if(domIdx >= 0 && remainKeys.length){
       nextKey = remainKeys[domIdx] || remainKeys[domIdx - 1] || 'live';
     } else {
-      const next = restState.tabs[idx] || restState.tabs[idx - 1];
+      const next = restState.tabs[curIdx] || restState.tabs[curIdx - 1];
       nextKey = next ? next.key : 'live';
     }
-    app().setActiveListTab(nextKey || 'live');
+    if(prevRect && typeof window.setPendingListTabIndPrev === 'function'){
+      window.setPendingListTabIndPrev(key, prevRect);
+    }
+    app().setActiveListTab(nextKey || 'live', true);
   } else if(app().renderListTabs){
     app().renderListTabs();
   }

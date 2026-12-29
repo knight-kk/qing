@@ -290,11 +290,11 @@ async function handleWorkMenuAct(act, type, key, kind, id, value, pkg, idx){
     if(workTree.active[kind] === fo.id) workTree.active[kind] = arr[0] ? arr[0].id : '';
     if(kind === 'bm') clearWorkBmFolderSelection(fo.id);
     saveWorkTree(); applyWorkbenchFilter(); renderWorkbench(); renderList();
-    // 删掉的收藏夹若还开着页签：先关标签（关函数会负责切到相邻 tab）
+    // 删掉的收藏夹若还开着页签：先关标签（关函数会负责切到相邻 tab 与刷新顶栏）
     if(kind === 'fav'){
       const tabId = favTabIdOf(fo.id);
       if((state.openTabs || []).indexOf(tabId) >= 0) closeListTab('batch:' + tabId);
-      if(typeof renderListTabs === 'function') renderListTabs();
+      else if(typeof renderListTabs === 'function') renderListTabs();
     }
     return;
   }

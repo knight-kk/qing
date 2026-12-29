@@ -243,7 +243,10 @@ function diffSourceMeta(batch){
   }
   const hb = (typeof histState === 'object' && histState && Array.isArray(histState.batches))
     ? histState.batches.find(x => x && x.id === b) : null;
-  return { kind: 'history', label: (hb && hb.name) ? hb.name : b };
+  const hLabel = hb
+    ? (typeof histBatchName === 'function' ? histBatchName(hb) : (String(hb.name || '').trim() || b))
+    : b;
+  return { kind: 'history', label: hLabel };
 }
 
 function diffBuildFlowRef(f){

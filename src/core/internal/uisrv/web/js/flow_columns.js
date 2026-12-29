@@ -31,58 +31,58 @@ function applyConfigLimits(cfg){
 const COLUMNS = [
   // 绿=2xx 成功；黄=3xx 重定向 / CONNECT 隧道；红=4xx/5xx/失败；灰=进行中。
   { key:'result',   label:'',          width:28,  def:true,  cls:'cell-result', pinned:true, val:f=>resultDot(f) },
-  { key:'id',       label:'ID',        width:81,  def:true,  cls:'cell-id',   sort:f=>numId(f.id), val:f=>String(numId(f.id)) },
+  { key:'id',       label:'ID',        width:81,  def:true,  cls:'cell-id',   sort:f=>numId(f.id), val:f=>String(numId(f.id)), text:f=>String(numId(f.id)) },
   { key:'icon',     get label(){ return QI18N.t('fc.icon'); },      width:133,  def:true,  cls:'cell-ico',  val:f=>flowIcon(f) },
-  { key:'name',     get label(){ return QI18N.t('col.name'); },      width:150, def:false, cls:'path',      sort:f=>flowName(f), val:f=>esc(flowName(f)) },
-  { key:'path',     get label(){ return QI18N.t('fc.path'); },      width:220, def:false, cls:'path',      sort:f=>flowPath(f), val:f=>esc(flowPath(f)) },
+  { key:'name',     get label(){ return QI18N.t('col.name'); },      width:150, def:false, cls:'path',      sort:f=>flowName(f), val:f=>esc(flowName(f)), text:f=>flowName(f) },
+  { key:'path',     get label(){ return QI18N.t('fc.path'); },      width:220, def:false, cls:'path',      sort:f=>flowPath(f), val:f=>esc(flowPath(f)), text:f=>flowPath(f) },
   { key:'url',      label:'URL',       width:483, def:true,  cls:'path',      sort:f=>flowURL(f), val:f=>replayMark(f)+esc(flowURL(f)) },
   { key:'method',   get label(){ return QI18N.t('fl.find_method'); },      width:79,  def:true,  cls:'',          sort:f=>f.method||'', val:f=>`<span class="m ${methodClass(f.method)}">${esc(f.method)}</span>` },
   // ：断点「中止」改为断连后，服务端**没回任何状态码**（statusCode=0）。
   // 直接走 statusClass(0) 会落进 s2（绿色）—— 看起来像「请求成功」，与事实相反。
   // 所以「有错误且无状态码」时一律用灰色 s0（新增的「无响应」档）。
   { key:'status',   get label(){ return QI18N.t('fl.find_status'); },    width:67,  def:true,  cls:'',          sort:f=>f.statusCode||0, val:f=>`<span class="${statusClassFor(f)}">${f.statusCode||'—'}</span>` },
-  { key:'protocol', get label(){ return QI18N.t('col.proto'); },      width:80,  def:false, cls:'',          sort:f=>f.protocol||'', val:f=>esc(f.protocol||'') },
-  { key:'host',     get label(){ return QI18N.t('col.host'); },      width:160, def:false, cls:'',          sort:f=>f.host||'', val:f=>esc(f.host||'') },
+  { key:'protocol', get label(){ return QI18N.t('col.proto'); },      width:80,  def:false, cls:'',          sort:f=>f.protocol||'', val:f=>esc(f.protocol||''), text:f=>f.protocol||'' },
+  { key:'host',     get label(){ return QI18N.t('col.host'); },      width:160, def:false, cls:'',          sort:f=>f.host||'', val:f=>esc(f.host||''), text:f=>f.host||'' },
   // 进行中：还没有时长，用占位符而不是 0ms
-  { key:'duration', get label(){ return QI18N.t('fc.duration'); },      width:67,  def:true,  cls:'dur',       sort:f=>f.durationMs||0, val:f=>f.pending?'—':fmtDur(f.durationMs) },
-  { key:'streamId', get label(){ return QI18N.t('fc.stream_id'); },      width:64,  def:false, cls:'cell-id',   sort:f=>f.streamId||0, val:f=>f.streamId||'' },
-  { key:'connId',   get label(){ return QI18N.t('fc.conn_id'); },    width:72,  def:false, cls:'cell-id',   sort:f=>f.connId||0, val:f=>f.connId||'' },
-  { key:'source',   get label(){ return QI18N.t('fc.source'); },    width:100, def:false, cls:'',          sort:f=>f.source||'', val:f=>esc(f.source||'') },
+  { key:'duration', get label(){ return QI18N.t('fc.duration'); },      width:67,  def:true,  cls:'dur',       sort:f=>f.durationMs||0, val:f=>f.pending?'—':fmtDur(f.durationMs), text:f=>f.pending?'—':fmtDur(f.durationMs) },
+  { key:'streamId', get label(){ return QI18N.t('fc.stream_id'); },      width:64,  def:false, cls:'cell-id',   sort:f=>f.streamId||0, val:f=>f.streamId||'', text:f=>f.streamId?String(f.streamId):'' },
+  { key:'connId',   get label(){ return QI18N.t('fc.conn_id'); },    width:72,  def:false, cls:'cell-id',   sort:f=>f.connId||0, val:f=>f.connId||'', text:f=>f.connId?String(f.connId):'' },
+  { key:'source',   get label(){ return QI18N.t('fc.source'); },    width:100, def:false, cls:'',          sort:f=>f.source||'', val:f=>esc(f.source||''), text:f=>f.source||'' },
   // ：来源 = 这条请求是谁发出的（用户 / AI·本机 / AI·操控）
   { key:'origin',   get label(){ return QI18N.t('fc.origin'); },      width:104, def:false, cls:'cell-origin', sort:f=>flowOriginLabel(f), val:f=>flowOriginBadge(f) },
-  { key:'proxy',    get label(){ return QI18N.t('fc.proxy'); },      width:80,  def:false, cls:'',          sort:f=>f.proxyProto||'', val:f=>esc(f.proxyProto||'') },
+  { key:'proxy',    get label(){ return QI18N.t('fc.proxy'); },      width:80,  def:false, cls:'',          sort:f=>f.proxyProto||'', val:f=>esc(f.proxyProto||''), text:f=>f.proxyProto||'' },
   { key:'interceptor', get label(){ return QI18N.t('fl.find_interceptor'); },  width:96,  def:false, cls:'cell-interceptor', sort:f=>(f.interceptors||[]).join(','), val:f=>flowInterceptors(f) },
   // 见 SPEC/ref §10
   // 本机 → 「本机 <IP>」、局域网设备 → 「手机 <IP>」。⚠ 与下面「设备型号」（UA 解析的机型）**语义不同**，两者并存。
-  { key:'devLabel', get label(){ return QI18N.t('col.device'); }, width:120, def:false, cls:'', sort:f=>flowDevice(f), val:f=>esc(flowDevice(f)) },
-  { key:'remark',   get label(){ return QI18N.t('fl.find_note'); },      width:160, def:false, cls:'',          sort:f=>f.remark||'', val:f=>esc(f.remark||'') },
+  { key:'devLabel', get label(){ return QI18N.t('col.device'); }, width:120, def:false, cls:'', sort:f=>flowDevice(f), val:f=>esc(flowDevice(f)), text:f=>flowDevice(f) },
+  { key:'remark',   get label(){ return QI18N.t('fl.find_note'); },      width:160, def:false, cls:'',          sort:f=>f.remark||'', val:f=>esc(f.remark||''), text:f=>f.remark||'' },
   // 设备型号：后端从请求头 User-Agent 里「尽力」解析（协议本身没有该字段，抠不到就为空）
-  { key:'device',   get label(){ return QI18N.t('fc.device_model'); },  width:110, def:false, cls:'',          sort:f=>f.clientModel||'', val:f=>esc(f.clientModel||'') },
+  { key:'device',   get label(){ return QI18N.t('fc.device_model'); },  width:110, def:false, cls:'',          sort:f=>f.clientModel||'', val:f=>esc(f.clientModel||''), text:f=>f.clientModel||'' },
 
   // 地址（分组多选）
   // （需求1）：没有真实上游 IP 的会话（进行中 / 未解密的 CONNECT）显示 "-"，
   // 不再把域名当 IP 展示（后端 openTunnelFlow 已不再拿 host 冒充 ServerIP）。
-  { key:'serverIP',   get label(){ return QI18N.t('fc.server_ip'); },   group:'addr', width:112, def:true,  cls:'cell-ip', sort:f=>f.serverIP||'', val:f=>esc(f.serverIP||'-') },
-  { key:'serverPort', get label(){ return QI18N.t('fc.server_port'); }, group:'addr', width:90,  def:false, cls:'cell-ip', sort:f=>f.serverPort||0, val:f=>f.serverPort||'' },
-  { key:'clientIP',   get label(){ return QI18N.t('fc.client_ip'); },     group:'addr', width:120, def:false, cls:'cell-ip', sort:f=>f.clientIP||'', val:f=>esc(f.clientIP||'') },
-  { key:'clientPort', get label(){ return QI18N.t('fc.client_port'); },   group:'addr', width:90,  def:false, cls:'cell-ip', sort:f=>f.clientPort||0, val:f=>f.clientPort||'' },
+  { key:'serverIP',   get label(){ return QI18N.t('fc.server_ip'); },   group:'addr', width:112, def:true,  cls:'cell-ip', sort:f=>f.serverIP||'', val:f=>esc(f.serverIP||'-'), text:f=>f.serverIP||'-' },
+  { key:'serverPort', get label(){ return QI18N.t('fc.server_port'); }, group:'addr', width:90,  def:false, cls:'cell-ip', sort:f=>f.serverPort||0, val:f=>f.serverPort||'', text:f=>f.serverPort?String(f.serverPort):'' },
+  { key:'clientIP',   get label(){ return QI18N.t('fc.client_ip'); },     group:'addr', width:120, def:false, cls:'cell-ip', sort:f=>f.clientIP||'', val:f=>esc(f.clientIP||''), text:f=>f.clientIP||'' },
+  { key:'clientPort', get label(){ return QI18N.t('fc.client_port'); },   group:'addr', width:90,  def:false, cls:'cell-ip', sort:f=>f.clientPort||0, val:f=>f.clientPort||'', text:f=>f.clientPort?String(f.clientPort):'' },
 
   // 时间（分组多选）
-  { key:'reqStart',  get label(){ return QI18N.t('fc.req_start'); }, group:'time', width:130, def:true,  cls:'cell-time', sort:f=>f.reqStartMs||0, val:f=>fmtTimeB(f.reqStartMs) },
-  { key:'reqEnd',    get label(){ return QI18N.t('fc.req_end'); }, group:'time', width:96,  def:false, cls:'cell-time', sort:f=>f.reqEndMs||0, val:f=>fmtTimeB(f.reqEndMs) },
-  { key:'respStart', get label(){ return QI18N.t('fc.resp_start'); }, group:'time', width:110, def:false, cls:'cell-time', sort:f=>f.respStartMs||0, val:f=>fmtTimeB(f.respStartMs) },
-  { key:'respEnd',   get label(){ return QI18N.t('fc.resp_end'); }, group:'time', width:110, def:false, cls:'cell-time', sort:f=>f.respEndMs||0, val:f=>fmtTimeB(f.respEndMs) },
+  { key:'reqStart',  get label(){ return QI18N.t('fc.req_start'); }, group:'time', width:130, def:true,  cls:'cell-time', sort:f=>f.reqStartMs||0, val:f=>fmtTimeB(f.reqStartMs), text:f=>fmtTimeB(f.reqStartMs) },
+  { key:'reqEnd',    get label(){ return QI18N.t('fc.req_end'); }, group:'time', width:96,  def:false, cls:'cell-time', sort:f=>f.reqEndMs||0, val:f=>fmtTimeB(f.reqEndMs), text:f=>fmtTimeB(f.reqEndMs) },
+  { key:'respStart', get label(){ return QI18N.t('fc.resp_start'); }, group:'time', width:110, def:false, cls:'cell-time', sort:f=>f.respStartMs||0, val:f=>fmtTimeB(f.respStartMs), text:f=>fmtTimeB(f.respStartMs) },
+  { key:'respEnd',   get label(){ return QI18N.t('fc.resp_end'); }, group:'time', width:110, def:false, cls:'cell-time', sort:f=>f.respEndMs||0, val:f=>fmtTimeB(f.respEndMs), text:f=>fmtTimeB(f.respEndMs) },
 
   // 大小（分组多选）
-  { key:'size',         get label(){ return QI18N.t('fc.size'); },       group:'size', width:140, def:true,  cls:'cell-size', sort:f=>flowTotalSize(f), val:f=>f.pending?'—':fmtSize(flowTotalSize(f)) },
-  { key:'reqBodySize',  get label(){ return QI18N.t('fc.req_body_size'); }, group:'size', width:104, def:false, cls:'cell-size', sort:f=>f.reqBodySize||f.reqSize||0, val:f=>fmtSize(f.reqBodySize||f.reqSize||0) },
-  { key:'respBodySize', get label(){ return QI18N.t('fc.resp_body_size'); }, group:'size', width:104, def:false, cls:'cell-size', sort:f=>f.respBodySize||f.respSize||0, val:f=>fmtSize(f.respBodySize||f.respSize||0) },
+  { key:'size',         get label(){ return QI18N.t('fc.size'); },       group:'size', width:140, def:true,  cls:'cell-size', sort:f=>flowTotalSize(f), val:f=>f.pending?'—':fmtSize(flowTotalSize(f)), text:f=>f.pending?'—':fmtSize(flowTotalSize(f)) },
+  { key:'reqBodySize',  get label(){ return QI18N.t('fc.req_body_size'); }, group:'size', width:104, def:false, cls:'cell-size', sort:f=>f.reqBodySize||f.reqSize||0, val:f=>fmtSize(f.reqBodySize||f.reqSize||0), text:f=>fmtSize(f.reqBodySize||f.reqSize||0) },
+  { key:'respBodySize', get label(){ return QI18N.t('fc.resp_body_size'); }, group:'size', width:104, def:false, cls:'cell-size', sort:f=>f.respBodySize||f.respSize||0, val:f=>fmtSize(f.respBodySize||f.respSize||0), text:f=>fmtSize(f.respBodySize||f.respSize||0) },
 
   // 头部信息（可展示指定请求头/响应头的值；分组多选）
-  { key:'hdrContentType', label:'Content-Type', group:'header', width:160, def:false, cls:'', sort:f=>headerVal(f.respHeaders,'content-type')||headerVal(f.reqHeaders,'content-type')||f.respContentType||f.reqContentType||'', val:f=>esc(headerVal(f.respHeaders,'content-type')||headerVal(f.reqHeaders,'content-type')||f.respContentType||f.reqContentType||'') },
-  { key:'hdrHost',        label:'Host',         group:'header', width:160, def:false, cls:'', sort:f=>headerVal(f.reqHeaders,'host')||f.host||'', val:f=>esc(headerVal(f.reqHeaders,'host')||f.host||'') },
-  { key:'hdrCookie',      label:'Cookie',       group:'header', width:200, def:false, cls:'', sort:f=>headerVal(f.reqHeaders,'cookie')||f.reqCookie||'', val:f=>esc(headerVal(f.reqHeaders,'cookie')||f.reqCookie||'') },
-  { key:'hdrServer',      label:'Server',       group:'header', width:140, def:false, cls:'', sort:f=>headerVal(f.respHeaders,'server')||f.respServer||'', val:f=>esc(headerVal(f.respHeaders,'server')||f.respServer||'') },
+  { key:'hdrContentType', label:'Content-Type', group:'header', width:160, def:false, cls:'', sort:f=>headerVal(f.respHeaders,'content-type')||headerVal(f.reqHeaders,'content-type')||f.respContentType||f.reqContentType||'', val:f=>esc(headerVal(f.respHeaders,'content-type')||headerVal(f.reqHeaders,'content-type')||f.respContentType||f.reqContentType||''), text:f=>headerVal(f.respHeaders,'content-type')||headerVal(f.reqHeaders,'content-type')||f.respContentType||f.reqContentType||'' },
+  { key:'hdrHost',        label:'Host',         group:'header', width:160, def:false, cls:'', sort:f=>headerVal(f.reqHeaders,'host')||f.host||'', val:f=>esc(headerVal(f.reqHeaders,'host')||f.host||''), text:f=>headerVal(f.reqHeaders,'host')||f.host||'' },
+  { key:'hdrCookie',      label:'Cookie',       group:'header', width:200, def:false, cls:'', sort:f=>headerVal(f.reqHeaders,'cookie')||f.reqCookie||'', val:f=>esc(headerVal(f.reqHeaders,'cookie')||f.reqCookie||''), text:f=>headerVal(f.reqHeaders,'cookie')||f.reqCookie||'' },
+  { key:'hdrServer',      label:'Server',       group:'header', width:140, def:false, cls:'', sort:f=>headerVal(f.respHeaders,'server')||f.respServer||'', val:f=>esc(headerVal(f.respHeaders,'server')||f.respServer||''), text:f=>headerVal(f.respHeaders,'server')||f.respServer||'' },
 
   // appPackage（手机经 CMFA 自报）；展示名/图标口径与工作台「应用程序」分组完全同源（flowApp）。
   { key:'app',   get label(){ return QI18N.t('fc.app'); }, width:170, def:false, cls:'cell-app',

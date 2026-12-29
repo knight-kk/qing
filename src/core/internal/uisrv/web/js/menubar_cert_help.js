@@ -947,17 +947,59 @@ function _bindAboutDialog(){
   const issuesBtn = document.getElementById('aboutIssuesBtn');
   const copyBtn = document.getElementById('aboutCopyBtn');
   const updBtn = document.getElementById('aboutCheckUpdate');
-  if(!repoBtn && !issuesBtn && !copyBtn && !updBtn) return;
+  const autoChk = document.getElementById('aboutAutoCheck');
+  const intSel = document.getElementById('aboutAutoCheckInterval');
+  const restoreBtn = document.getElementById('aboutRestoreSkipBtn');
+  if(!repoBtn && !issuesBtn && !copyBtn && !updBtn && !autoChk && !intSel && !restoreBtn) return;
   _aboutBound = true;
   if(repoBtn) repoBtn.addEventListener('click', () => openExternalHelpUrl(_aboutMetaSnapshot().repoUrl));
   if(issuesBtn) issuesBtn.addEventListener('click', () => openFeedbackPage());
   if(copyBtn) copyBtn.addEventListener('click', _copyAboutEnvInfo);
   if(updBtn) updBtn.addEventListener('click', () => openUpdateCheckDialog());
+  if(autoChk){
+    autoChk.addEventListener('change', async () => {
+      const enabled = !!autoChk.checked;
+      _updAutoCheck = enabled;
+      _updSyncAboutUpdateUI();
+      const res = await _updPatchConfig({ autoCheck: enabled });
+      if(!res || !res.ok){
+        _updAutoCheck = !enabled;
+        _updSyncAboutUpdateUI();
+      }
+    });
+  }
+  if(intSel){
+    intSel.addEventListener('change', async () => {
+      const prev = _updCheckIntervalHours;
+      const next = Number(intSel.value || 24);
+      _updCheckIntervalHours = _updAllowedIntervals.includes(next) ? next : 24;
+      const res = await _updPatchConfig({ checkIntervalHours: _updCheckIntervalHours });
+      if(!res || !res.ok){
+        _updCheckIntervalHours = prev;
+        _updSyncAboutUpdateUI();
+      }
+    });
+  }
+  if(restoreBtn){
+    restoreBtn.addEventListener('click', async () => {
+      const res = await _updPatchConfig({ skippedVersion: '' });
+      if(res && res.ok){
+        toast(t('upd.restored_remind'));
+      }
+    });
+  }
 }
 
 function initSettingsAbout(){
   _bindAboutDialog();
   renderAboutDialog();
+  const pane = document.getElementById('setAboutPane');
+  if(pane && typeof qsEnhance === 'function'){
+    try{ qsEnhance(pane); }catch(_){}
+  }
+  _updListenConfigSync();
+  _updSyncAboutUpdateUI();
+  _updLoadConfig();
 }
 window.initSettingsAbout = initSettingsAbout;
 
@@ -989,6 +1031,159 @@ let _updNativeReveal = false;
 let _updDlPollTimer = null;
 let _updLastDlState = null;
 let _updReqSeq = 0;
+
+// 自动检查更新与精简提醒弹窗状态（持久化真源在 Go config.json）
+const _updAllowedIntervals = [1, 6, 12, 24, 72, 168];
+const _updStartupDelayMs = 15000;
+const _updPollTickMs = 15 * 60 * 1000;
+const _updIdleCooldownMs = 2000;
+const _updSyncChannelName = 'qing.update.sync';
+let _updAutoCheck = true;
+let _updCheckIntervalHours = 24;
+let _updLastCheckMs = 0;
+let _updSkippedVersion = '';
+let _updSnoozedVersion = '';
+let _updSnoozedAtMs = 0;
+const _updSessionDismissed = new Set();
+let _updRemindBound = false;
+let _updRemindData = null;
+let _updRemindPending = null;
+let _updRemindRetryTimer = null;
+let _updLastBusyAt = 0;
+let _updRemindPrevFocus = null;
+let _updAutoInitDone = false;
+let _updAutoStartTimer = null;
+let _updAutoPollTimer = null;
+let _updAutoChecking = false;
+let _updSyncBound = false;
+let _updSyncBC = null;
+
+function _updNormVer(v){
+  return String(v || '').trim().replace(/^v/i, '').toLowerCase();
+}
+
+function _updFmtVerTag(v){
+  const s = String(v || '').trim();
+  if(!s) return '';
+  return /^v/i.test(s) ? ('v' + s.slice(1)) : ('v' + s);
+}
+
+function _updApplyConfig(cfg){
+  if(!cfg || typeof cfg !== 'object') return;
+  if(cfg.source && _updSourceMode !== 'custom') _updSourceMode = cfg.source;
+  if(typeof cfg.customMirror === 'string' && _updSourceMode !== 'custom') _updCustomMirror = cfg.customMirror;
+  if(typeof cfg.autoCheck === 'boolean') _updAutoCheck = cfg.autoCheck;
+  const h = Number(cfg.checkIntervalHours || 0);
+  if(_updAllowedIntervals.includes(h)) _updCheckIntervalHours = h;
+  if(typeof cfg.lastCheckMs === 'number' && cfg.lastCheckMs >= 0) _updLastCheckMs = cfg.lastCheckMs;
+  if(typeof cfg.skippedVersion === 'string') _updSkippedVersion = cfg.skippedVersion.trim();
+  if(typeof cfg.snoozedVersion === 'string') _updSnoozedVersion = cfg.snoozedVersion.trim();
+  if(typeof cfg.snoozedAtMs === 'number' && cfg.snoozedAtMs >= 0) _updSnoozedAtMs = cfg.snoozedAtMs;
+  if(!_updAutoCheck){
+    _updRemindPending = null;
+    if(_updRemindRetryTimer){ clearTimeout(_updRemindRetryTimer); _updRemindRetryTimer = null; }
+  }
+  if(_updRemindData && !_updShouldPrompt(_updRemindData)){
+    _updRemindData = null;
+    _closeUpdateRemindDialog(true);
+  }
+  _updSyncAboutUpdateUI();
+}
+
+function _updSyncAboutUpdateUI(){
+  const chk = document.getElementById('aboutAutoCheck');
+  if(chk) chk.checked = !!_updAutoCheck;
+  const intRow = document.getElementById('aboutAutoCheckIntRow');
+  if(intRow) intRow.hidden = !_updAutoCheck;
+  const sel = document.getElementById('aboutAutoCheckInterval');
+  if(sel){
+    const target = String(_updCheckIntervalHours || 24);
+    if(sel.value !== target) sel.value = target;
+    if(typeof qsSync === 'function'){
+      try{ qsSync(sel); }catch(_){}
+    }
+  }
+  const skipRow = document.getElementById('aboutSkippedRow');
+  const skipTitle = document.getElementById('aboutSkippedTitle');
+  const hasSkip = !!_updSkippedVersion;
+  if(skipRow) skipRow.hidden = !hasSkip;
+  if(skipTitle && hasSkip){
+    skipTitle.textContent = t('upd.skipped_ver_title', { ver: _updFmtVerTag(_updSkippedVersion) });
+  }
+}
+
+function _updBroadcastConfig(){
+  const payload = { type: 'upd-cfg-changed', ts: Date.now() };
+  try{
+    if(_updSyncBC) _updSyncBC.postMessage(payload);
+    else if(typeof BroadcastChannel === 'function'){
+      const bc = new BroadcastChannel(_updSyncChannelName);
+      bc.postMessage(payload);
+      bc.close();
+    }
+  }catch(_){}
+  try{ localStorage.setItem(_updSyncChannelName, String(payload.ts)); }catch(_){}
+}
+
+function _updListenConfigSync(){
+  if(_updSyncBound) return;
+  _updSyncBound = true;
+  const onChanged = async () => {
+    await _updLoadConfig();
+    if(_lastUpdateResultData){
+      const dlg = document.getElementById('updDlg');
+      if(dlg && dlg.classList.contains('show')){
+        _renderUpdateResult(_lastUpdateResultData, { instant: true });
+      }
+    }
+    if(_updAutoInitDone && _updAutoCheck){
+      _updMaybeAutoCheck();
+    }
+  };
+  try{
+    if(typeof BroadcastChannel === 'function'){
+      _updSyncBC = new BroadcastChannel(_updSyncChannelName);
+      _updSyncBC.addEventListener('message', (ev) => {
+        if(ev && ev.data && ev.data.type === 'upd-cfg-changed') onChanged();
+      });
+    }
+  }catch(_){}
+  window.addEventListener('storage', (ev) => {
+    if(ev && ev.key === _updSyncChannelName) onChanged();
+  });
+}
+
+async function _updLoadConfig(){
+  try{
+    const r = await coreFetch(CORE + '/api/update/config', { cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    if(j && j.ok){
+      _updApplyConfig(j);
+      return j;
+    }
+  }catch(_){}
+  return null;
+}
+
+async function _updPatchConfig(patch){
+  try{
+    const r = await coreFetch(CORE + '/api/update/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch || {}),
+    });
+    const j = await r.json().catch(() => null);
+    if(r.ok && j && j.ok){
+      _updApplyConfig(j);
+      _updBroadcastConfig();
+      return j;
+    }
+    if(j && j.error) toast(t('upd.save_src_fail', { msg: j.error }));
+  }catch(e){
+    toast(t('upd.save_src_fail', { msg: (e && e.message) || String(e) }));
+  }
+  return null;
+}
 
 function _updFormatSize(bytes){
   const n = Number(bytes || 0);
@@ -1665,6 +1860,16 @@ function _bindUpdateCheckDialog(){
         _updSaveSourceAndRecheck('custom', val);
         return;
       }
+      const unskipBtn = e.target && e.target.closest ? e.target.closest('[data-upd-unskip]') : null;
+      if(unskipBtn){
+        _updPatchConfig({ skippedVersion: '' }).then((res) => {
+          if(res && res.ok){
+            toast(t('upd.restored_remind'));
+            if(_lastUpdateResultData) _renderUpdateResult(_lastUpdateResultData, { instant: true });
+          }
+        });
+        return;
+      }
       const recheckBtn = e.target && e.target.closest ? e.target.closest('[data-upd-recheck]') : null;
       if(recheckBtn){
         _runUpdateCheckRequest();
@@ -1781,6 +1986,9 @@ function _renderUpdateLoading(){
 function _renderUpdateResult(data, opts){
   opts = opts || {};
   _lastUpdateResultData = data || null;
+  if(data && data.ok && data.hasUpdate && data.latestVersion){
+    _updMarkSessionSeen(data.latestVersion);
+  }
   const shell = _ensureUpdShell();
   const openBtn = document.getElementById('updOpenReleases');
   const openCnBtn = document.getElementById('updOpenCnReleases');
@@ -1828,7 +2036,10 @@ function _renderUpdateResult(data, opts){
     }
 
     const hitLabel = data.hitSource ? t('upd.hit_source', { src: _updSourceDisplayName(data.hitSource) }) : '';
-    html += '<div class="upd-status ' + statusCls + '">' + statusText + '</div>';
+    const isSkippedVer = !!(data.hasUpdate && _updSkippedVersion && _updNormVer(data.latestVersion) === _updNormVer(_updSkippedVersion));
+    html += '<div class="upd-status ' + statusCls + '"><span>' + statusText + '</span>' +
+      (isSkippedVer ? ('<button class="btn sm upd-unskip-btn" type="button" data-upd-unskip="1">' + esc(t('upd.restore_remind')) + '</button>') : '') +
+      '</div>';
     html += '<div class="upd-ver-row">' +
       '<span class="upd-ver-item">' + esc(t('upd.cur_ver_label')) + ' <code>' + curVer + '</code></span>' +
       '<span class="upd-ver-item">' + esc(t('upd.latest_ver_label')) + ' <code>' + latestVer + '</code></span>' +
@@ -1936,7 +2147,8 @@ async function _runUpdateCheckRequest(){
   }
 }
 
-async function openUpdateCheckDialog(){
+async function openUpdateCheckDialog(opts){
+  opts = opts || {};
   _bindUpdateCheckDialog();
   const dlg = document.getElementById('updDlg');
   const ovl = document.getElementById('updOverlay');
@@ -1946,22 +2158,27 @@ async function openUpdateCheckDialog(){
     return;
   }
   _updReleasesUrl = window.__qingReleasesUrl || (QING_GH_BASE + '/releases');
-  _lastUpdateResultData = null;
+  _lastUpdateResultData = opts.preloadData || null;
   _ensureUpdShell();
-  _renderUpdateLoading();
+  if(opts.preloadData){
+    _renderUpdateResult(opts.preloadData);
+  } else {
+    _renderUpdateLoading();
+  }
   _updUpdateDownloadPanelDOM(_updLastDlState);
   if(ovl) ovl.classList.add('show');
   dlg.classList.add('show');
   requestAnimationFrame(() => _updSyncSrcIndicator(false));
 
+  let dlRes = null;
   try{
-    const [cfgRes, dlRes] = await Promise.all([
+    const [cfgRes, dlJson] = await Promise.all([
       coreFetch(CORE + '/api/update/config', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
       coreFetch(CORE + '/api/update/download/status', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
     ]);
+    dlRes = dlJson;
     if(cfgRes && cfgRes.ok){
-      _updSourceMode = cfgRes.source || 'auto';
-      _updCustomMirror = cfgRes.customMirror || '';
+      _updApplyConfig(cfgRes);
       _updSyncSourceBar(false);
     }
     if(dlRes && dlRes.ok){
@@ -1973,10 +2190,295 @@ async function openUpdateCheckDialog(){
     }
   }catch(_){}
 
+  if(opts.preloadData){
+    if(opts.autoDownloadRecommended){
+      const dlActive = !!(dlRes && (dlRes.state === 'starting' || dlRes.state === 'downloading' || dlRes.state === 'verifying'));
+      const assets = Array.isArray(opts.preloadData.assets) ? opts.preloadData.assets : [];
+      const recPkgs = assets.filter(a => _updClassifyAssetFallback(a) === 'package' && !!a.recommended);
+      if(!dlActive && recPkgs.length === 1 && recPkgs[0].name){
+        await _updStartInAppDownload(recPkgs[0].name);
+      }
+    }
+    return;
+  }
+
   await _runUpdateCheckRequest();
 }
 
+function _updMarkSessionSeen(ver){
+  const nv = _updNormVer(ver);
+  if(!nv) return;
+  _updSessionDismissed.add(nv);
+  if(_updRemindPending && _updNormVer(_updRemindPending.latestVersion) === nv){
+    _updRemindPending = null;
+    if(_updRemindRetryTimer){ clearTimeout(_updRemindRetryTimer); _updRemindRetryTimer = null; }
+  }
+}
+
+function _updShouldPrompt(data){
+  if(!_updAutoCheck || !data || !data.ok || !data.hasUpdate || data.currentIsDev) return false;
+  const nv = _updNormVer(data.latestVersion);
+  if(!nv) return false;
+  if(_updSessionDismissed.has(nv)) return false;
+  if(_updSkippedVersion && _updNormVer(_updSkippedVersion) === nv) return false;
+  const intervalMs = (_updCheckIntervalHours || 24) * 3600 * 1000;
+  const now = Date.now();
+  // 系统时间往回拨时不永久冻结稍后提醒。
+  if(_updSnoozedVersion && _updNormVer(_updSnoozedVersion) === nv && _updSnoozedAtMs > 0){
+    if(now >= _updSnoozedAtMs && (now - _updSnoozedAtMs) < intervalMs) return false;
+  }
+  return true;
+}
+
+function _updIsElDisplayed(el){
+  if(!el || el.nodeType !== 1 || (el.classList && el.classList.contains('qm-leaving'))) return false;
+  if(window.QMOTION && typeof QMOTION.closedByState === 'function' && QMOTION.closedByState(el)) return false;
+  return !!(el.getClientRects && el.getClientRects().length);
+}
+
+function _updIsUserTyping(){
+  const ae = document.activeElement;
+  if(!ae || ae.nodeType !== 1) return false;
+  if(ae.isContentEditable) return true;
+  const tag = String(ae.tagName || '').toUpperCase();
+  if(tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if(tag === 'INPUT'){
+    const type = String(ae.type || 'text').toLowerCase();
+    return !['button','submit','reset','checkbox','radio','hidden','file','image','range','color'].includes(type);
+  }
+  return false;
+}
+
+function _updHasBlockingOverlay(){
+  if(document.hidden || window.__qingWinHidden) return true;
+  if(document.body && document.body.classList.contains('up-modal-open')) return true;
+  if(window.LAYER && typeof LAYER.hasOpen === 'function' && LAYER.hasOpen()) return true;
+  const blockers = document.querySelectorAll(
+    '.overlay.show, .rpd.show, .redlg.show, .namedlg.show, .cgdlg.show, ' +
+    '#gwDlg.show, #gwDlgOv.show, .qr-dialog.show, .bpdlgmask.show, .thdlgmask.show, ' +
+    '#qsMask.on, #bpPrompt.show, #itcPrompt.show, #updDlg.show, #updRemindDlg.show, ' +
+    '#cmdPalette:not([hidden]), #respOverlay:not([hidden]), .ai-hist-back:not([hidden]), ' +
+    '#settingsDrawer.show, #drawer.open, .multipart-lightbox, .qs-env-mask, .edx-find.qfind-float'
+  );
+  for(let i = 0; i < blockers.length; i++){
+    if(_updIsElDisplayed(blockers[i])) return true;
+  }
+  if(_updIsUserTyping()) return true;
+  return false;
+}
+
+function _closeUpdateRemindDialog(restoreFocus){
+  const dlg = document.getElementById('updRemindDlg');
+  const ovl = document.getElementById('updRemindOverlay');
+  if(dlg) dlg.classList.remove('show');
+  if(ovl) ovl.classList.remove('show');
+  const prev = _updRemindPrevFocus;
+  _updRemindPrevFocus = null;
+  if(restoreFocus !== false && prev && prev.isConnected && _updIsElDisplayed(prev) && typeof prev.focus === 'function'){
+    try{ prev.focus({ preventScroll: true }); }catch(_){}
+  }
+}
+
+function _updRemindDismissLater(){
+  const data = _updRemindData;
+  _updRemindData = null;
+  _closeUpdateRemindDialog(true);
+  if(data && data.latestVersion){
+    _updMarkSessionSeen(data.latestVersion);
+    _updPatchConfig({ snoozedVersion: String(data.latestVersion).trim() });
+  }
+}
+
+function _bindUpdateRemindDialog(){
+  if(_updRemindBound) return;
+  _updRemindBound = true;
+  const ovl = document.getElementById('updRemindOverlay');
+  const laterBtn = document.getElementById('updRemindLater');
+  const skipBtn = document.getElementById('updRemindSkip');
+  const relBtn = document.getElementById('updRemindReleases');
+  const dlBtn = document.getElementById('updRemindDownload');
+  const notesEl = document.getElementById('updRemindNotes');
+  if(ovl) ovl.addEventListener('click', _updRemindDismissLater);
+  if(laterBtn) laterBtn.addEventListener('click', _updRemindDismissLater);
+  if(skipBtn){
+    skipBtn.addEventListener('click', () => {
+      const data = _updRemindData;
+      _updRemindData = null;
+      _closeUpdateRemindDialog(true);
+      if(data && data.latestVersion){
+        const ver = String(data.latestVersion).trim();
+        _updMarkSessionSeen(ver);
+        _updPatchConfig({ skippedVersion: ver }).then((res) => {
+          if(res && res.ok) toast(t('upd.skipped_toast', { ver: _updFmtVerTag(ver) }));
+        });
+      }
+    });
+  }
+  if(relBtn){
+    relBtn.addEventListener('click', () => {
+      const data = _updRemindData;
+      _updRemindData = null;
+      _closeUpdateRemindDialog(true);
+      if(data && data.latestVersion){
+        _updMarkSessionSeen(data.latestVersion);
+        _updPatchConfig({ snoozedVersion: String(data.latestVersion).trim() });
+      }
+      const url = (data && (data.htmlUrl || data.releasesUrl)) || window.__qingReleasesUrl || (QING_GH_BASE + '/releases');
+      openExternalHelpUrl(url);
+    });
+  }
+  if(dlBtn){
+    dlBtn.addEventListener('click', () => {
+      const data = _updRemindData;
+      _updRemindData = null;
+      _closeUpdateRemindDialog(false);
+      if(!data) return;
+      if(data.latestVersion) _updMarkSessionSeen(data.latestVersion);
+      openUpdateCheckDialog({ preloadData: data, autoDownloadRecommended: true });
+    });
+  }
+  if(notesEl){
+    notesEl.addEventListener('click', (e) => {
+      const link = e.target && e.target.closest ? e.target.closest('a[data-upd-link]') : null;
+      if(!link) return;
+      e.preventDefault();
+      const href = link.getAttribute('data-upd-link') || '';
+      if(href) openExternalHelpUrl(href);
+    });
+  }
+  if(window.LAYER && LAYER.regEsc){
+    LAYER.regEsc({
+      id: 'updRemindDlg',
+      // 高于常规弹窗/快捷键浮层(<=95)，但严格低于顶层确认框 #cfmDlg(100)。
+      priority: 96,
+      isOpen: () => {
+        const d = document.getElementById('updRemindDlg');
+        return !!(d && d.classList.contains('show'));
+      },
+      onEscape: _updRemindDismissLater,
+    });
+  }
+}
+
+function _renderUpdateRemindDialog(data){
+  const titleEl = document.getElementById('updRemindTitle');
+  const subEl = document.getElementById('updRemindSub');
+  const notesEl = document.getElementById('updRemindNotes');
+  const latestTag = _updFmtVerTag(data.latestVersion);
+  const curTag = _updFmtVerTag(data.currentVersion || window.QING_VERSION || 'dev');
+  if(titleEl) titleEl.textContent = t('upd.found_new', { ver: latestTag });
+  if(subEl) subEl.textContent = t('upd.remind_cur_ver', { ver: curTag });
+  if(notesEl){
+    const rawNotes = String(data.notes || '').trim();
+    if(rawNotes){
+      notesEl.hidden = false;
+      notesEl.innerHTML = _updRenderMarkdown(rawNotes);
+      notesEl.scrollTop = 0;
+    } else {
+      notesEl.hidden = true;
+      notesEl.innerHTML = '';
+    }
+  }
+}
+
+function _openUpdateRemindDialog(data){
+  _bindUpdateRemindDialog();
+  const dlg = document.getElementById('updRemindDlg');
+  const ovl = document.getElementById('updRemindOverlay');
+  if(!dlg || !ovl) return;
+  _updRemindPrevFocus = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
+  _updRemindData = data;
+  _renderUpdateRemindDialog(data);
+  ovl.classList.add('show');
+  dlg.classList.add('show');
+  const dlBtn = document.getElementById('updRemindDownload');
+  if(dlBtn && typeof dlBtn.focus === 'function'){
+    try{ dlBtn.focus({ preventScroll: true }); }catch(_){}
+  }
+}
+
+function _updScheduleRemindRetry(delayMs){
+  if(_updRemindRetryTimer) return;
+  _updRemindRetryTimer = setTimeout(() => {
+    _updRemindRetryTimer = null;
+    _updTryFlushPendingRemind();
+  }, Math.max(250, delayMs));
+}
+
+function _updTryFlushPendingRemind(){
+  if(!_updRemindPending) return;
+  if(!_updShouldPrompt(_updRemindPending)){
+    _updRemindPending = null;
+    return;
+  }
+  if(_updHasBlockingOverlay()){
+    _updLastBusyAt = Date.now();
+    _updScheduleRemindRetry(1500);
+    return;
+  }
+  if(_updLastBusyAt > 0){
+    const remain = _updIdleCooldownMs - (Date.now() - _updLastBusyAt);
+    if(remain > 0){
+      _updScheduleRemindRetry(remain);
+      return;
+    }
+  }
+  const data = _updRemindPending;
+  _updRemindPending = null;
+  _openUpdateRemindDialog(data);
+}
+
+async function _updMaybeAutoCheck(){
+  if(_updAutoChecking || document.hidden || window.__qingWinHidden) return;
+  _updAutoChecking = true;
+  try{
+    const cfg = await _updLoadConfig();
+    if(!cfg || !_updAutoCheck) return;
+    const intervalMs = (_updCheckIntervalHours || 24) * 3600 * 1000;
+    const now = Date.now();
+    // 系统时间往回拨时不长期跳过自动检查。
+    if(_updLastCheckMs > 0 && now >= _updLastCheckMs && (now - _updLastCheckMs) < intervalMs) return;
+    const r = await coreFetch(CORE + '/api/update/check', { cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    if(!j || !j.ok) return;
+    _updLastCheckMs = Date.now();
+    if(_updShouldPrompt(j)){
+      _updRemindPending = j;
+      _updTryFlushPendingRemind();
+    }
+  }catch(_){
+    // 自动检查失败保持静默，不弹窗打扰也不覆盖旧结果。
+  }finally{
+    _updAutoChecking = false;
+  }
+}
+
+function initDesktopAutoUpdate(){
+  if(_updAutoInitDone) return;
+  if(typeof SETTINGS_WIN !== 'undefined' && SETTINGS_WIN) return;
+  _updAutoInitDone = true;
+  _updListenConfigSync();
+  if(_updAutoStartTimer) clearTimeout(_updAutoStartTimer);
+  _updAutoStartTimer = setTimeout(() => {
+    _updAutoStartTimer = null;
+    _updMaybeAutoCheck();
+  }, _updStartupDelayMs);
+  if(_updAutoPollTimer) clearInterval(_updAutoPollTimer);
+  _updAutoPollTimer = setInterval(() => {
+    _updMaybeAutoCheck();
+  }, _updPollTickMs);
+  const onVis = () => {
+    if(document.hidden || window.__qingWinHidden) return;
+    if(_updRemindPending) _updTryFlushPendingRemind();
+    else _updMaybeAutoCheck();
+  };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('qing:win-vis', onVis);
+}
+window.initDesktopAutoUpdate = initDesktopAutoUpdate;
+
 window.refreshUpdateDialogLocale = function(){
+  _updSyncAboutUpdateUI();
   const dlg = document.getElementById('updDlg');
   if(dlg && dlg.classList.contains('show')){
     _updSyncSourceBar(false);
@@ -1986,5 +2488,9 @@ window.refreshUpdateDialogLocale = function(){
     } else {
       _renderUpdateLoading();
     }
+  }
+  const rdlg = document.getElementById('updRemindDlg');
+  if(rdlg && rdlg.classList.contains('show') && _updRemindData){
+    _renderUpdateRemindDialog(_updRemindData);
   }
 };

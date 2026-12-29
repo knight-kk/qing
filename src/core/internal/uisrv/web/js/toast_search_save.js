@@ -273,6 +273,192 @@ var QFINDBAR = (function(){
     return rx.test(String(text == null ? '' : text));
   }
 
+  function findMatches(str, rx, cap){
+    var raw = String(str == null ? '' : str);
+    if(!rx || !raw) return { matches: [], capped: false };
+    var limit = cap > 0 ? cap : DEFAULT_MARK_CAP;
+    var re = rx.global ? rx : new RegExp(rx.source, (rx.flags || '') + 'g');
+    re.lastIndex = 0;
+    var matches = [];
+    var capped = false;
+    var m;
+    while((m = re.exec(raw))){
+      if(!m[0].length){
+        re.lastIndex++;
+        continue;
+      }
+      if(matches.length >= limit){
+        capped = true;
+        break;
+      }
+      matches.push({ start: m.index, end: m.index + m[0].length });
+    }
+    return { matches: matches, capped: capped };
+  }
+
+  function isWsCode(c){ return c === 32 || c === 9 || c === 10 || c === 13 || c === 12; }
+  function charVisWidth(c){ return c <= 0x7f ? 1 : 2; }
+  function safeSliceStart(raw, idx){
+    if(idx <= 0) return 0;
+    if(idx >= raw.length) return raw.length;
+    var c = raw.charCodeAt(idx);
+    if(c >= 0xdc00 && c <= 0xdfff && idx > 0) return idx - 1;
+    return idx;
+  }
+  function safeSliceEnd(raw, idx){
+    if(idx <= 0) return 0;
+    if(idx >= raw.length) return raw.length;
+    var c = raw.charCodeAt(idx - 1);
+    if(c >= 0xd800 && c <= 0xdbff && idx < raw.length) return idx + 1;
+    return idx;
+  }
+  function visWidthExceeds(raw, endIdx, limit){
+    var w = 0, prevWs = false;
+    for(var i = 0; i < endIdx; i++){
+      var c = raw.charCodeAt(i);
+      if(isWsCode(c)){
+        if(!prevWs){ w += 1; prevWs = true; }
+      } else {
+        prevWs = false;
+        w += charVisWidth(c);
+      }
+      if(w > limit) return true;
+    }
+    return false;
+  }
+  function stepBackByVisWidth(raw, fromIdx, budget){
+    var i = fromIdx, w = 0, prevWs = false;
+    while(i > 0 && w < budget){
+      i--;
+      var c = raw.charCodeAt(i);
+      if(isWsCode(c)){
+        if(!prevWs){ w += 1; prevWs = true; }
+      } else {
+        prevWs = false;
+        w += charVisWidth(c);
+      }
+    }
+    return safeSliceStart(raw, i);
+  }
+  function stepForwardByVisWidth(raw, fromIdx, budget){
+    var i = fromIdx, n = raw.length, w = 0, prevWs = false;
+    while(i < n && w < budget){
+      var c = raw.charCodeAt(i);
+      if(isWsCode(c)){
+        if(!prevWs){ w += 1; prevWs = true; }
+      } else {
+        prevWs = false;
+        w += charVisWidth(c);
+      }
+      i++;
+    }
+    return safeSliceEnd(raw, i);
+  }
+
+  // 单行省略单元格专用上下文摘要高亮：围绕当前聚焦命中裁出带「…」的窗口，避免超长值横向滚偏触发 Blink 空白渲染。
+  function highlightSnippet(str, rxOrMatches, opts){
+    var raw = String(str == null ? '' : str);
+    if(!raw) return '';
+    var o = opts || {};
+    var matches = Array.isArray(rxOrMatches) ? rxOrMatches : findMatches(raw, rxOrMatches, o.cap).matches;
+    var tailChars = o.tailChars > 0 ? o.tailChars : 260;
+    if(!matches.length){
+      if(raw.length > 512){
+        var plainEnd = stepForwardByVisWidth(raw, 0, Math.max(tailChars, 320));
+        return escHtml(raw.slice(0, plainEnd)) + (plainEnd < raw.length ? '\u2026' : '');
+      }
+      return escHtml(raw);
+    }
+    var leadChars = o.leadChars != null ? Math.max(0, o.leadChars) : 20;
+    var leadTrigger = o.leadTrigger != null ? Math.max(leadChars, o.leadTrigger) : Math.max(leadChars, 24);
+    var maxHitChars = o.maxHitChars > 0 ? o.maxHitChars : 240;
+    var focusIdx = Math.max(0, Math.min(Number(o.focusIdx) || 0, matches.length - 1));
+    var activeIdx = o.activeIdx != null ? Number(o.activeIdx) : -1;
+    var focus = matches[focusIdx];
+
+    var winStart = 0;
+    if(focus.start > 0 && visWidthExceeds(raw, focus.start, leadTrigger)){
+      winStart = stepBackByVisWidth(raw, focus.start, leadChars);
+    }
+    var hitVisEnd = focus.end;
+    var hitClipped = false;
+    if(focus.end - focus.start > maxHitChars){
+      hitVisEnd = stepForwardByVisWidth(raw, focus.start, maxHitChars);
+      hitClipped = hitVisEnd < focus.end;
+    }
+    var winEnd = hitClipped ? hitVisEnd : stepForwardByVisWidth(raw, hitVisEnd, tailChars);
+
+    // 二分定位首个与 [winStart, winEnd] 有交集的匹配项
+    var lo = 0, hi = matches.length;
+    while(lo < hi){
+      var mid = (lo + hi) >> 1;
+      if(matches[mid].end <= winStart) lo = mid + 1;
+      else hi = mid;
+    }
+
+    var out = winStart > 0 ? '\u2026' : '';
+    var cursor = winStart;
+    for(var i = lo; i < matches.length; i++){
+      var m = matches[i];
+      if(m.start >= winEnd) break;
+      var segStart = m.start > winStart ? m.start : winStart;
+      var segEnd = m.end < winEnd ? m.end : winEnd;
+      if(segEnd <= segStart) continue;
+      if(segStart > cursor) out += escHtml(raw.slice(cursor, segStart));
+      out += '<mark class="search-mark' + (i === activeIdx ? ' cur' : '') + '">' + escHtml(raw.slice(segStart, segEnd)) + '</mark>';
+      cursor = segEnd;
+    }
+    if(cursor < winEnd) out += escHtml(raw.slice(cursor, winEnd));
+    if(winEnd < raw.length) out += '\u2026';
+    return out;
+  }
+
+  function resetHiddenScrollX(el){
+    if(!el || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return;
+    var p = el.nodeType === 1 ? el : el.parentElement;
+    while(p && p !== document.body && p !== document.documentElement){
+      if(p.scrollLeft){
+        var ox = window.getComputedStyle(p).overflowX;
+        if(ox === 'hidden' || ox === 'clip') p.scrollLeft = 0;
+      }
+      p = p.parentElement;
+    }
+  }
+
+  function scrollHitIntoView(el){
+    if(!el || typeof el.scrollIntoView !== 'function') return;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    resetHiddenScrollX(el);
+  }
+
+  function ensureSnippetMarkVisible(boxEl, raw, matches, focusIdx, activeIdx, opts){
+    if(!boxEl || !boxEl.isConnected) return;
+    boxEl.scrollLeft = 0;
+    var bw = boxEl.clientWidth;
+    if(!(bw > 0) || !Array.isArray(matches) || !matches.length) return;
+    var curMk = boxEl.querySelector('mark.search-mark.cur');
+    if(!curMk || typeof boxEl.getBoundingClientRect !== 'function') return;
+    var br = boxEl.getBoundingClientRect();
+    var mr = curMk.getBoundingClientRect();
+    var relLeft = mr.left - br.left;
+    var o = opts || {};
+    var baseLead = o.leadChars != null ? o.leadChars : 20;
+    if(relLeft > 24 && (relLeft > bw * 0.55 || mr.right > br.right - 2)){
+      var nextLead = Math.max(4, Math.floor((bw * 0.28) / 7.5));
+      if(nextLead < baseLead){
+        boxEl.innerHTML = highlightSnippet(raw, matches, {
+          focusIdx: focusIdx,
+          activeIdx: activeIdx,
+          leadChars: nextLead,
+          leadTrigger: nextLead,
+          tailChars: o.tailChars,
+          maxHitChars: o.maxHitChars
+        });
+        boxEl.scrollLeft = 0;
+      }
+    }
+  }
+
   function highlightText(str, rx, cap){
     var raw = String(str == null ? '' : str);
     if(!rx || !raw) return escHtml(raw);
@@ -359,8 +545,8 @@ var QFINDBAR = (function(){
     var n = hits.length;
     var norm = ((Number(idx) || 0) % n + n) % n;
     for(var i = 0; i < n; i++) hits[i].classList.toggle('cur', i === norm);
-    if(scroll && hits[norm] && typeof hits[norm].scrollIntoView === 'function'){
-      hits[norm].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if(scroll && hits[norm]){
+      scrollHitIntoView(hits[norm]);
     }
     return norm;
   }
@@ -636,10 +822,16 @@ var QFINDBAR = (function(){
   }
 
   return {
+    DEFAULT_MARK_CAP: DEFAULT_MARK_CAP,
     ICONS: ICONS,
     buildRx: buildRx,
     matchText: matchText,
+    findMatches: findMatches,
     highlightText: highlightText,
+    highlightSnippet: highlightSnippet,
+    resetHiddenScrollX: resetHiddenScrollX,
+    scrollHitIntoView: scrollHitIntoView,
+    ensureSnippetMarkVisible: ensureSnippetMarkVisible,
     clearMarks: clearMarks,
     highlightDom: highlightDom,
     setCurrentHit: setCurrentHit,
@@ -688,6 +880,11 @@ var QFINDBAR = (function(){
 
     var ae = document.activeElement;
     var tgt = (ae && ae !== document.body && ae !== document.documentElement) ? ae : e.target;
+
+    // 0. 只读键值查看浮层打开时，Ctrl+F 一律优先命中浮层搜索框（不穿透到底层面板）
+    if(window.QKVOverlay && typeof QKVOverlay.openFind === 'function' && QKVOverlay.openFind()){
+      return;
+    }
 
     // 1. 已在搜索/筛选框内：原地全选；若在编辑器替换框内则跳回同面板查找框全选
     if(tgt && tgt.matches){

@@ -100,7 +100,7 @@ body.zen #histSplitter{display:none}
 .itc-bp-st.st-aborted{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
 .itc-bp-st.st-bypassed{background:color-mix(in srgb,var(--orange) 14%,transparent);color:var(--fg2)}
 .itc-bp-note{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);white-space:nowrap}
-.rw-tag-direct{display:inline-flex;align-items:center;margin-left:6px;padding:0 5px;font-size:var(--fs-1);line-height:1.4;border-radius:var(--r-xs);background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);vertical-align:middle;white-space:nowrap}
+.rw-tag-direct{display:inline-flex;align-items:center;margin-left:6px;padding:0 5px;font-size:var(--fs-1);line-height:1.4;border-radius:var(--r-xs);background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent-text);vertical-align:middle;white-space:nowrap}
 .itc-hit-cnt{flex:0 0 auto;color:var(--fg3);font-size:var(--fs-1)}
 .itc-hit-sp{flex:0 0 auto;width:4px}
 .itc-open{display:inline-flex;align-items:center;justify-content:center;line-height:1.35;flex:0 0 auto;cursor:pointer;font-size:var(--fs-1);padding:1px 10px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--bg3);color:var(--fg)}
@@ -369,8 +369,8 @@ body.zen #histSplitter{display:none}
    .row-hover 仅作状态标记、不再给列表行上色；其它表（重写/断点列表等）行为不变。 */
   tbody:not(#flowBody) tr:not(.sel):not(.multi):not(.off):not(.folder):not(.focus).row-hover{background-color:transparent}
   img,a{-webkit-user-drag:none;user-drag:none}
-  tbody tr.sel td,tbody tr.multi td{background-color:transparent;color:var(--list-sel-ink);border-bottom-color:var(--list-sel-line);transition:color var(--m-micro) var(--ease-enter),border-bottom-color var(--m-micro) var(--ease-enter)}
-  tbody tr.multi td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+  tbody tr.sel td,tbody tr.multi td{background-color:transparent;color:var(--list-sel-ink);border-bottom-color:var(--list-sel-line);transition:color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out)}
+  tbody tr.multi td:first-child{box-shadow:var(--tbl-sel-bar)}
   /* （问题4）：抓包列表的悬停高亮**只由 JS 的 row-hover 表达**。
      :hover 由浏览器 hit-test 决定，列表自动滚动时鼠标不动也会换到新行 —— 旧行还留着
      row-hover、新行又被 :hover 命中 ⇒ 两行同时淡色高亮（用户报的现象）。
@@ -379,8 +379,10 @@ body.zen #histSplitter{display:none}
   /* ：**收窄到抓包列表**。原写法是泛型 `tbody td{…}`，会命中全站每张表，
      把 `white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px`
      泄漏给详情键值表 ⇒ 长值被裁成 `...`（用户报的缺陷）。 */
-  #flowBody tr:not(.vpad){height:28px;transition:background-color var(--m-micro) var(--ease-enter)}
-  #flowBody td{height:28px;box-sizing:border-box;padding:0 10px;line-height:27px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;border-bottom:1px solid var(--divider)}
+  /* 主抓包列表启用前快后慢同频过渡（标注见 docs/ui/UI-基础控件与动效规范.md）；
+     虚拟滚动复用当帧由 flow_list_virt.js 临时挂 #flowBody.ql-no-trans 静音防残影。 */
+  #flowBody tr:not(.vpad){height:28px;background-repeat:no-repeat;transition:background-color var(--m-list-settle) var(--ql-ease-out)}
+  #flowBody td{height:28px;box-sizing:border-box;padding:0 10px;line-height:27px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;border-bottom:1px solid var(--divider);transition:color var(--m-list-settle) var(--ql-ease-out),border-bottom-color var(--m-list-settle) var(--ql-ease-out)}
   /* 收窄后，把「原本靠上面那条泄漏拿到 nowrap」的**列表类**表显式补回，观感保持不变。
      ⚠ 详情键值表（.hdr-table/.reqhdr-table/.kv-table/.ov-table）**不**在此列 —— 它们要换行。 */
   .rwtable td,.kvt td,.bptable td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -411,25 +413,23 @@ body.zen #histSplitter{display:none}
      （ID、请求时间、IP 等也不再切等宽字体）；内容类型图标改灰阶，颜色只留给状态点。 */
   #flowBody td{font-family:var(--font-ui);font-size:var(--fs-2);font-weight:350;font-variant-numeric:tabular-nums}
   #flowBody .m{background:none;color:inherit;font:inherit;font-weight:inherit;letter-spacing:0;padding:0}
-  #flowBody .fico{color:var(--fg2)}
+  #flowBody .fico{color:var(--fg2);transition:color var(--m-list-settle) var(--ql-ease-out)}
   /* 首页抓包列表四态选中规范：
-     1. 选中（聚焦）：实心强调色底 var(--accent) + 反色字 var(--accent-ink)
-     2. 失焦（#flowBody.sel-dimmed）：强调色+淡化底 var(--list-sel) + 左侧强调细条
-     3. 点击未松开（:active:hover，见 detail_rules.css）：统一中性底 var(--btn-press) + 正常字色
+     1. 选中（聚焦）：87% 主题叠底 var(--tbl-sel-bg) + APCA 自动字色 var(--tbl-sel-ink)，无左侧 3px 强调条
+     2. 失焦（#flowBody.sel-dimmed）：35% 主题淡底 var(--list-sel-dim) + APCA 自动字色 var(--list-sel-dim-ink)，拉开焦点层次
+     3. 点击未松开（按压）：标准档走点击点宽羽化淡灰柔光，节能/减弱档走 .ql-pressing（统一收口于 qlist.css）
      4. 未选中：无底色 */
-  #flowBody tr.sel,#flowBody tr.multi,#flowBody tr.find-hit.sel{background-color:var(--accent)}
-  #flowBody tr.sel td,#flowBody tr.multi td,#flowBody tr.find-hit.sel td{background-color:transparent;color:var(--accent-ink);border-bottom-color:color-mix(in srgb, var(--accent-ink) 14%, transparent)}
-  #flowBody tr.sel .fico,#flowBody tr.multi .fico,#flowBody tr.sel .cell-interceptor .fico,#flowBody tr.multi .cell-interceptor .fico{color:var(--accent-ink)}
-  #flowBody tr.sel td:first-child,#flowBody tr.multi td:first-child,#flowBody tr.find-hit.sel td:first-child{box-shadow:none}
-  #flowBody tr.sel .rdot,#flowBody tr.multi .rdot{box-shadow:0 0 0 1.5px var(--tbl-sel-ink)}
-  #flowBody tr.sel .rdot-tunnel,#flowBody tr.multi .rdot-tunnel{border-color:var(--tbl-sel-ink);box-shadow:none}
-  /* 失焦态（点击列表外任意区域/输入聚焦/窗口失焦）：保留选中但降为「强调色+淡化」+ 左侧强调细条 */
-  #flowBody.sel-dimmed tr.sel,#flowBody.sel-dimmed tr.multi,#flowBody.sel-dimmed tr.find-hit.sel{background-color:var(--list-sel)}
-  #flowBody.sel-dimmed tr.sel td,#flowBody.sel-dimmed tr.multi td,#flowBody.sel-dimmed tr.find-hit.sel td{background-color:transparent;color:var(--list-sel-ink);border-bottom-color:var(--list-sel-line)}
-  #flowBody.sel-dimmed tr.sel .fico,#flowBody.sel-dimmed tr.multi .fico,#flowBody.sel-dimmed tr.sel .cell-interceptor .fico,#flowBody.sel-dimmed tr.multi .cell-interceptor .fico{color:var(--list-sel-ink)}
-  #flowBody.sel-dimmed tr.sel .rdot,#flowBody.sel-dimmed tr.multi .rdot{box-shadow:none}
+  #flowBody tr.sel,#flowBody tr.multi,#flowBody tr.find-hit.sel{background-color:var(--tbl-sel-bg)}
+  #flowBody tr.sel td,#flowBody tr.multi td,#flowBody tr.find-hit.sel td{background-color:transparent;color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line)}
+  #flowBody tr.sel .fico,#flowBody tr.multi .fico,#flowBody tr.sel .cell-interceptor .fico,#flowBody tr.multi .cell-interceptor .fico{color:var(--tbl-sel-ink)}
+  #flowBody tr.sel td:first-child,#flowBody tr.multi td:first-child,#flowBody tr.find-hit.sel td:first-child{box-shadow:var(--tbl-sel-bar)}
+  #flowBody tr.sel .rdot-tunnel,#flowBody tr.multi .rdot-tunnel{border-color:color-mix(in srgb, var(--tbl-sel-ink) 62%, transparent);box-shadow:none}
+  /* 失焦态（点击列表外任意区域/输入聚焦/窗口失焦）：保留选中并切换 35% 主题淡底 */
+  #flowBody.sel-dimmed tr.sel,#flowBody.sel-dimmed tr.multi,#flowBody.sel-dimmed tr.find-hit.sel{background-color:var(--list-sel-dim)}
+  #flowBody.sel-dimmed tr.sel td,#flowBody.sel-dimmed tr.multi td,#flowBody.sel-dimmed tr.find-hit.sel td{background-color:transparent;color:var(--list-sel-dim-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--list-sel-line)}
+  #flowBody.sel-dimmed tr.sel .fico,#flowBody.sel-dimmed tr.multi .fico,#flowBody.sel-dimmed tr.sel .cell-interceptor .fico,#flowBody.sel-dimmed tr.multi .cell-interceptor .fico{color:var(--list-sel-dim-ink)}
   #flowBody.sel-dimmed tr.sel .rdot-tunnel,#flowBody.sel-dimmed tr.multi .rdot-tunnel{border-color:var(--rdot-tunnel)}
-  #flowBody.sel-dimmed tr.sel td:first-child,#flowBody.sel-dimmed tr.multi td:first-child,#flowBody.sel-dimmed tr.find-hit.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+  #flowBody.sel-dimmed tr.sel td:first-child,#flowBody.sel-dimmed tr.multi td:first-child,#flowBody.sel-dimmed tr.find-hit.sel td:first-child{box-shadow:none}
 
   .path{color:var(--fg)}
   .host{color:var(--fg2)}
@@ -918,8 +918,8 @@ body.zen #histSplitter{display:none}
   #setDrawer .set-desc{margin:8px 0 0;font-size:var(--fs-1);color:var(--fg3);line-height:1.65}
   #setDrawer .set-switch-row{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:var(--fs-2);color:var(--fg)}
   #setDrawer .set-switch-row + .set-switch-row{margin-top:6px}
+  /* 纵向行距统一由父容器（.set-item-body / .set-grid-2 / .set-hcc-list）的 gap 控制，避免双列网格右格错位与叠距 */
   #setDrawer .set-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  #setDrawer .set-row + .set-row{margin-top:8px}
   #setDrawer .set-grid-2{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px 14px;align-items:center}
   #setDrawer .set-kv-item{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-2);color:var(--fg2)}
   #setDrawer .set-kv-lbl{flex:none;color:var(--fg2);font-size:var(--fs-2);white-space:nowrap}

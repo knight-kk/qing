@@ -210,15 +210,34 @@ const KV_ICON = {
 function kvToolBtn(act, title, icon, extraCls){
   return `<button type="button" class="tb${extraCls ? ' ' + extraCls : ''}" data-kvact="${act}" data-tip="${esc(title)}">${icon}</button>`;
 }
-function kvRowHTML(row, i, rx){
-  const key = `<td class="rhk rh-cell" data-kvcol="k"><span class="kv-k-txt">${rx ? QFINDBAR.highlightText(row.k, rx) : esc(row.k)}</span></td>`;
+function kvSnippetOpts(col){
+  return col === 'k'
+    ? { leadChars: 12, leadTrigger: 16 }
+    : (col === 'file' ? { leadChars: 18, leadTrigger: 22 } : { leadChars: 20, leadTrigger: 24 });
+}
+function kvRenderCellContent(text, rx, matches, isActive, activeLocalIdx, col){
+  if(!rx) return esc(text);
+  const base = kvSnippetOpts(col);
+  return QFINDBAR.highlightSnippet(text, matches || rx, {
+    focusIdx: isActive ? activeLocalIdx : 0,
+    activeIdx: isActive ? activeLocalIdx : -1,
+    leadChars: base.leadChars,
+    leadTrigger: base.leadTrigger
+  });
+}
+function kvRowHTML(row, i, rx, cellMatches, activeHit){
+  const kAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'k');
+  const kHtml = kvRenderCellContent(row.k, rx, cellMatches ? cellMatches.get(i + ':k') : null, kAct, kAct ? activeHit.localIdx : -1, 'k');
+  const key = `<td class="rhk rh-cell" data-kvcol="k"><span class="kv-k-txt">${kHtml}</span></td>`;
   let val;
   if(row.file){
     const fl = row.file;
     const tip = fl.img ? (fl.hasBytes ? QI18N.t('df.click_preview_img') : QI18N.t('df.no_bytes_preview')) : (fl.hasBytes ? QI18N.t('df.click_save_file') : QI18N.t('df.no_bytes_save'));
+    const fAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'file');
+    const fHtml = kvRenderCellContent(fl.name, rx, cellMatches ? cellMatches.get(i + ':file') : null, fAct, fAct ? activeHit.localIdx : -1, 'file');
     val = `<td class="rhv rht-file"><span class="mp-file${fl.img && fl.hasBytes ? ' mp-img' : ''}${fl.hasBytes ? '' : ' mp-nobytes'}" data-kvfile="${i}"`
         + ` tabindex="0" role="button" data-tip="${esc(tip)}">`
-        + `<span class="mp-fname">${rx ? QFINDBAR.highlightText(fl.name, rx) : esc(fl.name)}</span>`
+        + `<span class="mp-fname">${fHtml}</span>`
         + (fl.type ? `<span class="mp-ftype">${esc(String(fl.type).split(';')[0])}</span>` : '')
         + `<span class="mp-fsize">${esc(fmtSize(fl.size))}</span>`
         + `</span>`
@@ -226,7 +245,9 @@ function kvRowHTML(row, i, rx){
         + `</td>`;
   } else {
     const vRaw = row.v || '';
-    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${rx ? QFINDBAR.highlightText(vRaw, rx) : esc(vRaw)}</span>`
+    const vAct = !!(activeHit && activeHit.rowIdx === i && activeHit.col === 'v');
+    const vHtml = kvRenderCellContent(vRaw, rx, cellMatches ? cellMatches.get(i + ':v') : null, vAct, vAct ? activeHit.localIdx : -1, 'v');
+    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${vHtml}</span>`
         + `<span class="qd-row-acts"><button type="button" class="qd-mini-btn" data-kv-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${KV_ICON.copy}</button><button type="button" class="qd-mini-btn" data-kv-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${KV_ICON.text}</button></span>`
         + `</td>`;
   }
@@ -238,7 +259,8 @@ function kvRenderTable(spec, f, side){
   const rows = (spec.rows || []).map((r, idx) => Object.assign({}, r, { _idx: idx }));
   KV_TABLES[id] = {
     spec: spec, flow: f, side: side || 'req', rows: rows.slice(), allRows: rows,
-    sortDir: 'none', q: '', cs: false, re: false, cur: 0, rx: null, rxErr: false, mounted: false, findCtrl: null
+    sortDir: 'none', q: '', cs: false, re: false, cur: 0, rx: null, rxErr: false,
+    hits: [], hitsCapped: false, cellMatches: null, activeHit: null, mounted: false, findCtrl: null
   };
   const tools = kvToolBtn('sort', QI18N.t('df.sort_default'), KV_ICON.sortNone, 'is-muted')
     + kvToolBtn('copy', QI18N.t('common.copy'), KV_ICON.copy)
@@ -253,24 +275,104 @@ function kvRenderTable(spec, f, side){
     + `<div class="reqhdr-body" data-kvbody="1"><table class="reqhdr-table"><tbody></tbody></table></div>`
     + `</div>`;
 }
-function kvSyncFindHits(entry, scrollCur){
-  if(!entry || !entry.body) return;
-  const hits = entry.rx ? Array.from(entry.body.querySelectorAll('mark.search-mark')) : [];
+function kvBuildHits(entry){
+  entry.hits = [];
+  entry.hitsCapped = false;
+  entry.cellMatches = null;
+  entry.activeHit = null;
+  if(!entry || !entry.rx) return;
+  const limit = QFINDBAR.DEFAULT_MARK_CAP || 2000;
+  const cellMatches = new Map();
+  const hits = [];
+  let capped = false;
+  const shown = Math.min(entry.rows.length, KV_FIND_MAX);
+  for(let i = 0; i < shown; i++){
+    const r = entry.rows[i];
+    if(hits.length >= limit){ capped = true; break; }
+    const kRes = QFINDBAR.findMatches(r.k, entry.rx, limit - hits.length);
+    if(kRes.matches.length){
+      cellMatches.set(i + ':k', kRes.matches);
+      for(let mi = 0; mi < kRes.matches.length; mi++) hits.push({ rowIdx: i, col: 'k', localIdx: mi });
+    }
+    if(kRes.capped || hits.length >= limit){ capped = true; break; }
+    const col = r.file ? 'file' : 'v';
+    const vText = r.file ? String(r.file.name || '') : String(r.v || '');
+    const vRes = QFINDBAR.findMatches(vText, entry.rx, limit - hits.length);
+    if(vRes.matches.length){
+      cellMatches.set(i + ':' + col, vRes.matches);
+      for(let mi = 0; mi < vRes.matches.length; mi++) hits.push({ rowIdx: i, col: col, localIdx: mi });
+    }
+    if(vRes.capped){ capped = true; break; }
+  }
+  entry.hits = hits;
+  entry.hitsCapped = capped;
+  entry.cellMatches = cellMatches;
   if(hits.length){
-    entry.cur = QFINDBAR.setCurrentHit(hits, entry.cur, scrollCur);
+    entry.cur = ((Number(entry.cur) || 0) % hits.length + hits.length) % hits.length;
+    entry.activeHit = hits[entry.cur];
   } else {
     entry.cur = 0;
+  }
+}
+function kvUpdateCellSnippet(entry, hit, isActive){
+  if(!entry || !entry.body || !hit) return null;
+  const tr = entry.body.querySelector(`tr[data-kvi="${hit.rowIdx}"]`);
+  if(!tr) return null;
+  const sel = hit.col === 'k' ? '.kv-k-txt' : (hit.col === 'file' ? '.mp-fname' : '.kv-v-txt');
+  const box = tr.querySelector(sel);
+  if(!box) return null;
+  const row = entry.rows[hit.rowIdx];
+  if(!row) return null;
+  const raw = hit.col === 'k' ? String(row.k || '') : (hit.col === 'file' ? String((row.file && row.file.name) || '') : String(row.v || ''));
+  const matches = entry.cellMatches ? (entry.cellMatches.get(hit.rowIdx + ':' + hit.col) || []) : [];
+  const base = kvSnippetOpts(hit.col);
+  box.innerHTML = QFINDBAR.highlightSnippet(raw, matches, {
+    focusIdx: hit.localIdx,
+    activeIdx: isActive ? hit.localIdx : -1,
+    leadChars: base.leadChars,
+    leadTrigger: base.leadTrigger
+  });
+  box.scrollLeft = 0;
+  if(isActive){
+    QFINDBAR.ensureSnippetMarkVisible(box, raw, matches, hit.localIdx, hit.localIdx, base);
+  }
+  return box.querySelector('mark.search-mark.cur') || tr;
+}
+function kvActivateHit(entry, nextIdx, scrollCur){
+  if(!entry || !entry.body) return;
+  const hits = entry.hits || [];
+  if(!hits.length){
+    entry.cur = 0;
+    entry.activeHit = null;
+  } else {
+    const n = hits.length;
+    const norm = ((Number(nextIdx) || 0) % n + n) % n;
+    const prev = entry.activeHit;
+    const next = hits[norm];
+    entry.cur = norm;
+    entry.activeHit = next;
+    if(prev && (prev.rowIdx !== next.rowIdx || prev.col !== next.col)){
+      kvUpdateCellSnippet(entry, prev, false);
+    }
+    const target = kvUpdateCellSnippet(entry, next, true);
+    if(scrollCur && target){
+      QFINDBAR.scrollHitIntoView(target);
+    }
   }
   if(entry.findCtrl){
     entry.findCtrl.updateStatus({
       q: entry.q,
       cur: entry.cur,
       hits: hits.length,
+      capped: !!entry.hitsCapped,
       rowMatched: entry.rows.length,
       rowTotal: entry.allRows.length,
       err: entry.rxErr
     });
   }
+}
+function kvSyncFindHits(entry, scrollCur){
+  kvActivateHit(entry, entry ? entry.cur : 0, scrollCur);
 }
 function kvApplyFilterAndSort(entry){
   let list = entry.allRows.slice();
@@ -287,6 +389,7 @@ function kvApplyFilterAndSort(entry){
   } else {
     entry.rows = list.filter(r => QFINDBAR.matchText(r.k, built.rx) || QFINDBAR.matchText(kvRowText(r), built.rx));
   }
+  kvBuildHits(entry);
 }
 function kvRowHeight(entry){
   if(entry.rowH) return entry.rowH;
@@ -309,7 +412,7 @@ function kvRenderWindow(entry, reset){
   entry.virtual = virtual;
   if(!virtual){
     const shown = (entry.expandAll || expandForFind) ? Math.min(total, KV_FIND_MAX) : total;
-    let html = rows.slice(0, shown).map((r, i) => kvRowHTML(r, i, rx)).join('');
+    let html = rows.slice(0, shown).map((r, i) => kvRowHTML(r, i, rx, entry.cellMatches, entry.activeHit)).join('');
     if(shown < total){
       html += `<tr class="kvpad kvmore"><td colspan="2">${esc(QI18N.t('df.kv_find_limit', { total: total, shown: shown }))}</td></tr>`;
     }
@@ -327,7 +430,7 @@ function kvRenderWindow(entry, reset){
   entry.start = start; entry.end = end;
   let html = '';
   if(start > 0) html += `<tr class="kvpad"><td colspan="2" style="height:${start * h}px"></td></tr>`; // ssot-allow: 虚拟滚动动态占位高
-  for(let i = start; i < end; i++) html += kvRowHTML(rows[i], i, rx);
+  for(let i = start; i < end; i++) html += kvRowHTML(rows[i], i, rx, entry.cellMatches, entry.activeHit);
   const bottom = (total - end) * h;
   if(bottom > 0) html += `<tr class="kvpad" data-kvbot="1"><td colspan="2" style="height:${bottom}px"></td></tr>`; // ssot-allow: 虚拟滚动动态占位高
   tbody.innerHTML = html;
@@ -356,6 +459,7 @@ function kvTool(entry, act){
     entry.sortDir = entry.sortDir === 'none' ? 'asc' : (entry.sortDir === 'asc' ? 'desc' : 'none');
     kvApplyFilterAndSort(entry);
     kvRenderWindow(entry, true);
+    kvSyncFindHits(entry, false);
     const btn = entry.host.querySelector('[data-kvact="sort"]');
     if(btn){
       btn.classList.toggle('on', entry.sortDir !== 'none');
@@ -536,16 +640,8 @@ function kvMountAll(){
         kvSyncFindHits(entry, true);
       },
       onStep(delta){
-        if(!entry.body || !entry.rx) return;
-        const hits = entry.body.querySelectorAll('mark.search-mark');
-        if(!hits.length) return;
-        entry.cur = QFINDBAR.setCurrentHit(hits, entry.cur + delta, true);
-        if(entry.findCtrl){
-          entry.findCtrl.updateStatus({
-            q: entry.q, cur: entry.cur, hits: hits.length,
-            rowMatched: entry.rows.length, rowTotal: entry.allRows.length, err: false
-          });
-        }
+        if(!entry.body || !entry.rx || !entry.hits || !entry.hits.length) return;
+        kvActivateHit(entry, entry.cur + delta, true);
       }
     });
     const tools = host.querySelector('.reqhdr-tools');
@@ -1018,21 +1114,30 @@ function renderReqBody(f){
   if(view === 'decoded') return renderDecodedBody(f._reqBytes || f.reqBodyRaw || f.reqBodyBase64, f.reqBody || '', headerVal(f.reqHeaders, 'content-type') || '', 'req', f);
   const _ctReqV = headerVal(f.reqHeaders, 'content-type') || '';
   const _bytesReqV = (f._reqBytes instanceof Uint8Array) ? f._reqBytes.subarray(0, 8192) : firstBytes(f.reqBodyRaw || f.reqBodyBase64, 8192);
-  const _clsReqV = classifyBody(f.reqBody || '', _bytesReqV, _ctReqV, f.url);
-  if(view === 'json'){
-    const jb = f.reqBody || '';
-    if(!jb.trim()) return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('fa.no_req_body'))}</div></div>`;
-    if(_clsReqV.kind === 'binary') return binPlaceholder(_clsReqV.reason);
-    return `<div class="det-scroll${wrapped?' wrap':''}">${renderJSONView(jb, { bytes: _bytesReqV, ct: _ctReqV, url: f.url, id: f.id, part: 'reqjson', wrap: wrapped })}</div>`;
+  const _forceReqV = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
+  const _clsReqV = classifyBody(f.reqBody || '', _bytesReqV, _ctReqV, f.url, { forceText: _forceReqV });
+  let _reqTextBody = f.reqBody || '';
+  if(!_reqTextBody && _forceReqV){
+    const _rb = (f._reqBytes instanceof Uint8Array) ? f._reqBytes : ((f.reqBodyRaw || f.reqBodyBase64) ? bytesFromBase64(f.reqBodyRaw || f.reqBodyBase64) : null);
+    if(_rb && _rb.length && typeof decodeBodyBytes === 'function') _reqTextBody = decodeBodyBytes(_rb, _ctReqV);
   }
-  if(isBinaryReqBody(f)) return binPlaceholder(_clsReqV.reason || QI18N.t('df.bin_content'));
-  const raw = f.reqBody || '';
+  if(view === 'json'){
+    const jb = _reqTextBody;
+    if(!jb.trim()){
+      if(!_forceReqV && _clsReqV.kind === 'binary') return binPlaceholder(_clsReqV.reason, { side: 'req' });
+      return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('fa.no_req_body'))}</div></div>`;
+    }
+    if(_clsReqV.kind === 'binary') return binPlaceholder(_clsReqV.reason, { side: 'req' });
+    return `<div class="det-scroll${wrapped?' wrap':''}">${renderJSONView(jb, { bytes: _bytesReqV, ct: _ctReqV, url: f.url, id: f.id, part: 'reqjson', wrap: wrapped, side: 'req', forceText: _forceReqV, isTruncated: !!(f.reqTruncated || (typeof isReqBodyPreview === 'function' && isReqBodyPreview(f))) })}</div>`;
+  }
+  if(!_forceReqV && isBinaryReqBody(f)) return binPlaceholder(_clsReqV.reason || QI18N.t('df.bin_content'), { side: 'req' });
+  const raw = _reqTextBody;
   if(!raw && raw !== '0'){
     if(f.isWebSocket) return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('df.ws_req_hint'))}</div></div>`;
     if(f.tunnel && !f.reqBodyBase64 && !f.reqBodyFile) return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('df.tunnel_req_hint'))}</div></div>`;
     return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('fa.no_req_body'))}</div></div>`;
   }
-  return `<div class="det-scroll${wrapped?' wrap':''}"><div class="raw-view-inner">${renderRawViewInline(raw, _clsReqV.lang, { bytes: _bytesReqV, ct: _ctReqV, url: f.url, id: f.id, part: 'reqtext', wrap: wrapped })}</div></div>`;
+  return `<div class="det-scroll${wrapped?' wrap':''}"><div class="raw-view-inner">${renderRawViewInline(raw, _clsReqV.lang, { bytes: _bytesReqV, ct: _ctReqV, url: f.url, id: f.id, part: 'reqtext', wrap: wrapped, side: 'req', forceText: _forceReqV })}</div></div>`;
 }
 
 // 只读字段：渲染为「像输入框」的可选中容器（点击聚焦并全选，便于查看/复制，但不可编辑）
@@ -1156,10 +1261,21 @@ function syntaxLineXml(line){
 // isJson = true 时按 JSON 词法逐行着色。
 function renderRawViewInline(text, lang, opts){
   const o = opts || {};
-  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '');
-  if(cls.kind === 'binary') return binPlaceholder(cls.reason);
+  const cls = classifyBody(text, o.bytes || null, o.ct || '', o.url || '', { forceText: !!o.forceText });
+  if(cls.kind === 'binary') return binPlaceholder(cls.reason, { side: o.side || '' });
   const wantWrap = o.wrap !== undefined ? !!o.wrap : !!state.wrapDet;
   const rawStr = String(text == null ? '' : text);
+  if(window.QDetailCM && window.QDetailCM.isReady() && (o.cm === true || (o.cm !== false && (!!o.part || !!o.slot)))){
+    const srcCm = ((lang === 'xml' || lang === 'html') && rawStr.length <= 256 * 1024) ? xmlPretty(rawStr) : rawStr;
+    return window.QDetailCM.createMarker({
+      text: srcCm,
+      lang: lang || 'plain',
+      wrap: wantWrap,
+      slot: o.slot || o.side || '',
+      inline: !!o.inline,
+      footerHtml: o.footerHtml || '',
+    });
+  }
   if(rawStr.length > VIEW_MAX){
     if(!wantWrap) return renderVirtualBodyView(rawStr, 'raw', lang, o);
     const srcBig = (lang === 'xml' || lang === 'html') ? xmlPretty(rawStr) : rawStr;
@@ -1209,17 +1325,43 @@ function renderRespRawText(f, opts){
   headHtml.push(' ');
   headRawLines.push('');
 
-  const bodyFull = f.respBody || '';
+  let bodyFull = f.respBody || '';
   const _ctResp = f.respContentType || headerVal(f.respHeaders, 'content-type') || '';
   const _bytesResp = (f._respBytes instanceof Uint8Array) ? f._respBytes.subarray(0, 8192) : firstBytes(f.respBodyBase64, 8192);
-  const _clsResp = classifyBody(bodyFull, _bytesResp, _ctResp, f.url);
+  const _forceResp = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
+  if(!bodyFull && _forceResp){
+    const _rb = (f._respBytes instanceof Uint8Array) ? f._respBytes : (f.respBodyBase64 ? bytesFromBase64(f.respBodyBase64) : null);
+    if(_rb && _rb.length && typeof decodeBodyBytes === 'function') bodyFull = decodeBodyBytes(_rb, _ctResp);
+  }
+  const _clsResp = classifyBody(bodyFull, _bytesResp, _ctResp, f.url, { forceText: _forceResp });
   const _respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
   const _respPrev = typeof isRespBodyPreview === 'function' && isRespBodyPreview(f);
   const _respSniff = String(f.respBodySniff || '').toLowerCase();
-  if(_clsResp.kind === 'binary' || _respSniff === 'image' || _respSniff === 'binary'){
+  const _sniffBin = (_respSniff === 'image' || _respSniff === 'binary') && (!bodyFull || _respLite);
+  if(f.isWebSocket || Number(f.statusCode) === 101){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
-    rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsResp.reason)}</span></div>`);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('di.ws_resp_hint'))}</span></div>`);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+  }
+  if(!_forceResp && (_clsResp.kind === 'binary' || _sniffBin)){
+    const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+    const forceBtn = `<button type="button" class="btn sm rh-binary-btn" data-qd-force-text="resp">${esc(QI18N.t('db.force_view_text'))}</button>`;
+    rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsResp.reason)}${forceBtn}</span></div>`);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+  }
+  if(!bodyFull && !_respLite && !_respPrev && !f.respBodyFile && !f.respBodyBase64 && !Number(f.respBodyKept || 0)){
+    const omit = String(f.respBodyOmitted || '');
+    const hint = f.tunnel ? QI18N.t('di.tunnel_resp_hint')
+      : omit === 'spool_evicted' ? QI18N.t('di.omit_evicted_short')
+      : omit === 'spool_failed' ? QI18N.t('di.omit_spool_short')
+      : omit === 'binary_type' ? QI18N.t('di.omit_bin_short')
+      : omit === 'too_large' ? QI18N.t('di.omit_large_short')
+      : '';
+    if(hint){
+      const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+      rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(hint)}</span></div>`);
+      return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+    }
   }
   // Raw 页签「头先出、体异步」：正文尚未就绪时先画出状态行与全部响应头，正文位置内联显示加载中或重试。
   if(_respLite && !_respPrev){
@@ -1232,16 +1374,31 @@ function renderRespRawText(f, opts){
       const msg = szLbl ? QI18N.t('dr.raw_body_loading', { size: szLbl }) : QI18N.t('dr.raw_body_loading_short');
       rows.push(`<div class="rawrow rawrow-state" aria-busy="true"><span class="rawln"></span><span class="rawtext"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span></div>`);
     }
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
   if(!_respPrev && !f._largeRawLoaded && respBodyOver(f, LARGE_RAW_MAX)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln"></span><span class="rawtext rh-oversize" id="respRawLarge" data-tip="${esc(QI18N.t('df.dblclick_big_text'))}">&lt;...&gt;</span></div>`);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
   const _previewBar = (_respPrev && typeof renderPreviewFooterHTML === 'function')
     ? renderPreviewFooterHTML('resp', f, bodyFull.length, Number(f._respBodyPreviewTotal || f.respBodySize || f.respSize || 0))
     : '';
+  if(window.QDetailCM && window.QDetailCM.isReady() && !(opts && opts.cm === false)){
+    const _langRespCm = _clsResp.lang;
+    const _bodyCm = ((_langRespCm === 'xml' || _langRespCm === 'html') && bodyFull.length <= 256 * 1024)
+      ? xmlPretty(bodyFull) : bodyFull;
+    const _fullRawCm = headRawLines.join('\n') + (_bodyCm ? '\n' + _bodyCm : '');
+    const _slotCm = (opts && opts.slot) ? opts.slot : 'resp';
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}">${window.QDetailCM.createMarker({
+      text: _fullRawCm,
+      lang: 'http',
+      bodyLang: _langRespCm || 'plain',
+      wrap: wantWrap,
+      slot: _slotCm,
+      footerHtml: _previewBar,
+    })}</div>`;
+  }
   const lineCnt = qhlRawLineCount(bodyFull);
   // 非折行大原始响应走行虚拟化（保留彩色状态行与头部），彻底消除切大响应时全量 flex 行与超长单行的数百毫秒 paint 卡顿。
   if(!wantWrap && lineCnt <= QHL_RAW_MAX_LINES && (bodyFull.length > VIEW_MAX || lineCnt > RAW_VIRT_MIN_LINES)){

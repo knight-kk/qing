@@ -1562,13 +1562,15 @@
     const bar = document.getElementById('gTabBar');
     if(!bar) return;
     const active = activeTab();
-    bar.innerHTML = gState.tabs.map(t => `
+    // 保留现有 .qtab-ind 滑块节点，避免 innerHTML 重建销毁滑块导致几何丢步与闪烁。
+    bar.querySelectorAll(':scope > .ltab').forEach(el => el.remove());
+    bar.insertAdjacentHTML('beforeend', gState.tabs.map(t => `
       <div class="ltab${active && t.id === active.id ? ' active' : ''}" data-gt-sel="${GRPC_ESC(t.id)}">
         ${ACTIVE_STATES.has(t.snap.status) ? '<span class="grpc-tab-dot"></span>' : ''}
         <span class="gp-badge ${GRPC_ESC(t.callType)}">${GRPC_ESC(CALL_BADGE[t.callType] || 'U')}</span>
         <span class="grpc-tab-title">${GRPC_ESC(t.title)}</span>
         <button class="qicon sm grpc-tab-x" type="button" data-gt-close="${GRPC_ESC(t.id)}" data-tip="${GRPC_ESC(GRPC_T('grpc.ctx_close_tab'))}">${GRPC_ICO('ic_close')}</button>
-      </div>`).join('');
+      </div>`).join(''));
 
     bar.querySelectorAll('[data-gt-sel]').forEach(d => {
       d.onclick = (e) => {

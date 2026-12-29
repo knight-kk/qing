@@ -1667,6 +1667,7 @@ async function aiDispatchItem(item){
   const projectId = (rt ? rt.projectId : (item.projectId || aiS.projectId || ''));
 
   const ctrl = new AbortController();
+  const wasFirstTurn = !!(rt && !rt.hasMessages && String(convId || '').indexOf('task:') !== 0);
   if(rt){
     rt.profileId = profileId;
     rt.model = model;
@@ -1677,8 +1678,12 @@ async function aiDispatchItem(item){
     rt.sending = true;
     rt.hasMessages = true;
     rt.hydrated = true;
-    if(!rt.title && item.message){
-      rt.title = String(item.message).replace(/\s+/g, ' ').trim().slice(0, 40);
+    if(!rt.title){
+      if(item.message){
+        rt.title = String(item.message).replace(/\s+/g, ' ').trim().slice(0, 40);
+      }else if(item.images && item.images.length){
+        rt.title = QI18N.t('aic.img_conv_title');
+      }
     }
   }
   if(aiIsConvActive(convId)){
@@ -1812,7 +1817,11 @@ async function aiDispatchItem(item){
       aiSetBusy(false);
     }
     if(typeof window !== 'undefined' && window.AISIDEBAR){
-      AISIDEBAR.refresh();
+      Promise.resolve(AISIDEBAR.refresh()).then(function(){
+        if(wasFirstTurn && !live.hadError && reason !== 'user' && AISIDEBAR.watchAutoTitle){
+          AISIDEBAR.watchAutoTitle(convId);
+        }
+      });
     }
     const pendingInt = rt ? rt.pendingInterrupt : aiS.pendingInterrupt;
     const queue = rt ? rt.queue : aiS.queue;

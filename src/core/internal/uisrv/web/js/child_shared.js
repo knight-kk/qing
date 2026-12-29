@@ -126,7 +126,7 @@ function filterShowErr(errElId, msg){
 
 // ---------- 深色 Tooltip（全站与所有子窗口共用）----------
 var RCTIP = (function(){
-  var DECOR = '.qlist-badge,.rp-mark,.org-badge,.gw-tag,.rw-ind,.rw-foldind,.qs-cnt,svg,img,input,button';
+  var DECOR = '.qlist-badge,.qlist-tag,.qlist-tag-outline,.rw-tag-direct,.rp-mark,.org-badge,.gw-tag,.rw-ind,.rw-foldind,.qs-cnt,svg,img,input,button';
   var DELAY = 300;
   var USER_SCROLL_WINDOW_MS = 160;
   var BLUR_DEBOUNCE_MS = 80;
@@ -931,6 +931,28 @@ function _inkTextOn(hex){
   const lum = 0.299*c[0] + 0.587*c[1] + 0.114*c[2];
   return lum > 150 ? '#1c1c1c' : '#ffffff';
 }
+function _apcaY(rgb){
+  const r = Math.pow(rgb[0]/255, 2.4);
+  const g = Math.pow(rgb[1]/255, 2.4);
+  const b = Math.pow(rgb[2]/255, 2.4);
+  const y = 0.2126729*r + 0.7151522*g + 0.0721750*b;
+  return y >= 0.022 ? y : y + Math.pow(0.022 - y, 1.414);
+}
+function _apcaLc(fgHex, bgHex){
+  const fg = _hex2rgb(fgHex), bg = _hex2rgb(bgHex);
+  if(!fg || !bg) return 0;
+  const yt = _apcaY(fg), yb = _apcaY(bg);
+  if(Math.abs(yb - yt) < 0.0005) return 0;
+  if(yb > yt){
+    const s = (Math.pow(yb, 0.56) - Math.pow(yt, 0.57)) * 1.14;
+    return s < 0.1 ? 0 : (s - 0.027) * 100;
+  }
+  const s = (Math.pow(yb, 0.65) - Math.pow(yt, 0.62)) * 1.14;
+  return s > -0.1 ? 0 : (s + 0.027) * 100;
+}
+function _pickApcaInk(bgHex){
+  return Math.abs(_apcaLc('#1c1c1c', bgHex)) >= Math.abs(_apcaLc('#ffffff', bgHex)) ? '#1c1c1c' : '#ffffff';
+}
 
 function applyAccent(hex, persist){
   const c = _hex2rgb(hex) ? ('#' + String(hex).replace('#','').toLowerCase()) : ACCENT_DEFAULT;
@@ -965,7 +987,23 @@ function applyAccent(hex, persist){
   setVar('--btn-pri-ink', _ink);
   setVar('--list-sel', dark ? _mixRgb(c, '#2b2b2b', 0.20) : _mixRgb(c, '#ffffff', 0.13));
   setVar('--list-sel-press', dark ? _mixRgb(c, '#2b2b2b', 0.24) : _mixRgb(c, '#ffffff', 0.16));
-  setVar('--list-sel-solid-press', _shade(c, -0.065));
+  // 表格聚焦选中采用 87% 主题叠底、失焦采用 35% 主题淡底，均按 APCA 自动选深/浅字色，无左侧强调条。
+  const _listSelSolid = _mixRgb(c, bg, 0.87);
+  const _listSelSolidPress = _mixRgb(c, bg, 0.94);
+  const _listSelSolidInk = _pickApcaInk(_listSelSolid);
+  const _listSelSolidMuted = _listSelSolidInk === '#1c1c1c' ? 'rgba(28,28,28,.58)' : 'rgba(255,255,255,.68)';
+  const _listSelDim = _mixRgb(c, bg, 0.35);
+  const _listSelDimPress = _mixRgb(c, bg, 0.42);
+  const _listSelDimInk = _pickApcaInk(_listSelDim);
+  const _listSelDimMuted = _listSelDimInk === '#1c1c1c' ? 'rgba(28,28,28,.58)' : 'rgba(255,255,255,.68)';
+  setVar('--list-sel-solid', _listSelSolid);
+  setVar('--list-sel-solid-ink', _listSelSolidInk);
+  setVar('--list-sel-solid-ink-muted', _listSelSolidMuted);
+  setVar('--list-sel-solid-press', _listSelSolidPress);
+  setVar('--list-sel-dim', _listSelDim);
+  setVar('--list-sel-dim-press', _listSelDimPress);
+  setVar('--list-sel-dim-ink', _listSelDimInk);
+  setVar('--list-sel-dim-ink-muted', _listSelDimMuted);
   setVar('--list-sel-ink', dark ? '#f0f0f2' : '#24272c');
   setVar('--list-sel-ink-muted', dark ? 'rgba(240,240,242,.60)' : 'rgba(36,39,44,.58)');
   accentNow = c;

@@ -5,9 +5,10 @@
    颜色：基线 thumb 用 var(--sb-thumb)(恒未设置⇒恒透明)；.sb-fade 元素由注册属性 --sb-fade 控制，.sb-shown 时淡入到 var(--hb)，移出后淡出到 transparent */
 (function(){
   if(window.__qingImplicitSB) return; window.__qingImplicitSB = true;
-  var HIDE_MS = 600, INTENT_MS = 1000, OV_TTL_MS = 1200;
+  var HIDE_MS = 600, INTENT_MS = 1000, OV_TTL_MS = 1200, WHEEL_CACHE_MS = 120, SCROLL_IDLE_MS = 120;
   var hideTimers = new WeakMap(), intentUntil = new WeakMap(), intentAxis = new WeakMap(), hoverEl = null, hoverAxis = null;
   var ovCache = new WeakMap();
+  var _wheelCache = null, _lastScrollActivityAt = 0;
   // 纯行内/单元格/图形叶节点不会拥有独立滚动条，直接跳过避免每次鼠标移动触发 getComputedStyle。
   var SKIP_TAGS = { SPAN:1, TD:1, TR:1, TH:1, SVG:1, PATH:1, USE:1, IMG:1, BR:1, HR:1, B:1, I:1, STRONG:1, EM:1, CODE:1, OPTION:1, LABEL:1, BUTTON:1, INPUT:1 };
   function overflowFlags(node){
@@ -79,12 +80,23 @@
   function evTargetEl(t){ if(!t) return null; if(t.nodeType === 1) return t; if(t.nodeType === 9) return t.documentElement; return t.parentElement || null; }
   document.addEventListener('wheel', function(e){
     var t = evTargetEl(e.target); if(!t) return;
+    var now = performance.now();
+    _lastScrollActivityAt = now;
     var axis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? 'y' : 'x';
+    // 连续滚轮高频命中同一目标时复用滚动容器查找结果，避免每格滚轮沿祖先链读 scrollHeight/clientHeight。
+    if(_wheelCache && _wheelCache.target === t && _wheelCache.axis === axis &&
+       (now - _wheelCache.at) < WHEEL_CACHE_MS && (!_wheelCache.sc || _wheelCache.sc.isConnected)){
+      markIntent(_wheelCache.sc, _wheelCache.scAxis);
+      return;
+    }
     var sc = nearestScroller(t, axis) || nearestScroller(t, 'any');
-    markIntent(sc, (sc && isScrollable(sc, axis)) ? axis : null);
+    var scAxis = (sc && isScrollable(sc, axis)) ? axis : null;
+    _wheelCache = { target: t, axis: axis, sc: sc, scAxis: scAxis, at: now };
+    markIntent(sc, scAxis);
   }, { capture: true, passive: true });
   document.addEventListener('touchmove', function(e){
     var t = evTargetEl(e.target); if(!t) return;
+    _lastScrollActivityAt = performance.now();
     markIntent(nearestScroller(t, 'any'), null);
   }, { capture: true, passive: true });
   var SCROLL_KEYS = { ArrowUp:1, ArrowDown:1, ArrowLeft:1, ArrowRight:1, PageUp:1, PageDown:1, Home:1, End:1, ' ':1, Spacebar:1 };
@@ -116,6 +128,9 @@
     }
     var now = performance.now();
     if(now - _lastMove < 60) return;
+    // 滚轮/列表主动滚动期间且当前未悬停滚动条窄区时，跳过祖先布局探测避免与虚拟滚动同帧碰撞触发强制同步布局。
+    var listScrollAt = (typeof _virt !== 'undefined' && _virt && _virt.lastScrollAt) ? _virt.lastScrollAt : 0;
+    if(now - Math.max(_lastScrollActivityAt, listScrollAt) < SCROLL_IDLE_MS) return;
     _lastMove = now;
     if(!m.target || !m.target.isConnected) return;
     var owner = stripOwner(m.target, m);

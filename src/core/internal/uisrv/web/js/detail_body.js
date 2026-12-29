@@ -463,7 +463,8 @@ async function loadLargeRespText(f, which, side, opts){
         throw new Error((d && d.error) || ('HTTP ' + r.status));
       }
       const buf = new Uint8Array(await r.arrayBuffer());
-      const _txt = new TextDecoder('utf-8').decode(buf);
+      const respCt = r.headers.get('Content-Type') || (isReq ? (f.reqContentType || headerVal(f.reqHeaders, 'content-type')) : (f.respContentType || headerVal(f.respHeaders, 'content-type'))) || '';
+      const _txt = decodeBodyBytes(buf, respCt);
       if(isReq){
         f.reqBody = _txt;
         f._reqBytes = buf;
@@ -500,17 +501,228 @@ async function loadLargeRespText(f, which, side, opts){
   }
 }
 
-// ===== 二进制/乱码判定=====
-// 口径参考：isBinaryFile（VS Code 系，前 512B 不可打印 >10%）/ git（前 8000B 有 NUL）。
-// 有原始字节就优先按字节判；没有时退化为字符启发。
-function binReasonFromBytes(bytes){
+// ===== 二进制/乱码判定与字符集解码 =====
+// 口径参考：魔数优先 → 前 8000B 含 NUL / 非法编码（支持 GB18030 与显式文本 MIME 容错）→ 前 512B 不可打印 >10%。
+// 有原始字节就优先按字节判（支持 Content-Type 显式声明的 charset 与截断边界保护）；没有时退化为字符启发。
+function isExplicitTextCT(ct){
+  const t = String(ct || '').toLowerCase().trim();
+  if(!t) return false;
+  const semi = t.indexOf(';');
+  const mime = semi >= 0 ? t.slice(0, semi).trim() : t;
+  if(mime.startsWith('text/')) return true;
+  return /(?:json|xml|javascript|ecmascript|css|graphql|yaml|yml|csv|markdown|x-www-form-urlencoded|event-stream)/i.test(mime);
+}
+
+function looksLikeBinaryMagic(bytes){
+  if(!(bytes instanceof Uint8Array) || bytes.length < 2) return false;
+  const b = bytes;
+  if(b[0] === 0x1F && b[1] === 0x8B) return true; // gzip
+  if(b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return true; // jpeg
+  if(b.length >= 4){
+    if(b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return true; // png
+    if(b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return true; // gif
+    if(b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return true; // pdf
+    if(b[0] === 0x50 && b[1] === 0x4B && b[2] === 0x03 && b[3] === 0x04) return true; // zip
+    if(b[0] === 0x00 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6D) return true; // wasm
+    if(b[0] === 0x7F && b[1] === 0x45 && b[2] === 0x4C && b[3] === 0x46) return true; // elf
+    if(b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) return true; // rar
+    if(b[0] === 0x37 && b[1] === 0x7A && b[2] === 0xBC && b[3] === 0xAF) return true; // 7z
+  }
+  if(b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46
+    && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return true; // webp
+  return false;
+}
+
+function trimIncompleteUTF8Tail(bytes){
+  if(!(bytes instanceof Uint8Array) || bytes.length < 2) return bytes;
+  const end = bytes.length;
+  let cont = 0;
+  while(cont < 3 && cont < end && (bytes[end - 1 - cont] & 0xC0) === 0x80) cont++;
+  const leadIdx = end - 1 - cont;
+  if(leadIdx <= 0) return bytes;
+  const lead = bytes[leadIdx];
+  let need = 0;
+  if((lead & 0xE0) === 0xC0) need = 2;
+  else if((lead & 0xF0) === 0xE0) need = 3;
+  else if((lead & 0xF8) === 0xF0) need = 4;
+  else return bytes;
+  const have = end - leadIdx;
+  return have < need ? bytes.subarray(0, leadIdx) : bytes;
+}
+
+// 仅在严格 GB18030 解码且结果包含常见中文/ASCII 字符、极低控制字符比例时才采纳，
+// 防止把未压缩的高字节随机二进制误判成中文文本。
+function _tryDecodeGB18030(bytes){
+  if(!(bytes instanceof Uint8Array) || !bytes.length) return null;
+  const scanLen = Math.min(bytes.length, 8000);
+  for(let i = 0; i < scanLen; i++){
+    if(bytes[i] === 0) return null;
+  }
+  const head = bytes.length > 8000 ? bytes.subarray(0, 8000) : bytes;
+  const maxTrim = head.length > 1 ? Math.min(2, head.length - 1) : 0;
+  for(let trim = 0; trim <= maxTrim; trim++){
+    try{
+      const seg = trim ? head.subarray(0, head.length - trim) : head;
+      const txt = new TextDecoder('gb18030', { fatal: true }).decode(seg);
+      if(!txt || txt.indexOf('\u0000') >= 0) continue;
+      const n = Math.min(txt.length, 4096);
+      let ctrl = 0, common = 0, hasCjk = false;
+      for(let i = 0; i < n; i++){
+        const c = txt.charCodeAt(i);
+        if(c < 9 || (c > 13 && c < 32)){ ctrl++; continue; }
+        if((c >= 0x20 && c <= 0x7E) || c === 0x09 || c === 0x0A || c === 0x0D){ common++; continue; }
+        if(c >= 0x4E00 && c <= 0x9FFF){ common++; hasCjk = true; continue; }
+        if((c >= 0x3000 && c <= 0x303F) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x2014 && c <= 0x2026)){
+          common++;
+        }
+      }
+      if(!hasCjk) continue;
+      if(ctrl * 100 / n > 3) continue;
+      if(n >= 4 ? (common * 100 / n < 85) : (common < n)) continue;
+      return txt;
+    }catch(_e){}
+  }
+  return null;
+}
+
+function extractBodyCharset(ct){
+  const m = String(ct || '').match(/;\s*charset\s*=\s*["']?([a-zA-Z0-9._-]+)/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+function resolveTextDecoderLabel(bytes, ct){
+  if(bytes instanceof Uint8Array){
+    if(bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return 'utf-8';
+    if(bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) return 'utf-16le';
+    if(bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) return 'utf-16be';
+  }
+  const cs = extractBodyCharset(ct);
+  if(!cs || cs === 'utf-8' || cs === 'utf8') return 'utf-8';
+  try{ new TextDecoder(cs); return cs; }catch(_e){ return 'utf-8'; }
+}
+
+function decodeBodyBytes(bytes, ct, opts){
+  if(!(bytes instanceof Uint8Array)) return '';
+  const label = resolveTextDecoderLabel(bytes, ct);
+  const fatal = !!(opts && opts.fatal);
+  if(label === 'utf-8' && !fatal){
+    const head = bytes.length > 8000 ? bytes.subarray(0, 8000) : bytes;
+    const probe = trimIncompleteUTF8Tail(head);
+    try{
+      new TextDecoder('utf-8', { fatal: true }).decode(probe);
+      return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    }catch(_e){
+      if(_tryDecodeGB18030(head) !== null){
+        try{ return new TextDecoder('gb18030', { fatal: false }).decode(bytes); }catch(_e2){}
+      }
+      return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    }
+  }
+  try{ return new TextDecoder(label, { fatal }).decode(bytes); }
+  catch(e){
+    if(fatal) throw e;
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  }
+}
+
+const _FORCE_TEXT_SIDES = new Set();
+const _FORCE_TEXT_MAX = 128;
+function _forceTextKey(f, side){
+  if(!f || !f.id) return '';
+  const s = side === 'req' ? 'req' : 'resp';
+  const base = (typeof flowRefKey === 'function' && typeof flowSource === 'function')
+    ? flowRefKey(f.id, flowSource(f))
+    : String(f.id);
+  return base + '|' + s;
+}
+function isForceTextEnabled(f, side){
+  if(!f) return false;
+  const s = side === 'req' ? 'req' : 'resp';
+  if(s === 'req' ? f._forceTextReq : f._forceTextResp) return true;
+  const k = _forceTextKey(f, s);
+  return !!(k && _FORCE_TEXT_SIDES.has(k));
+}
+function setForceTextEnabled(f, side, on){
+  if(!f) return;
+  const s = side === 'req' ? 'req' : 'resp';
+  const val = on !== false;
+  if(s === 'req') f._forceTextReq = val;
+  else f._forceTextResp = val;
+  const k = _forceTextKey(f, s);
+  if(!k) return;
+  if(val){
+    _FORCE_TEXT_SIDES.add(k);
+    while(_FORCE_TEXT_SIDES.size > _FORCE_TEXT_MAX){
+      const first = _FORCE_TEXT_SIDES.values().next().value;
+      if(first === undefined) break;
+      _FORCE_TEXT_SIDES.delete(first);
+    }
+  } else {
+    _FORCE_TEXT_SIDES.delete(k);
+  }
+}
+
+function binReasonFromBytes(bytes, ct){
   if(!bytes || !bytes.length) return '';
   const b = bytes;
   if(b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) return '';
   if(b.length >= 2 && ((b[0] === 0xFF && b[1] === 0xFE) || (b[0] === 0xFE && b[1] === 0xFF))) return '';
-  const head = b.subarray(0, Math.min(b.length, 8000));
-  try{ new TextDecoder('utf-8', { fatal: true }).decode(head); }
-  catch(e){ return QI18N.t('db.invalid_utf8'); }
+  if(looksLikeBinaryMagic(b)) return QI18N.t('db.ct_binary');
+  const label = resolveTextDecoderLabel(b, ct);
+  const isUtf16 = label === 'utf-16le' || label === 'utf-16be' || label === 'utf-16';
+  const sliced = b.length > 8000;
+  const head = sliced ? b.subarray(0, 8000) : b;
+  let decodedHead = '';
+  if(label === 'utf-8'){
+    for(let i = 0; i < head.length; i++){ if(head[i] === 0) return QI18N.t('db.nul_byte'); }
+    // 任意长度切片都可能把末尾多字节 UTF-8 字符拦腰截断，无条件退回完整字符边界后再校验。
+    const probe = trimIncompleteUTF8Tail(head);
+    try{
+      decodedHead = new TextDecoder('utf-8', { fatal: true }).decode(probe);
+    }catch(_e){
+      const gbDecoded = _tryDecodeGB18030(head);
+      if(gbDecoded !== null) return '';
+      // 显式声明文本 MIME（如 application/json / text/html）若仅含极少量异常字节，宽容放行为文本，避免整份退化进 Hex。
+      if(isExplicitTextCT(ct)){
+        const loose = new TextDecoder('utf-8', { fatal: false }).decode(probe);
+        if(loose.length > 0){
+          let fffd = 0, ctrl = 0;
+          for(let i = 0; i < loose.length; i++){
+            const c = loose.charCodeAt(i);
+            if(c === 0xFFFD){
+              if(i === loose.length - 1 && fffd === 0) continue;
+              fffd++;
+            } else if(c < 9 || (c > 13 && c < 32)){
+              ctrl++;
+            }
+          }
+          if(((fffd <= 1 && loose.length >= 4) || (fffd * 100 / loose.length <= 2)) && ctrl * 100 / loose.length <= 10) return '';
+        }
+      }
+      return QI18N.t('db.invalid_utf8');
+    }
+  } else {
+    let ok = false;
+    const maxTrim = head.length > 1 ? Math.min(3, head.length - 1) : 0;
+    for(let trim = 0; trim <= maxTrim; trim++){
+      try{
+        const seg = trim ? head.subarray(0, head.length - trim) : head;
+        if(isUtf16 && (seg.length % 2 !== 0)) continue;
+        decodedHead = new TextDecoder(label, { fatal: true }).decode(seg);
+        ok = true;
+        break;
+      }catch(_e){}
+    }
+    if(!ok) return QI18N.t('db.invalid_utf8');
+  }
+  if(isUtf16){
+    if(decodedHead.indexOf('\u0000') >= 0) return QI18N.t('db.nul_byte');
+    const scan = Math.min(decodedHead.length, 512);
+    let bad = 0;
+    for(let i = 0; i < scan; i++){ const c = decodedHead.charCodeAt(i); if(c < 7 || (c > 14 && c < 32)) bad++; }
+    if(scan && bad * 100 / scan > 10) return QI18N.t('db.unprintable_pct', { pct: Math.round(bad * 100 / scan) });
+    return '';
+  }
   for(let i = 0; i < head.length; i++){ if(head[i] === 0) return QI18N.t('db.nul_byte'); }
   const scan = Math.min(b.length, 512);
   let bad = 0;
@@ -519,7 +731,7 @@ function binReasonFromBytes(bytes){
   return '';
 }
 
-function binReasonFromText(text){
+function binReasonFromText(text, ct){
   const s = String(text || '');
   if(!s) return '';
   if(s.indexOf('\u0000') >= 0) return QI18N.t('db.nul_char');
@@ -527,10 +739,18 @@ function binReasonFromText(text){
   let ctrl = 0, fffd = 0;
   for(let i = 0; i < n; i++){
     const c = s.charCodeAt(i);
-    if(c === 0xFFFD) fffd++;
+    if(c === 0xFFFD){
+      // 忽略截断预览末尾恰好落单的 1 个替换符，避免短预览误触 >0.5% 阈值。
+      if(i === s.length - 1 && fffd === 0) continue;
+      fffd++;
+    }
     else if(c < 9 || (c > 13 && c < 32)) ctrl++;
   }
-  if(fffd * 1000 / n > 5) return QI18N.t('db.repl_char_pct', { pct: Math.round(fffd * 1000 / n) / 10 });
+  const explicitText = isExplicitTextCT(ct);
+  const fffdOver = explicitText
+    ? !((fffd <= 1 && n >= 4) || (fffd * 100 / n <= 2))
+    : (fffd * 1000 / n > 5);
+  if(fffdOver) return QI18N.t('db.repl_char_pct', { pct: Math.round(fffd * 1000 / n) / 10 });
   if(ctrl * 1000 / n > 50) return QI18N.t('db.ctrl_char_pct', { pct: Math.round(ctrl * 1000 / n) / 10 });
   return '';
 }
@@ -546,17 +766,24 @@ function firstBytes(b64, n){
   }catch(e){ return null; }
 }
 
-function classifyBody(text, bytes, ct, url){
+function classifyBody(text, bytes, ct, url, opts){
+  if(opts && opts.forceText){
+    return { kind: 'text', reason: '', lang: pickLang(ct, text, url) };
+  }
   const t = String(ct || '').toLowerCase();
   if(BINARY_CT_RE.test(t)) return { kind: 'binary', reason: QI18N.t('db.ct_binary'), lang: 'plain' };
-  const r = binReasonFromBytes(bytes) || binReasonFromText(text);
+  const r = binReasonFromBytes(bytes, ct) || binReasonFromText(text, ct);
   if(r) return { kind: 'binary', reason: r, lang: 'plain' };
   return { kind: 'text', reason: '', lang: pickLang(ct, text, url) };
 }
 
-function binPlaceholder(reason){
+function binPlaceholder(reason, opts){
+  const side = (opts && opts.side) ? String(opts.side) : '';
+  const btn = side
+    ? `<div class="empty-hdr-bin-acts"><button type="button" class="btn sm" data-qd-force-text="${esc(side)}">${esc(QI18N.t('db.force_view_text'))}</button></div>`
+    : '';
   return '<div class="det-scroll"><div class="empty-hdr empty-hdr-bin">'
-    + QI18N.t('db.bin_detected_html', { reason: reason ? ' (' + esc(reason) + ')' : '' }) + '</div></div>';
+    + QI18N.t('db.bin_detected_html', { reason: reason ? ' (' + esc(reason) + ')' : '' }) + btn + '</div></div>';
 }
 
 // ===== 着色结果缓存（每流 16 条 LRU / 总量 8MB）=====

@@ -408,28 +408,51 @@ function flowRowHTML(f, cols){
 // 重新解码，行内选中态与滚动锚点也会抖一下；而「请求开始就上屏」之后完成事件成规模出现，
 // 观感就是列表在闪（用户原话：「不要让页面闪烁，只刷新需要刷新的」）；
 // · 完成时真正变的通常只有几列：状态 / 时长 / 大小 / 服务器IP / 图标 / 结果点。
+// 统一写单元格：纯文本列与非重放 URL 走 textContent，跳过 HTML 解析。
+function flowWriteCell(td, c, f){
+  if(c.key === 'app' && typeof syncAppCellInPlace === 'function'){
+    syncAppCellInPlace(td, f);
+    return;
+  }
+  if(c.text){
+    const tv = String(c.text(f));
+    if(td._mode === 't' && td._v === tv) return;
+    if(td._v === undefined && td.textContent === tv){ td._mode = 't'; td._v = tv; return; }
+    td.textContent = tv;
+    td._mode = 't';
+    td._v = tv;
+    return;
+  }
+  if(c.key === 'url' && !f.replay){
+    const u = String(flowURL(f));
+    if(td._mode === 't' && td._v === u) return;
+    if(td._v === undefined && td.textContent === u){ td._mode = 't'; td._v = u; return; }
+    td.textContent = u;
+    td._mode = 't';
+    td._v = u;
+    return;
+  }
+  const v = c.val ? String(c.val(f)) : '';
+  if(td._mode === 'h' && td._v === v) return;
+  if(td._v === undefined && td.innerHTML === v){ td._mode = 'h'; td._v = v; return; }
+  td.innerHTML = v;
+  td._mode = 'h';
+  td._v = v;
+}
+
 function refreshFlowRow(row, f, cols){
   // cols 可由调用方传入（同一批更新共用一次 column 计算，原来每行都算一遍）。
   const cl = cols || visibleColumns();
   const tds = row.children;
   for(let i=0;i<cl.length && i<tds.length;i++){
-    const c = cl[i], td = tds[i];
-    if(c.key === 'app'){
-      syncAppCellInPlace(td, f);
-      continue;
-    }
-    const v = c.val ? String(c.val(f)) : '';
-    // 优先比缓存值 td._v，避免为比较去读 td.innerHTML（读它会做一次序列化）。
-    if(td._v === v) continue;
-    if(td._v === undefined && td.innerHTML === v){ td._v = v; }
-    else { td.innerHTML = v; td._v = v; }
+    flowWriteCell(tds[i], cl[i], f);
   }
-  const cls = flowRowClass(f);
+  let cls = flowRowClass(f);
+  if(row.classList){
+    if(row.classList.contains('ql-glow-on')) cls = cls ? (cls + ' ql-glow-on') : 'ql-glow-on';
+    if(row.classList.contains('ql-pressing')) cls = cls ? (cls + ' ql-pressing') : 'ql-pressing';
+  }
   if(row.className !== cls) row.className = cls;
-  // 上面是**整体覆盖** className ⇒ 会把悬停高亮抹掉（每来一次更新闪一下）。
-  // row-hover 是持久 class、不靠 :hover ⇒ 这里必须补回去。
-  // 行位置在「原地更新」时不变 ⇒ 直接按 _hoverRowId 判，不必 elementFromPoint。
-  if(_hoverRowId && String(f.id) === String(_hoverRowId)) row.classList.add('row-hover');
 }
 
 // ---------- 列自定义右键菜单 ----------

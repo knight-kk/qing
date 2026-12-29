@@ -1757,24 +1757,55 @@ function aiQuestionCard(qObj, opts){
     status: qObj.status || 'pending',
     answers: (qObj.answers && typeof qObj.answers === 'object') ? Object.assign({}, qObj.answers) : {},
     stepIdx: 0,
+    expandedAll: false,
+    detailExpanded: false,
     customOn: {},
     customVal: {},
     submitting: false
   };
 
+  function isCustomAllowed(q){
+    if(!q) return false;
+    if(q.type === 'single' || q.type === 'multiple') return q.allowCustom !== false;
+    return !!q.allowCustom;
+  }
+
+  function extractCustomAnswer(q, rawAns){
+    const opts = Array.isArray(q && q.options) ? q.options : [];
+    const presetVals = new Set();
+    opts.forEach(function(opt){
+      if(!opt) return;
+      if(opt.value) presetVals.add(String(opt.value));
+      if(opt.label) presetVals.add(String(opt.label));
+    });
+    if(q.type === 'multiple'){
+      const arr = Array.isArray(rawAns) ? rawAns : [];
+      const customList = arr.map(function(v){ return String(v == null ? '' : v).trim(); }).filter(function(v){
+        return v && !presetVals.has(v);
+      });
+      return customList.join('、');
+    }
+    if(q.type === 'single'){
+      const sv = String(rawAns == null ? '' : rawAns).trim();
+      if(sv && !presetVals.has(sv)) return sv;
+    }
+    return '';
+  }
+
   function collectCleanAnswers(){
     const out = {};
     questions.forEach(function(q){
       const qid = q.id;
+      const allowC = isCustomAllowed(q);
       if(q.type === 'multiple'){
         const arr = Array.isArray(state.answers[qid]) ? state.answers[qid].slice() : [];
-        if(q.allowCustom && state.customOn[qid]){
+        if(allowC && state.customOn[qid]){
           const cv = String(state.customVal[qid] || '').trim();
           if(cv && arr.indexOf(cv) < 0) arr.push(cv);
         }
         if(arr.length) out[qid] = arr;
       }else if(q.type === 'single'){
-        if(q.allowCustom && state.customOn[qid]){
+        if(allowC && state.customOn[qid]){
           const cv = String(state.customVal[qid] || '').trim();
           if(cv) out[qid] = cv;
         }else{
@@ -1791,15 +1822,78 @@ function aiQuestionCard(qObj, opts){
 
   function hasAnswerFor(q){
     const qid = q.id;
+    const allowC = isCustomAllowed(q);
     if(q.type === 'multiple'){
       const arr = Array.isArray(state.answers[qid]) ? state.answers[qid] : [];
       if(arr.length) return true;
-      return !!(q.allowCustom && state.customOn[qid] && String(state.customVal[qid] || '').trim());
+      return !!(allowC && state.customOn[qid] && String(state.customVal[qid] || '').trim());
     }
-    if(q.type === 'single' && q.allowCustom && state.customOn[qid]){
+    if(q.type === 'single' && allowC && state.customOn[qid]){
       return !!String(state.customVal[qid] || '').trim();
     }
     return !!String(state.answers[qid] || '').trim();
+  }
+
+  function renderReadonlyQuestionBlock(q, i){
+    const blk = aiEl('div', 'ai-ask-qblock is-readonly');
+    blk.appendChild(aiEl('div', 'ai-ask-qtitle', (questions.length > 1 ? ((i + 1) + '. ') : '') + (q.title || q.id || '')));
+    if(q.subtitle){
+      blk.appendChild(aiEl('div', 'ai-ask-qsub', q.subtitle));
+    }
+    const rawAns = state.answers[q.id];
+    if(q.type === 'text'){
+      const txt = String(rawAns == null ? '' : rawAns).trim();
+      blk.appendChild(aiEl('div', 'ai-ask-ro-text' + (txt ? ' on' : ' is-empty'), txt || QI18N.t('aic.ask_unanswered')));
+      return blk;
+    }
+    const optsWrap = aiEl('div', 'ai-ask-opts is-readonly');
+    const isMulti = (q.type === 'multiple');
+    const curArr = isMulti ? (Array.isArray(rawAns) ? rawAns.map(String) : []) : [];
+    const curSingle = !isMulti ? String(rawAns == null ? '' : rawAns) : '';
+    const customText = extractCustomAnswer(q, rawAns);
+
+    (q.options || []).forEach(function(opt){
+      const val = String(opt.value || opt.label || '');
+      const lbl = String(opt.label || val);
+      const selected = isMulti
+        ? (curArr.indexOf(val) >= 0 || curArr.indexOf(lbl) >= 0)
+        : (!customText && (curSingle === val || curSingle === lbl));
+      const row = aiEl('div', 'ai-ask-opt is-ro' + (selected ? ' on' : ' is-dim'));
+      row.setAttribute('aria-selected', selected ? 'true' : 'false');
+
+      const ind = aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad'));
+      row.appendChild(ind);
+
+      const main = aiEl('span', 'ai-ask-opt-main');
+      const rowTop = aiEl('span', 'ai-ask-opt-top');
+      rowTop.appendChild(aiEl('span', 'ai-ask-opt-lbl', lbl));
+      if(opt.recommended){
+        rowTop.appendChild(aiEl('span', 'ai-ask-rec', QI18N.t('aic.ask_recommended')));
+      }
+      main.appendChild(rowTop);
+      if(opt.description){
+        main.appendChild(aiEl('span', 'ai-ask-opt-desc', opt.description));
+      }
+      row.appendChild(main);
+      optsWrap.appendChild(row);
+    });
+
+    if(isCustomAllowed(q) || customText){
+      const hasCustom = !!customText;
+      const cRow = aiEl('div', 'ai-ask-opt is-ro is-custom' + (hasCustom ? ' on' : ' is-dim'));
+      cRow.setAttribute('aria-selected', hasCustom ? 'true' : 'false');
+      cRow.appendChild(aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad')));
+      const cMain = aiEl('span', 'ai-ask-opt-main');
+      cMain.appendChild(aiEl('span', 'ai-ask-opt-lbl', QI18N.t('aic.ask_custom_opt')));
+      if(hasCustom){
+        cMain.appendChild(aiEl('span', 'ai-ask-custom-ro', customText));
+      }
+      cRow.appendChild(cMain);
+      optsWrap.appendChild(cRow);
+    }
+
+    blk.appendChild(optsWrap);
+    return blk;
   }
 
   function renderReadonly(){
@@ -1810,12 +1904,38 @@ function aiQuestionCard(qObj, opts){
     const hd = aiEl('div', 'ai-ask-hd');
     hd.appendChild(aiEl('span', 'ai-ask-ico', '?'));
     hd.appendChild(aiEl('span', 'ai-ask-ttl', qObj.title || QI18N.t('aic.ask_title')));
+
+    const toggleBtn = aiEl(
+      'button',
+      'ai-ask-toggle' + (state.detailExpanded ? ' on' : ''),
+      state.detailExpanded ? QI18N.t('aic.ask_collapse_opts') : QI18N.t('aic.ask_expand_opts')
+    );
+    toggleBtn.type = 'button';
+    toggleBtn.setAttribute('aria-expanded', state.detailExpanded ? 'true' : 'false');
+    toggleBtn.onclick = function(){
+      state.detailExpanded = !state.detailExpanded;
+      renderReadonly();
+    };
+    hd.appendChild(toggleBtn);
+
     hd.appendChild(aiEl(
       'span',
       'ai-ask-status ' + (state.status === 'skipped' ? 'is-skipped' : 'is-answered'),
       state.status === 'skipped' ? QI18N.t('aic.ask_status_skipped') : QI18N.t('aic.ask_status_answered')
     ));
     card.appendChild(hd);
+
+    if(state.detailExpanded){
+      const detail = aiEl('div', 'ai-ask-detail');
+      if(state.status === 'skipped'){
+        detail.appendChild(aiEl('div', 'ai-ask-skipnote', QI18N.t('aic.ask_skipped_note')));
+      }
+      questions.forEach(function(q, i){
+        detail.appendChild(renderReadonlyQuestionBlock(q, i));
+      });
+      card.appendChild(detail);
+      return;
+    }
 
     const sum = aiEl('div', 'ai-ask-summary');
     if(state.status === 'skipped'){
@@ -1832,23 +1952,132 @@ function aiQuestionCard(qObj, opts){
     card.appendChild(sum);
   }
 
+  function renderPendingQuestionBlock(q, idx, total){
+    const blk = aiEl('div', 'ai-ask-qblock');
+    blk.appendChild(aiEl('div', 'ai-ask-qtitle', (total > 1 ? ((idx + 1) + '. ') : '') + (q.title || '')));
+    if(q.subtitle){
+      blk.appendChild(aiEl('div', 'ai-ask-qsub', q.subtitle));
+    }
+
+    if(q.type === 'text'){
+      const ta = document.createElement('textarea');
+      ta.className = 'rpd-ta ai-ask-ta';
+      ta.rows = 2;
+      ta.placeholder = q.placeholder || QI18N.t('aic.ask_text_ph');
+      ta.value = String(state.answers[q.id] || '');
+      ta.oninput = function(){ state.answers[q.id] = ta.value; };
+      blk.appendChild(ta);
+      return blk;
+    }
+
+    const optsWrap = aiEl('div', 'ai-ask-opts');
+    const isMulti = (q.type === 'multiple');
+    const curArr = isMulti ? (Array.isArray(state.answers[q.id]) ? state.answers[q.id] : []) : [];
+    const curSingle = !isMulti ? String(state.answers[q.id] || '') : '';
+
+    (q.options || []).forEach(function(opt){
+      const val = opt.value || opt.label;
+      const selected = isMulti ? (curArr.indexOf(val) >= 0) : (!state.customOn[q.id] && curSingle === val);
+      const btn = aiEl('button', 'ai-ask-opt' + (selected ? ' on' : ''));
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+
+      const ind = aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad'));
+      btn.appendChild(ind);
+
+      const main = aiEl('span', 'ai-ask-opt-main');
+      const rowTop = aiEl('span', 'ai-ask-opt-top');
+      rowTop.appendChild(aiEl('span', 'ai-ask-opt-lbl', opt.label || val));
+      if(opt.recommended){
+        rowTop.appendChild(aiEl('span', 'ai-ask-rec', QI18N.t('aic.ask_recommended')));
+      }
+      main.appendChild(rowTop);
+      if(opt.description){
+        main.appendChild(aiEl('span', 'ai-ask-opt-desc', opt.description));
+      }
+      btn.appendChild(main);
+
+      btn.onclick = function(){
+        if(isMulti){
+          const next = Array.isArray(state.answers[q.id]) ? state.answers[q.id].slice() : [];
+          const pos = next.indexOf(val);
+          if(pos >= 0) next.splice(pos, 1); else next.push(val);
+          state.answers[q.id] = next;
+        }else{
+          state.customOn[q.id] = false;
+          state.answers[q.id] = (curSingle === val && !state.customOn[q.id]) ? '' : val;
+        }
+        renderPending();
+      };
+      optsWrap.appendChild(btn);
+    });
+
+    if(isCustomAllowed(q)){
+      const cOn = !!state.customOn[q.id];
+      const cBtn = aiEl('button', 'ai-ask-opt is-custom' + (cOn ? ' on' : ''));
+      cBtn.type = 'button';
+      cBtn.setAttribute('aria-pressed', cOn ? 'true' : 'false');
+      cBtn.appendChild(aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad')));
+      cBtn.appendChild(aiEl('span', 'ai-ask-opt-lbl', QI18N.t('aic.ask_custom_opt')));
+      cBtn.onclick = function(){
+        state.customOn[q.id] = !cOn;
+        if(!isMulti && state.customOn[q.id]){
+          state.answers[q.id] = '';
+        }
+        renderPending();
+        if(state.customOn[q.id]){
+          const inp = card.querySelector('.ai-ask-custom[data-qid="' + String(q.id || '').replace(/"/g, '') + '"]') || card.querySelector('.ai-ask-custom');
+          if(inp){ try{ inp.focus(); }catch(e){} }
+        }
+      };
+      optsWrap.appendChild(cBtn);
+
+      if(cOn){
+        const cinp = document.createElement('input');
+        cinp.type = 'text';
+        cinp.className = 'finput ai-ask-custom';
+        cinp.dataset.qid = String(q.id || '');
+        cinp.placeholder = q.placeholder || QI18N.t('aic.ask_custom_ph');
+        cinp.value = String(state.customVal[q.id] || '');
+        cinp.oninput = function(){ state.customVal[q.id] = cinp.value; };
+        optsWrap.appendChild(cinp);
+      }
+    }
+    blk.appendChild(optsWrap);
+    return blk;
+  }
+
   function renderPending(){
     card.classList.add('is-pending');
     card.classList.remove('is-done', 'is-skipped', 'is-answered');
     card.innerHTML = '';
 
-    const q = questions[state.stepIdx] || questions[0];
     const total = questions.length;
+    const isAllView = (total <= 1) || !!state.expandedAll;
 
     const hd = aiEl('div', 'ai-ask-hd');
     hd.appendChild(aiEl('span', 'ai-ask-ico', '?'));
     hd.appendChild(aiEl('span', 'ai-ask-ttl', qObj.title || QI18N.t('aic.ask_title')));
     if(total > 1){
-      hd.appendChild(aiEl('span', 'ai-ask-step-badge', (state.stepIdx + 1) + ' / ' + total));
+      const modeBtn = aiEl(
+        'button',
+        'ai-ask-toggle' + (state.expandedAll ? ' on' : ''),
+        state.expandedAll ? QI18N.t('aic.ask_step_view') : QI18N.t('aic.ask_expand_all')
+      );
+      modeBtn.type = 'button';
+      modeBtn.setAttribute('aria-expanded', state.expandedAll ? 'true' : 'false');
+      modeBtn.onclick = function(){
+        state.expandedAll = !state.expandedAll;
+        renderPending();
+      };
+      hd.appendChild(modeBtn);
+      if(!state.expandedAll){
+        hd.appendChild(aiEl('span', 'ai-ask-step-badge', (state.stepIdx + 1) + ' / ' + total));
+      }
     }
     card.appendChild(hd);
 
-    if(total > 1){
+    if(total > 1 && !isAllView){
       const dots = aiEl('div', 'ai-ask-dots');
       questions.forEach(function(item, i){
         const dot = aiEl('button', 'ai-ask-dot' + (i === state.stepIdx ? ' cur' : '') + (hasAnswerFor(item) ? ' filled' : ''), String(i + 1));
@@ -1863,94 +2092,14 @@ function aiQuestionCard(qObj, opts){
       card.appendChild(dots);
     }
 
-    const body = aiEl('div', 'ai-ask-body');
-    body.appendChild(aiEl('div', 'ai-ask-qtitle', (total > 1 ? ((state.stepIdx + 1) + '. ') : '') + (q.title || '')));
-    if(q.subtitle){
-      body.appendChild(aiEl('div', 'ai-ask-qsub', q.subtitle));
-    }
-
-    if(q.type === 'text'){
-      const ta = document.createElement('textarea');
-      ta.className = 'rpd-ta ai-ask-ta';
-      ta.rows = 2;
-      ta.placeholder = q.placeholder || QI18N.t('aic.ask_text_ph');
-      ta.value = String(state.answers[q.id] || '');
-      ta.oninput = function(){ state.answers[q.id] = ta.value; };
-      body.appendChild(ta);
-    }else{
-      const optsWrap = aiEl('div', 'ai-ask-opts');
-      const isMulti = (q.type === 'multiple');
-      const curArr = isMulti ? (Array.isArray(state.answers[q.id]) ? state.answers[q.id] : []) : [];
-      const curSingle = !isMulti ? String(state.answers[q.id] || '') : '';
-
-      (q.options || []).forEach(function(opt){
-        const val = opt.value || opt.label;
-        const selected = isMulti ? (curArr.indexOf(val) >= 0) : (!state.customOn[q.id] && curSingle === val);
-        const btn = aiEl('button', 'ai-ask-opt' + (selected ? ' on' : ''));
-        btn.type = 'button';
-        btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
-
-        const ind = aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad'));
-        btn.appendChild(ind);
-
-        const main = aiEl('span', 'ai-ask-opt-main');
-        const rowTop = aiEl('span', 'ai-ask-opt-top');
-        rowTop.appendChild(aiEl('span', 'ai-ask-opt-lbl', opt.label || val));
-        if(opt.recommended){
-          rowTop.appendChild(aiEl('span', 'ai-ask-rec', QI18N.t('aic.ask_recommended')));
-        }
-        main.appendChild(rowTop);
-        if(opt.description){
-          main.appendChild(aiEl('span', 'ai-ask-opt-desc', opt.description));
-        }
-        btn.appendChild(main);
-
-        btn.onclick = function(){
-          if(isMulti){
-            const next = Array.isArray(state.answers[q.id]) ? state.answers[q.id].slice() : [];
-            const pos = next.indexOf(val);
-            if(pos >= 0) next.splice(pos, 1); else next.push(val);
-            state.answers[q.id] = next;
-          }else{
-            state.customOn[q.id] = false;
-            state.answers[q.id] = (curSingle === val && !state.customOn[q.id]) ? '' : val;
-          }
-          renderPending();
-        };
-        optsWrap.appendChild(btn);
+    const body = aiEl('div', 'ai-ask-body' + (isAllView && total > 1 ? ' is-all' : ''));
+    if(isAllView){
+      questions.forEach(function(item, i){
+        body.appendChild(renderPendingQuestionBlock(item, i, total));
       });
-
-      if(q.allowCustom){
-        const cOn = !!state.customOn[q.id];
-        const cBtn = aiEl('button', 'ai-ask-opt is-custom' + (cOn ? ' on' : ''));
-        cBtn.type = 'button';
-        cBtn.setAttribute('aria-pressed', cOn ? 'true' : 'false');
-        cBtn.appendChild(aiEl('span', 'ai-ask-ind ' + (isMulti ? 'is-chk' : 'is-rad')));
-        cBtn.appendChild(aiEl('span', 'ai-ask-opt-lbl', QI18N.t('aic.ask_custom_opt')));
-        cBtn.onclick = function(){
-          state.customOn[q.id] = !cOn;
-          if(!isMulti && state.customOn[q.id]){
-            state.answers[q.id] = '';
-          }
-          renderPending();
-          if(state.customOn[q.id]){
-            const inp = card.querySelector('.ai-ask-custom');
-            if(inp){ try{ inp.focus(); }catch(e){} }
-          }
-        };
-        optsWrap.appendChild(cBtn);
-
-        if(cOn){
-          const cinp = document.createElement('input');
-          cinp.type = 'text';
-          cinp.className = 'finput ai-ask-custom';
-          cinp.placeholder = q.placeholder || QI18N.t('aic.ask_custom_ph');
-          cinp.value = String(state.customVal[q.id] || '');
-          cinp.oninput = function(){ state.customVal[q.id] = cinp.value; };
-          optsWrap.appendChild(cinp);
-        }
-      }
-      body.appendChild(optsWrap);
+    }else{
+      const q = questions[state.stepIdx] || questions[0];
+      body.appendChild(renderPendingQuestionBlock(q, state.stepIdx, total));
     }
     card.appendChild(body);
 
@@ -1967,7 +2116,7 @@ function aiQuestionCard(qObj, opts){
     ft.appendChild(skipBtn);
     ft.appendChild(aiEl('span', 'sp'));
 
-    if(total > 1 && state.stepIdx > 0){
+    if(!isAllView && state.stepIdx > 0){
       const prevBtn = aiEl('button', 'btn sm', QI18N.t('aic.ask_prev'));
       prevBtn.type = 'button';
       prevBtn.onclick = function(){
@@ -1977,7 +2126,7 @@ function aiQuestionCard(qObj, opts){
       ft.appendChild(prevBtn);
     }
 
-    if(total > 1 && state.stepIdx < total - 1){
+    if(!isAllView && state.stepIdx < total - 1){
       const nextBtn = aiEl('button', 'btn sm primary', QI18N.t('aic.ask_next'));
       nextBtn.type = 'button';
       nextBtn.onclick = function(){
@@ -2060,11 +2209,17 @@ function aiFpBatchTitle(b){
   if(!b) return '';
   let name = String(b.name || '').trim();
   if(!name && b.startedAt){
-    try{
-      const d = new Date(Number(b.startedAt));
-      const pad = function(n){ return n < 10 ? ('0' + n) : String(n); };
-      name = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-    }catch(_e){}
+    if(typeof histBatchName === 'function'){
+      name = histBatchName(b);
+    } else if(typeof fmtBatchLabel === 'function'){
+      name = fmtBatchLabel(b);
+    } else {
+      try{
+        const d = new Date(Number(b.startedAt));
+        const pad = function(n){ return n < 10 ? ('0' + n) : String(n); };
+        name = pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      }catch(_e){}
+    }
   }
   if(!name) name = b.id || '';
   const cnt = Number(b.count || 0);

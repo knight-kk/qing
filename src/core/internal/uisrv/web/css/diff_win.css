@@ -423,6 +423,20 @@ html body.diffwin #diffPage {
   text-overflow: ellipsis;
 }
 
+.dw-fmt-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-a10);
+  border: 1px solid var(--accent-a15);
+  flex: 0 0 auto;
+}
+
 .dw-banner {
   display: flex;
   align-items: center;
@@ -868,6 +882,228 @@ html body.diffwin #diffPage {
   text-align: center;
 }
 
+/* ---- 结构化 KV 对比表（Query / Form / Headers） ---- */
+.dw-kv-wrap {
+  width: 100%;
+  min-height: 100%;
+  overflow-x: auto;
+  background: var(--k-bg);
+}
+
+.dw-stage.is-wrap .dw-kv-wrap {
+  overflow-x: hidden;
+}
+
+.dw-kv-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-1);
+  color: var(--k-codefg);
+}
+
+.dw-kv-tbl col.dw-kv-col-key { width: 22%; min-width: 140px; }
+.dw-kv-tbl col.dw-kv-col-val { width: 32%; }
+.dw-kv-tbl col.dw-kv-col-st  { width: 14%; min-width: 120px; }
+
+.dw-kv-tbl thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-local);
+  height: 30px;
+  padding: 0 10px;
+  text-align: left;
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--fg2);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--divider);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dw-kv-tbl thead th:last-child {
+  border-right: 0;
+  text-align: right;
+}
+
+.dw-kv-row td {
+  padding: 6px 10px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--divider);
+  border-right: 1px solid var(--divider);
+  font-family: var(--font-mono);
+  line-height: 1.48;
+  box-sizing: border-box;
+}
+
+.dw-kv-row td:last-child {
+  border-right: 0;
+  font-family: var(--font-ui);
+}
+
+.dw-kv-row:hover td {
+  background: color-mix(in srgb, var(--hover) 65%, transparent);
+}
+
+.dw-kv-row.is-mod td.dw-kv-key-cell { box-shadow: inset 3px 0 0 var(--orange); }
+.dw-kv-row.is-add td.dw-kv-key-cell { box-shadow: inset 3px 0 0 var(--green); }
+.dw-kv-row.is-del td.dw-kv-key-cell { box-shadow: inset 3px 0 0 var(--red); }
+
+.dw-kv-row.is-noise {
+  opacity: .58;
+}
+
+.dw-kv-row.is-noise:hover {
+  opacity: .92;
+}
+
+.dw-kv-key-cell {
+  color: var(--hl-attr, var(--k-path));
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dw-kv-dup {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-0);
+  color: var(--fg3);
+  background: var(--bg3);
+  border: 1px solid var(--hairline);
+  vertical-align: baseline;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dw-kv-val-cell {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dw-stage.is-wrap .dw-kv-val-cell {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-overflow: clip;
+}
+
+.dw-kv-val-cell.is-add { background: var(--ok-bg); }
+.dw-kv-val-cell.is-del { background: var(--err-bg); }
+.dw-kv-val-cell.is-empty {
+  background: repeating-linear-gradient(-45deg, var(--surface-1), var(--surface-1) 4px, transparent 4px, transparent 8px);
+  color: var(--fg3);
+  font-family: var(--font-ui);
+  font-style: italic;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dw-kv-st-cell {
+  text-align: right;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dw-kv-st-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dw-kv-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-0);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.dw-kv-badge.add { color: var(--green); background: var(--ok-bg); border: 1px solid var(--ok-bd); }
+.dw-kv-badge.del { color: var(--red); background: var(--err-bg); border: 1px solid var(--err-bd); }
+.dw-kv-badge.mod { color: var(--orange); background: var(--warn-bg); border: 1px solid var(--warn-bd); }
+.dw-kv-badge.eq  { color: var(--fg3); background: var(--bg2); border: 1px solid var(--hairline); }
+.dw-kv-badge.enc { color: var(--fg2); background: var(--info-bg); border: 1px solid var(--hairline); font-weight: 500; }
+
+.dw-kv-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--m-micro) var(--ease-enter);
+}
+
+.dw-kv-row:hover .dw-kv-acts,
+.dw-kv-row:focus-within .dw-kv-acts {
+  opacity: 1;
+}
+
+.dw-kv-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--fg2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-0);
+  cursor: pointer;
+  transition: background-color var(--m-micro) var(--ease-enter), color var(--m-micro) var(--ease-enter), border-color var(--m-micro) var(--ease-enter);
+}
+
+.dw-kv-act:hover {
+  background: var(--bg3);
+  border-color: var(--hairline);
+  color: var(--fg);
+}
+
+.dw-kv-act svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.dw-kv-foot {
+  padding: 8px 12px;
+  text-align: center;
+  border-bottom: 1px solid var(--divider);
+  background: var(--bg2);
+}
+
+.dw-kv-foot-btn {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--accent-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+  cursor: pointer;
+  transition: background-color var(--m-micro) var(--ease-enter);
+}
+
+.dw-kv-foot-btn:hover {
+  background: var(--hover);
+}
+
 /* ---- 增/删/空槽/噪音忽略 语义底色与语法着色 ---- */
 .dw-cell-del {
   background: var(--err-bg);
@@ -974,7 +1210,10 @@ body.motion-reduced .dw-swap-btn svg,
 body.motion-reduced .dw-side-card,
 body.motion-reduced .dw-fold-code,
 body.motion-reduced .dw-noise-chip,
-body.motion-reduced .dw-noise-pill {
+body.motion-reduced .dw-noise-pill,
+body.motion-reduced .dw-kv-acts,
+body.motion-reduced .dw-kv-act,
+body.motion-reduced .dw-kv-foot-btn {
   transition: none;
 }
 
@@ -988,6 +1227,9 @@ body.motion-reduced .dw-body.is-fade {
   body[data-motion="system"] .dw-fold-code,
   body[data-motion="system"] .dw-noise-chip,
   body[data-motion="system"] .dw-noise-pill,
+  body[data-motion="system"] .dw-kv-acts,
+  body[data-motion="system"] .dw-kv-act,
+  body[data-motion="system"] .dw-kv-foot-btn,
   body[data-motion="system"] .dw-body.is-fade {
     transition: none;
     animation: none;

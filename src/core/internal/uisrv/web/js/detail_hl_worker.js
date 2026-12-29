@@ -20,6 +20,26 @@
         self.postMessage({ id: msg.id, ok: true, lines: lines });
         return;
       }
+      if(msg.op === 'jsonPretty'){
+        const raw = String(msg.text || '');
+        let isJson = false;
+        let pretty = raw;
+        const head = core.bodySniffHead(raw).trim();
+        if(head){
+          try{
+            const obj = JSON.parse(head);
+            pretty = JSON.stringify(obj, null, 2);
+            isJson = true;
+          }catch(_e){}
+        }
+        self.postMessage({
+          id: msg.id,
+          ok: true,
+          isJson: isJson,
+          pretty: pretty
+        });
+        return;
+      }
       if(msg.op === 'jsonPrettyHl'){
         const raw = String(msg.text || '');
         let isJson = false;

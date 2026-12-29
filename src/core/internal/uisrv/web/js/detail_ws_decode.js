@@ -582,26 +582,27 @@ function wsOpenEditor(seq, dir, kind, text, mode, holdId){
 // 状态（Dropped / 正文 / Opcode），增量通道 ?after=N 永远不会带回旧消息的字段变化。
 function wsReloadAll(){
   if(!wsPanel || wsPanel.reloading) return;
-  wsPanel.reloading = true;
-  coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
+  const panel = wsPanel;
+  panel.reloading = true;
+  coreFetch(flowApiBase(panel.id, panel.source) + '/ws')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(d => {
-      if(!wsPanel) return;
-      wsPanel.msgs = d.messages || [];
-      wsPanel.count = (typeof d.total === 'number') ? d.total : wsPanel.msgs.length;
-      wsPanel.dropped = (typeof d.dropped === 'number') ? d.dropped : 0;
-      wsPanel.open = !!d.open;
-      wsPanel.loaded = true;
-      wsPanel.loadErr = '';
+      if(wsPanel !== panel) return;
+      panel.msgs = d.messages || [];
+      panel.count = (typeof d.total === 'number') ? d.total : panel.msgs.length;
+      panel.dropped = (typeof d.dropped === 'number') ? d.dropped : 0;
+      panel.open = !!d.open;
+      panel.loaded = true;
+      panel.loadErr = '';
       wsApplyState(d);
       if(typeof wsSyncHeldBanner === 'function') wsSyncHeldBanner();
       wsUpdateStat();
       wsSyncActionButtons();
       wsRenderList();
       if(typeof wsRenderInspector === 'function') wsRenderInspector();
-      wsPanel.reloading = false;
+      panel.reloading = false;
     })
-    .catch(() => { if(wsPanel) wsPanel.reloading = false; });
+    .catch(() => { if(wsPanel === panel) panel.reloading = false; });
 }
 
 // wsPost 所有 ws 写操作走这一条：csrfGuard 要求 Content-Type: application/json。
@@ -851,6 +852,10 @@ function bindWSPanelEvents(){
       wsUpdateStat();
     },
     onStep(delta){
+      if(typeof wsStepListFind === 'function'){
+        wsStepListFind(delta);
+        return;
+      }
       if(!wsPanel || !list || !wsPanel._filterRx) return;
       const hits = list.querySelectorAll('mark.search-mark');
       if(!hits.length) return;
@@ -915,28 +920,34 @@ function bindWSPanelEvents(){
   });
   const clearBtn = $id('wsClear');
   if(clearBtn) clearBtn.addEventListener('click', () => {
-    wsPanel.clearing = true;
-    wsPanel.msgs = [];
-    wsPanel.selectedSeq = null;
-    wsPanel.expanded.clear();
-    if(wsPanel.prettyJson) wsPanel.prettyJson.clear();
-    wsPanel.binModes.clear();
+    const panel = wsPanel;
+    if(!panel) return;
+    panel.clearing = true;
+    panel.msgs = [];
+    panel.selectedSeq = null;
+    panel.expanded.clear();
+    if(panel.prettyJson) panel.prettyJson.clear();
+    panel.binModes.clear();
+    if(panel._chatHeights) panel._chatHeights.clear();
+    panel._vMsgs = [];
+    panel._vStart = -1;
+    panel._vEnd = -1;
     rerender();
     if(typeof wsRenderInspector === 'function') wsRenderInspector();
     wsUpdateStat();
-    coreFetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
+    coreFetch(flowApiBase(panel.id, panel.source) + '/ws')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(d => {
-        if(!wsPanel) return;
-        wsPanel.count = typeof d.total === 'number' ? d.total : wsPanel.count;
-        wsPanel.dropped = typeof d.dropped === 'number' ? d.dropped : wsPanel.dropped;
-        wsPanel.open = !!d.open;
-        wsPanel.loaded = true;
-        wsPanel.clearing = false;
+        if(wsPanel !== panel) return;
+        panel.count = typeof d.total === 'number' ? d.total : panel.count;
+        panel.dropped = typeof d.dropped === 'number' ? d.dropped : panel.dropped;
+        panel.open = !!d.open;
+        panel.loaded = true;
+        panel.clearing = false;
         wsUpdateStat();
         wsSyncActionButtons();
       })
-      .catch(() => { if(wsPanel) wsPanel.clearing = false; });
+      .catch(() => { if(wsPanel === panel) panel.clearing = false; });
   });
   // 表格模式点击任意行进入整片单帧详情；对话模式禁止整块气泡点击展开（仅允许点击「展开全文 / 收起」按钮）
   if(list && !list.dataset.wsClickBound){

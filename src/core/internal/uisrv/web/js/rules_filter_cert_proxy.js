@@ -326,11 +326,16 @@ function bindAddRule(){
     if(!editingRuleId) payload.folder = state.rwNewFolder || '';
     const keepOpen = (opts.close === false);
     const wasEdit = !!editingRuleId;
+    let autoMutedNew = false;
     if(wasEdit){
       const r = state.rules.find(x => x.id === editingRuleId);
       if(r) Object.assign(r, payload);
     } else {
       payload.id = 'r-' + Date.now();
+      if(payload.enabled && payload.folder && window.QRFOLDER && Array.isArray(state.rwMutexFolders) && state.rwMutexFolders.length){
+        const fRes = QRFOLDER.filterIncomingToMutex(state.rwMutexFolders, state.rules, [payload], payload.folder, { getFolder: rwFolderOf });
+        autoMutedNew = fRes.autoDisabled.length > 0;
+      }
       state.rules.push(payload);
       state.rwNewFolder = '';          // 一次性：下一条新规则不再落进该夹
     }
@@ -341,6 +346,9 @@ function bindAddRule(){
       state.rwNewFolder = prevFolder;
       renderRules();
       return;
+    }
+    if(autoMutedNew){
+      toast(QI18N.t('rl.mutex_new_disabled', { dest: payload.folder }));
     }
     if(wasEdit){
       // （定板）：保存后**保留 editingRuleId** —— 清空它会让「重开这条规则再保存」

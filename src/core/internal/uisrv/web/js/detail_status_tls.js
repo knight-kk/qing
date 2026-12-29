@@ -164,6 +164,7 @@ function detCachePut(f){
   while(_detCache.size > DETAIL_CACHE_MAX) _detCache.delete(_detCache.keys().next().value);
 }
 function detCacheClear(){
+  if(typeof detCancelPrefetch === 'function') detCancelPrefetch();
   _detCache.clear();
   if(typeof detBodyCacheClear === 'function') detBodyCacheClear();
 }
@@ -410,6 +411,148 @@ let _detClickAt = 0;
 let _detStoreTimer = 0;
 let _detPendingStore = null;
 let _detInFlight = null; // { refKey, ctl, promise }：同会话双击复用在途轻详情请求，绝不 abort 重打
+var DET_PREFETCH_HOVER_MS = 100;
+var DET_PREFETCH_ADJ_MS = 220;
+var _detPrefetchInFlight = null; // { refKey, ctl, promise, kind }：全站最多 1 条后台轻详情预取在飞
+var _detPrefetchHoverTimer = 0;
+var _detPrefetchAdjTimer = 0;
+var _detPrefetchAdjGen = 0;
+var _detPrefetchGuardsBound = false;
+var _detLastSelIdx = -1;
+
+function _detBindPrefetchGuards(){
+  if(_detPrefetchGuardsBound) return;
+  _detPrefetchGuardsBound = true;
+  window.addEventListener('blur', () => detCancelPrefetch());
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState !== 'visible') detCancelPrefetch();
+  });
+}
+
+function detCancelHoverPrefetch(){
+  if(_detPrefetchHoverTimer){ clearTimeout(_detPrefetchHoverTimer); _detPrefetchHoverTimer = 0; }
+}
+
+function _detAbortPrefetchInFlight(){
+  if(_detPrefetchInFlight){
+    try{ _detPrefetchInFlight.ctl.abort(); }catch(_e){}
+    _detPrefetchInFlight = null;
+  }
+}
+
+function detCancelPrefetch(){
+  detCancelHoverPrefetch();
+  if(_detPrefetchAdjTimer){ clearTimeout(_detPrefetchAdjTimer); _detPrefetchAdjTimer = 0; }
+  _detPrefetchAdjGen++;
+  _detAbortPrefetchInFlight();
+}
+
+function _detCanPrefetchRow(id, source){
+  if(!id || !state.coreOnline || DETAIL_WIN) return false;
+  if(typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+  if(typeof batchDetailPending === 'function' && batchDetailPending()) return false;
+  const refKey = flowRefKey(id, source);
+  const cached = _detCache.get(refKey);
+  // 直接读 Map 避免预取检查扰动 LRU 位置；pending 态允许完成后再次预取升级。
+  if(cached && !cached.pending) return false;
+  if(_detInFlight && _detInFlight.refKey === refKey && _detInFlight.ctl && !_detInFlight.ctl.signal.aborted) return false;
+  if(_detPrefetchInFlight && _detPrefetchInFlight.refKey === refKey && _detPrefetchInFlight.ctl && !_detPrefetchInFlight.ctl.signal.aborted) return false;
+  return true;
+}
+
+function _detStartLiteFetch(reqId, source, refKey, isPrefetch, kind){
+  const ctl = new AbortController();
+  const url = flowApiBase(reqId, source) + '?lite=1';
+  const promise = (async () => {
+    let data = null, errMsg = '';
+    try{
+      const res = await coreFetch(url, { signal: ctl.signal });
+      if(!res.ok) errMsg = 'HTTP ' + res.status;
+      else data = await res.json();
+    }catch(e){
+      if(e && (e.name === 'AbortError' || e.code === 20)) return { aborted: true, f: null, err: '' };
+      errMsg = (e && e.message) ? e.message : QI18N.t('ds.net_err');
+    }finally{
+      if(_detCtl === ctl) _detCtl = null;
+      if(_detInFlight && _detInFlight.ctl === ctl) _detInFlight = null;
+      if(_detPrefetchInFlight && _detPrefetchInFlight.ctl === ctl) _detPrefetchInFlight = null;
+    }
+    if(data && isPrefetch && state.coreOnline && currentBatchId() === source){
+      rememberFlowSource(data, source);
+      if(typeof detHydrateCachedBody === 'function') detHydrateCachedBody(data);
+      detCachePut(data);
+      if(data.respBody && window.QDetailCM && typeof window.QDetailCM.prewarmJson === 'function'){
+        window.QDetailCM.prewarmJson(data.respBody);
+      }
+    }
+    return { aborted: false, f: data, err: errMsg };
+  })();
+  const slot = { refKey, ctl, promise, kind: kind || '' };
+  if(isPrefetch){
+    _detPrefetchInFlight = slot;
+  } else {
+    _detCtl = ctl;
+    _detInFlight = slot;
+  }
+  return slot;
+}
+
+function detPrefetchNow(id){
+  _detBindPrefetchGuards();
+  detCancelHoverPrefetch();
+  const source = currentBatchId();
+  if(!_detCanPrefetchRow(id, source)) return;
+  if(_detPrefetchAdjTimer){ clearTimeout(_detPrefetchAdjTimer); _detPrefetchAdjTimer = 0; }
+  _detPrefetchAdjGen++;
+  _detAbortPrefetchInFlight();
+  _detStartLiteFetch(id, source, flowRefKey(id, source), true, 'press');
+}
+
+function detPrefetchHover(id){
+  _detBindPrefetchGuards();
+  detCancelHoverPrefetch();
+  const source = currentBatchId();
+  if(!_detCanPrefetchRow(id, source)) return;
+  _detPrefetchHoverTimer = setTimeout(() => {
+    _detPrefetchHoverTimer = 0;
+    const srcNow = currentBatchId();
+    if(srcNow !== source || !_detCanPrefetchRow(id, srcNow)) return;
+    _detAbortPrefetchInFlight();
+    _detStartLiteFetch(id, srcNow, flowRefKey(id, srcNow), true, 'hover');
+  }, DET_PREFETCH_HOVER_MS);
+}
+
+function detScheduleAdjacentPrefetch(id){
+  if(_detPrefetchAdjTimer){ clearTimeout(_detPrefetchAdjTimer); _detPrefetchAdjTimer = 0; }
+  const gen = ++_detPrefetchAdjGen;
+  if(!id || !state.detailOpen || !state.coreOnline || DETAIL_WIN) return;
+  if(typeof batchDetailPending === 'function' && batchDetailPending()) return;
+  if(typeof virtIdxOf !== 'function' || !_virt || !Array.isArray(_virt.rows)) return;
+  const source = currentBatchId();
+  _detBindPrefetchGuards();
+  const curIdx = virtIdxOf(id);
+  if(curIdx < 0) return;
+  const goingUp = _detLastSelIdx >= 0 && curIdx < _detLastSelIdx;
+  _detLastSelIdx = curIdx;
+  const order = goingUp ? [curIdx - 1, curIdx + 1] : [curIdx + 1, curIdx - 1];
+  const ids = [];
+  for(let i = 0; i < order.length; i++){
+    const r = _virt.rows[order[i]];
+    if(r && r.id && r.id !== id) ids.push(r.id);
+  }
+  if(!ids.length) return;
+  _detPrefetchAdjTimer = setTimeout(async () => {
+    _detPrefetchAdjTimer = 0;
+    for(let i = 0; i < ids.length; i++){
+      if(gen !== _detPrefetchAdjGen || !state.detailOpen || String(state.selectedId) !== String(id)) return;
+      if(currentBatchId() !== source || _detPrefetchHoverTimer || _detPrefetchInFlight) return;
+      const cid = ids[i];
+      if(!_detCanPrefetchRow(cid, source)) continue;
+      const slot = _detStartLiteFetch(cid, source, flowRefKey(cid, source), true, 'adj');
+      await slot.promise;
+    }
+  }, DET_PREFETCH_ADJ_MS);
+}
 function scheduleDetailRefStore(refPayload, reqId){
   _detPendingStore = { refPayload, reqId: String(reqId) };
   if(_detStoreTimer) return;
@@ -447,11 +590,22 @@ async function renderDetail(){
   if(_detSumTimer){ clearTimeout(_detSumTimer); _detSumTimer = 0; }
   if(_detFetchDelayTimer){ clearTimeout(_detFetchDelayTimer); _detFetchDelayTimer = 0; }
 
-  const canReuseInFlight = !!(_detInFlight && _detInFlight.refKey === refKey && _detInFlight.ctl && !_detInFlight.ctl.signal.aborted);
+  let canReuseInFlight = !!(_detInFlight && _detInFlight.refKey === refKey && _detInFlight.ctl && !_detInFlight.ctl.signal.aborted);
+  // 若 pointerdown/hover/相邻行已发出同会话的 ?lite=1 预取，直接升格复用避免 abort 重打。
+  if(!canReuseInFlight && _detPrefetchInFlight && _detPrefetchInFlight.refKey === refKey && _detPrefetchInFlight.ctl && !_detPrefetchInFlight.ctl.signal.aborted){
+    _detInFlight = _detPrefetchInFlight;
+    _detCtl = _detPrefetchInFlight.ctl;
+    _detPrefetchInFlight = null;
+    canReuseInFlight = true;
+  }
   if(!canReuseInFlight){
     if(_detCtl){ try{ _detCtl.abort(); }catch(e){} _detCtl = null; }
     if(_detInFlight){ try{ _detInFlight.ctl.abort(); }catch(e){} _detInFlight = null; }
+    _detAbortPrefetchInFlight();
   }
+  if(_detPrefetchAdjTimer){ clearTimeout(_detPrefetchAdjTimer); _detPrefetchAdjTimer = 0; }
+  _detPrefetchAdjGen++;
+  detCancelHoverPrefetch();
   if(typeof abortDetailBodyFetches === 'function') abortDetailBodyFetches(refKey);
   if(typeof cancelBodyPrefetch === 'function') cancelBodyPrefetch();
 
@@ -489,6 +643,7 @@ async function renderDetail(){
   if(paintedCached){
     detPaintDetail(cached, { pending: false, deferBody: true });
     if(typeof scheduleBodyPrefetch === 'function') scheduleBodyPrefetch(cached);
+    detScheduleAdjacentPrefetch(reqId);
   } else if(state.detailOpen && summary){
     const hasSummaryHeaders = (Array.isArray(summary.reqHeaders) && summary.reqHeaders.length > 0)
       || (Array.isArray(summary.respHeaders) && summary.respHeaders.length > 0)
@@ -523,26 +678,8 @@ async function renderDetail(){
   if(canReuseInFlight){
     resObj = await _detInFlight.promise;
   } else {
-    const ctl = new AbortController();
-    _detCtl = ctl;
-    const url = flowApiBase(reqId, source) + (bodyLiteWanted(cached || summary) ? '?lite=1' : '');
-    const promise = (async () => {
-      let data = null, errMsg = '';
-      try{
-        const res = await coreFetch(url, { signal: ctl.signal });
-        if(!res.ok) errMsg = 'HTTP ' + res.status;
-        else data = await res.json();
-      }catch(e){
-        if(e && (e.name === 'AbortError' || e.code === 20)) return { aborted: true, f: null, err: '' };
-        errMsg = (e && e.message) ? e.message : QI18N.t('ds.net_err');
-      }finally{
-        if(_detCtl === ctl) _detCtl = null;
-        if(_detInFlight && _detInFlight.ctl === ctl) _detInFlight = null;
-      }
-      return { aborted: false, f: data, err: errMsg };
-    })();
-    _detInFlight = { refKey, ctl, promise };
-    resObj = await promise;
+    const slot = _detStartLiteFetch(reqId, source, refKey, false, 'sel');
+    resObj = await slot.promise;
   }
   if(!resObj || resObj.aborted) return;
   if(seq !== _detSeq || reqId !== state.selectedId || refKey !== flowRefKey(state.selectedId)) return;
@@ -573,10 +710,12 @@ async function renderDetail(){
   if(paintedCached && state.detailOpen && !cached.pending && !f.pending && streamSettled && cachedFp === detFlowFingerprint(f)){
     if(state._detailCache === cached) state._detailCache = f;
     if(typeof scheduleBodyPrefetch === 'function') scheduleBodyPrefetch(f);
+    detScheduleAdjacentPrefetch(reqId);
     return;
   }
   detPaintDetail(f, { pending: false, deferBody: !!state.detailOpen, prevFromSummary: !paintedCached });
   if(typeof scheduleBodyPrefetch === 'function') scheduleBodyPrefetch(f);
+  detScheduleAdjacentPrefetch(reqId);
 }
 
 
@@ -1398,7 +1537,7 @@ function renderOverview(f){
   const url = f.isWebSocket ? String(f.url || '').replace(/^http/i, 'ws') : (f.url || '');
   const rows = [
     // ：等待响应时不能写 Completed（响应都还没来）
-    [QI18N.t('col.status'), f.pending ? QI18N.t('flow.status_pending') : (f.error ? `<span class="s5">Failed</span>` : 'Completed')],
+    [QI18N.t('col.status'), f.pending ? QI18N.t('flow.status_pending') : (f.error ? `<span class="s5">${esc(QI18N.t('flow.status_failed'))}</span>` : esc(QI18N.t('flow.status_completed')))],
     [QI18N.t('fl.find_method'), `<span class="method-${esc(f.method)}">${esc(f.method)}</span>`],
     [QI18N.t('col.proto'), esc(f.protocol || 'HTTP/1.1')],
     // ：同上一处 —— 断连无状态码时显示灰色 s0，不落 s2 绿色
@@ -1491,6 +1630,7 @@ function renderTLSBlock(f){
 
 // 原始：带行号的请求报文，方法/协议着色
 function isBinaryBody(f){
+  if(typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req')) return false;
   // 保留旧口径：后端只下发原始字节（multipart 等）时，原始报文不尝试解码
   if(f && (f.reqBodyBase64 || (f._reqBytes instanceof Uint8Array && !f.reqBody))) return true;
   const ct = headerVal(f.reqHeaders, 'content-type') || '';
@@ -1591,17 +1731,42 @@ function renderReqRawText(f){
   headHtml.push(' ');
   headRawLines.push('');
 
-  const bodyFull = f.reqBody || '';
+  let bodyFull = f.reqBody || '';
   const _reqSample = (f._reqBytes instanceof Uint8Array) ? f._reqBytes.subarray(0, 8192) : firstBytes(f.reqBodyRaw || f.reqBodyBase64, 8192);
   const _ctReqRaw = headerVal(f.reqHeaders, 'content-type') || '';
-  const _clsReqRaw = classifyBody(bodyFull, _reqSample, _ctReqRaw, f.url);
+  const _forceReqRaw = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
+  if(!bodyFull && _forceReqRaw){
+    const _rb = (f._reqBytes instanceof Uint8Array) ? f._reqBytes : ((f.reqBodyRaw || f.reqBodyBase64) ? bytesFromBase64(f.reqBodyRaw || f.reqBodyBase64) : null);
+    if(_rb && _rb.length && typeof decodeBodyBytes === 'function') bodyFull = decodeBodyBytes(_rb, _ctReqRaw);
+  }
+  const _clsReqRaw = classifyBody(bodyFull, _reqSample, _ctReqRaw, f.url, { forceText: _forceReqRaw });
   const _reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
   const _reqPrev = typeof isReqBodyPreview === 'function' && isReqBodyPreview(f);
   const _reqSniff = String(f.reqBodySniff || '').toLowerCase();
-  if(isBinaryBody(f) || _clsReqRaw.kind === 'binary' || _reqSniff === 'image' || _reqSniff === 'binary'){
+  const _reqSniffBin = (_reqSniff === 'image' || _reqSniff === 'binary') && (!bodyFull || _reqLite);
+  if(f.isWebSocket){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
-    rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsReqRaw.reason)}</span></div>`);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('df.ws_req_hint'))}</span></div>`);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+  }
+  if(!_forceReqRaw && (isBinaryBody(f) || _clsReqRaw.kind === 'binary' || _reqSniffBin)){
+    const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+    const forceBtn = `<button type="button" class="btn sm rh-binary-btn" data-qd-force-text="req">${esc(QI18N.t('db.force_view_text'))}</button>`;
+    rows.push(`<div class="rawrow"><span class="rawln">${headHtml.length + 1}</span><span class="rawtext rh-binary">&lt;binary body&gt; ${esc(_clsReqRaw.reason)}${forceBtn}</span></div>`);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+  }
+  if(!bodyFull && !_reqLite && !_reqPrev && !f.reqBodyFile && !f.reqBodyBase64 && !f.reqBodyRaw && !Number(f.reqBodyKept || 0)){
+    const omit = String(f.reqBodyOmitted || '');
+    const hint = f.tunnel ? QI18N.t('df.tunnel_req_hint')
+      : omit === 'spool_evicted' ? QI18N.t('di.omit_evicted_short')
+      : omit === 'spool_failed' ? QI18N.t('di.omit_spool_short')
+      : omit === 'binary_type' ? QI18N.t('di.omit_bin_short')
+      : '';
+    if(hint){
+      const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+      rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(hint)}</span></div>`);
+      return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+    }
   }
   // Raw 页签「头先出、体异步」：正文尚未就绪时先画出请求行与全部请求头，正文位置内联显示加载中或重试。
   if(_reqLite && !_reqPrev){
@@ -1614,16 +1779,28 @@ function renderReqRawText(f){
       const msg = szLbl ? QI18N.t('dr.raw_body_loading', { size: szLbl }) : QI18N.t('dr.raw_body_loading_short');
       rows.push(`<div class="rawrow rawrow-state" aria-busy="true"><span class="rawln"></span><span class="rawtext"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></span></div>`);
     }
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
   if(!_reqPrev && !f._largeReqRawLoaded && reqBodyOver(f, LARGE_RAW_MAX)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln"></span><span class="rawtext rh-oversize" id="reqRawLarge" data-tip="${esc(QI18N.t('df.dblclick_big_text'))}">&lt;...&gt;</span></div>`);
-    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}</div></div>`;
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
   const _previewBar = (_reqPrev && typeof renderPreviewFooterHTML === 'function')
     ? renderPreviewFooterHTML('req', f, bodyFull.length, Number(f._reqBodyPreviewTotal || f.reqBodySize || 0))
     : '';
+  if(window.QDetailCM && window.QDetailCM.isReady()){
+    const _langReqCm = pickLang(_ctReqRaw, bodyFull, f.url);
+    const _fullReqCm = headRawLines.join('\n') + (bodyFull ? '\n' + bodyFull : '');
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}">${window.QDetailCM.createMarker({
+      text: _fullReqCm,
+      lang: 'http',
+      bodyLang: _langReqCm || 'plain',
+      wrap: wantWrap,
+      slot: 'req',
+      footerHtml: _previewBar,
+    })}</div>`;
+  }
   const lineCnt = qhlRawLineCount(bodyFull);
   // 非折行大原始请求走行虚拟化，避免数千行 DOM 或超长单行在绘制期引发数百毫秒栅格化卡顿。
   if(!wantWrap && lineCnt <= QHL_RAW_MAX_LINES && (bodyFull.length > VIEW_MAX || lineCnt > RAW_VIRT_MIN_LINES)){

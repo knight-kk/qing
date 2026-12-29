@@ -26,6 +26,7 @@
 
   var catalogs = Object.create(null);
   var loading = Object.create(null);
+  var warnedMissing = Object.create(null);
   var appliedNodeLocale = (typeof WeakMap === 'function') ? new WeakMap() : null;
   var listeners = [];
   var currentMode = 'system';
@@ -311,11 +312,48 @@
     return renderIcuSeq(loc, s, 0, false, params, null)[0];
   }
 
-  function t(key, params) {
+  function lookupRaw(key) {
     var cur = catalogs[currentLocale];
+    if (cur && Object.prototype.hasOwnProperty.call(cur, key) && cur[key] !== '') {
+      return cur[key];
+    }
     var base = catalogs[DEFAULT_LOCALE];
-    var msg = (cur && cur[key]) || (base && base[key]) || key;
-    return formatICU(currentLocale, msg, params);
+    if (base && Object.prototype.hasOwnProperty.call(base, key) && base[key] !== '') {
+      return base[key];
+    }
+    return null;
+  }
+
+  function warnMissingKey(key) {
+    // 词典尚未加载完成前不误报漏键。
+    if (!key || (!catalogs[currentLocale] && !catalogs[DEFAULT_LOCALE])) return;
+    if (warnedMissing[key]) return;
+    warnedMissing[key] = true;
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn('[QI18N] missing key:', key);
+    }
+  }
+
+  function resolveDomValue(key, existing) {
+    var raw = lookupRaw(key);
+    if (raw !== null) {
+      return { apply: true, value: formatICU(currentLocale, raw) };
+    }
+    warnMissingKey(key);
+    // 缺键时保留 DOM 既有非空原文，防止覆盖静态文案或跨语言切换后残留裸 key。
+    if (typeof existing === 'string' && existing.trim() !== '') {
+      return { apply: false, value: existing };
+    }
+    return { apply: true, value: key };
+  }
+
+  function t(key, params) {
+    var raw = lookupRaw(key);
+    if (raw === null) {
+      warnMissingKey(key);
+      return formatICU(currentLocale, key, params);
+    }
+    return formatICU(currentLocale, raw, params);
   }
 
   function applyDom(root, opts) {
@@ -335,42 +373,61 @@
     for (var i = 0; i < nodes.length; i++) {
       if (!shouldApply(nodes[i])) continue;
       var k = nodes[i].getAttribute('data-i18n');
-      if (k) { nodes[i].textContent = t(k); mark(nodes[i]); }
+      if (k) {
+        var nr = resolveDomValue(k, nodes[i].textContent);
+        if (nr.apply) nodes[i].textContent = nr.value;
+        mark(nodes[i]);
+      }
     }
     var phs = scope.querySelectorAll('[data-i18n-placeholder]');
     for (var j = 0; j < phs.length; j++) {
       if (!shouldApply(phs[j])) continue;
       var pk = phs[j].getAttribute('data-i18n-placeholder');
-      if (pk) { phs[j].setAttribute('placeholder', t(pk)); mark(phs[j]); }
+      if (pk) {
+        var pr = resolveDomValue(pk, phs[j].getAttribute('placeholder'));
+        if (pr.apply) phs[j].setAttribute('placeholder', pr.value);
+        mark(phs[j]);
+      }
     }
     var tips = scope.querySelectorAll('[data-i18n-tip]');
     for (var m = 0; m < tips.length; m++) {
       if (!shouldApply(tips[m])) continue;
       var tk = tips[m].getAttribute('data-i18n-tip');
-      if (tk) { tips[m].setAttribute('data-tip', t(tk)); mark(tips[m]); }
+      if (tk) {
+        var tr = resolveDomValue(tk, tips[m].getAttribute('data-tip'));
+        if (tr.apply) tips[m].setAttribute('data-tip', tr.value);
+        mark(tips[m]);
+      }
     }
     var arias = scope.querySelectorAll('[data-i18n-aria-label]');
     for (var n = 0; n < arias.length; n++) {
       if (!shouldApply(arias[n])) continue;
       var ak = arias[n].getAttribute('data-i18n-aria-label');
-      if (ak) { arias[n].setAttribute('aria-label', t(ak)); mark(arias[n]); }
+      if (ak) {
+        var ar = resolveDomValue(ak, arias[n].getAttribute('aria-label'));
+        if (ar.apply) arias[n].setAttribute('aria-label', ar.value);
+        mark(arias[n]);
+      }
     }
     var htmls = scope.querySelectorAll('[data-i18n-html]');
     for (var h = 0; h < htmls.length; h++) {
       if (!shouldApply(htmls[h])) continue;
       var hk = htmls[h].getAttribute('data-i18n-html');
-      if (hk) { htmls[h].innerHTML = t(hk); mark(htmls[h]); }
+      if (hk) {
+        var hr = resolveDomValue(hk, htmls[h].innerHTML);
+        if (hr.apply) htmls[h].innerHTML = hr.value;
+        mark(htmls[h]);
+      }
     }
     var titles = scope.querySelectorAll('[data-i18n-title]');
     for (var ti = 0; ti < titles.length; ti++) {
       if (!shouldApply(titles[ti])) continue;
       var ttk = titles[ti].getAttribute('data-i18n-title');
       if (ttk) {
-        var ttv = t(ttk);
-        if (titles[ti].hasAttribute('data-tip') && !titles[ti].hasAttribute('title')) {
-          titles[ti].setAttribute('data-tip', ttv);
-        } else {
-          titles[ti].setAttribute('title', ttv);
+        var useTip = titles[ti].hasAttribute('data-tip') && !titles[ti].hasAttribute('title');
+        var ttr = resolveDomValue(ttk, titles[ti].getAttribute(useTip ? 'data-tip' : 'title'));
+        if (ttr.apply) {
+          titles[ti].setAttribute(useTip ? 'data-tip' : 'title', ttr.value);
         }
         mark(titles[ti]);
       }
@@ -379,19 +436,31 @@
     for (var pt = 0; pt < paneTitles.length; pt++) {
       if (!shouldApply(paneTitles[pt])) continue;
       var ptk = paneTitles[pt].getAttribute('data-i18n-setpane-title');
-      if (ptk) { paneTitles[pt].setAttribute('data-setpane-title', t(ptk)); mark(paneTitles[pt]); }
+      if (ptk) {
+        var ptr = resolveDomValue(ptk, paneTitles[pt].getAttribute('data-setpane-title'));
+        if (ptr.apply) paneTitles[pt].setAttribute('data-setpane-title', ptr.value);
+        mark(paneTitles[pt]);
+      }
     }
     var setGrps = scope.querySelectorAll('[data-i18n-setgroup]');
     for (var sg = 0; sg < setGrps.length; sg++) {
       if (!shouldApply(setGrps[sg])) continue;
       var sgk = setGrps[sg].getAttribute('data-i18n-setgroup');
-      if (sgk) { setGrps[sg].setAttribute('data-setgroup', t(sgk)); mark(setGrps[sg]); }
+      if (sgk) {
+        var sgr = resolveDomValue(sgk, setGrps[sg].getAttribute('data-setgroup'));
+        if (sgr.apply) setGrps[sg].setAttribute('data-setgroup', sgr.value);
+        mark(setGrps[sg]);
+      }
     }
     var npTitles = scope.querySelectorAll('[data-i18n-np-title]');
     for (var np = 0; np < npTitles.length; np++) {
       if (!shouldApply(npTitles[np])) continue;
       var npk = npTitles[np].getAttribute('data-i18n-np-title');
-      if (npk) { npTitles[np].setAttribute('data-np-title', t(npk)); mark(npTitles[np]); }
+      if (npk) {
+        var npr = resolveDomValue(npk, npTitles[np].getAttribute('data-np-title'));
+        if (npr.apply) npTitles[np].setAttribute('data-np-title', npr.value);
+        mark(npTitles[np]);
+      }
     }
     if (touched && appliedNodeLocale) {
       touched.forEach(function (el) {

@@ -49,6 +49,11 @@
     return (w && w._qdHexFind) ? w._qdHexFind : null;
   }
 
+  function cmCtrlOf(root){
+    if(!root || !window.QDetailCM || typeof window.QDetailCM.ctrlOf !== 'function') return null;
+    return window.QDetailCM.ctrlOf(root);
+  }
+
   function syncFindModeBtns(fs, isHex){
     const hexBtn = $id(fs.hexBtnId);
     const aaBtn = $id(fs.aaId);
@@ -174,6 +179,39 @@
       return;
     }
 
+    const cmCtrl = cmCtrlOf(root);
+    if(cmCtrl){
+      fs.virt = null;
+      if(!q){
+        cmCtrl.clear();
+        setFindBarStatus(fs, '', false, false, false);
+        return;
+      }
+      const res = cmCtrl.search(q, {
+        cs: fs.cs,
+        re: fs.re,
+        onRefresh(r){
+          if(!fs.open || fs.q !== q) return;
+          if(r.err){ setFindBarStatus(fs, QI18N.t('ex.regex_invalid'), true, false, true); return; }
+          if(!r.hits){ fs.cur = 0; setFindBarStatus(fs, QI18N.t('common.no_results'), true, false, false); return; }
+          fs.cur = r.cur;
+          setFindBarStatus(fs, `${r.cur + 1}/${r.hits}${r.capped ? '+' : ''}`, false, true, false);
+        },
+      });
+      if(res.err){
+        setFindBarStatus(fs, QI18N.t('ex.regex_invalid'), true, false, true);
+        return;
+      }
+      if(!res.hits){
+        fs.cur = 0;
+        setFindBarStatus(fs, QI18N.t('common.no_results'), true, false, false);
+        return;
+      }
+      fs.cur = res.cur;
+      setFindBarStatus(fs, `${res.cur + 1}/${res.hits}${res.capped ? '+' : ''}`, false, true, false);
+      return;
+    }
+
     if(typeof kvSetFindExpand === 'function') kvSetFindExpand(!!q, side);
     fs.virt = null;
 
@@ -217,8 +255,12 @@
     hits.forEach((h, i) => h.classList.toggle('cur', i === fs.cur));
     setFindBarStatus(fs, `${fs.cur + 1}/${hits.length}${hits.length >= FIND_MAX_MARKS ? '+' : ''}`, false, true, false);
     const target = hits[fs.cur];
-    if(target && typeof target.scrollIntoView === 'function'){
-      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if(target){
+      if(window.QFINDBAR && typeof QFINDBAR.scrollHitIntoView === 'function'){
+        QFINDBAR.scrollHitIntoView(target);
+      } else if(typeof target.scrollIntoView === 'function'){
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     }
   }
 
@@ -230,6 +272,15 @@
     const hexCtrl = hexCtrlOf(root);
     if(hexCtrl){
       const res = hexCtrl.step(delta);
+      if(!res.hits) return;
+      fs.cur = res.cur;
+      setFindBarStatus(fs, `${res.cur + 1}/${res.hits}`, false, true, false);
+      return;
+    }
+
+    const cmCtrl = cmCtrlOf(root);
+    if(cmCtrl){
+      const res = cmCtrl.step(delta);
       if(!res.hits) return;
       fs.cur = res.cur;
       setFindBarStatus(fs, `${res.cur + 1}/${res.hits}`, false, true, false);
@@ -254,7 +305,11 @@
     fs.cur = (fs.cur + delta + hits.length) % hits.length;
     hits.forEach((h, i) => h.classList.toggle('cur', i === fs.cur));
     setFindBarStatus(fs, `${fs.cur + 1}/${hits.length}`, false, true, false);
-    hits[fs.cur].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if(window.QFINDBAR && typeof QFINDBAR.scrollHitIntoView === 'function'){
+      QFINDBAR.scrollHitIntoView(hits[fs.cur]);
+    } else if(hits[fs.cur] && typeof hits[fs.cur].scrollIntoView === 'function'){
+      hits[fs.cur].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   function toggleSideFind(side, forceOpen){
@@ -279,6 +334,8 @@
       const root = $id(fs.bodyId);
       const hexCtrl = hexCtrlOf(root);
       if(hexCtrl) hexCtrl.clear();
+      const cmCtrl = cmCtrlOf(root);
+      if(cmCtrl) cmCtrl.clear();
       clearMarksIn(root);
       fs.virt = null;
       setFindBarStatus(fs, '', false, false, false);
@@ -369,6 +426,8 @@
     const paint = () => {
       if(!el.isConnected || el._qdAreaGen !== myGen) return;
       el._qdAreaTimer = 0;
+      // 防御：若宿主在 80ms 内已直接写入真实内容而调用方漏调 cancel，绝不反杀清空已渲染视图。
+      if(el.childNodes.length > 0 && !el.querySelector(':scope > .qd-area-state')) return;
       el.innerHTML = `<div class="qd-area-state" aria-busy="true"><div class="qd-area-loading"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></div></div>`;
     };
     el.innerHTML = '';
@@ -397,6 +456,7 @@
     }
   }
   _QD.mountAreaLoading = mountAreaLoading;
+  _QD.cancelAreaLoading = _cancelAreaTimer;
   _QD.mountAreaError = mountAreaError;
 
   // ==================== 10. 统一双侧子视图规划与单侧独立渲染引擎 ====================
@@ -404,7 +464,8 @@
     if(side === 'req'){
       const reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
       const reqSniff = String((f && f.reqBodySniff) || '').toLowerCase();
-      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + (reqLite ? 1 : 0) + ':' + reqSniff + ':' + (f._mpPartsReq ? 1 : 0);
+      const forceReqPlan = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
+      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + (reqLite ? 1 : 0) + ':' + reqSniff + ':' + (f._mpPartsReq ? 1 : 0) + ':' + (forceReqPlan ? 1 : 0);
       if(f._qdPlanReq && f._qdPlanReqKey === cacheKey) return f._qdPlanReq;
       const saveReq = (plan) => { f._qdPlanReqKey = cacheKey; f._qdPlanReq = plan; return plan; };
       const ct = f.reqContentType || (typeof headerVal === 'function' ? (headerVal(f.reqHeaders, 'content-type') || '') : '');
@@ -443,14 +504,17 @@
       if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || reqSniff === 'html' || reqSniff === 'xml'){
         return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
       }
-      if(reqSniff === 'binary' || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) || (!body && (f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile))) return saveReq({ views: ['hex', 'text'], spec: null });
+      const reqExplicitText = typeof isExplicitTextCT === 'function' && isExplicitTextCT(ct);
+      const reqBinCT = typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(ct);
+      if(!forceReqPlan && ((reqSniff === 'binary' && (!body || reqLite)) || reqBinCT || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) || (!body && !reqExplicitText && reqSniff !== 'text' && (f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile)))) return saveReq({ views: ['hex', 'text'], spec: null });
       return saveReq({ views: ['text', 'hex'], spec: null });
     }
 
     // resp
     const respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
     const respSniff = String((f && f.respBodySniff) || '').toLowerCase();
-    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0) + ':' + respSniff + ':' + (f._mpPartsResp ? 1 : 0);
+    const forceRespPlan = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
+    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0) + ':' + respSniff + ':' + (f._mpPartsResp ? 1 : 0) + ':' + (forceRespPlan ? 1 : 0);
     if(f._qdPlanResp && f._qdPlanRespKey === cacheKey) return f._qdPlanResp;
     const saveResp = (plan) => { f._qdPlanRespKey = cacheKey; f._qdPlanResp = plan; return plan; };
     const ct = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
@@ -485,11 +549,13 @@
       return saveResp({ views: ['urlencode', 'raw', 'hex'], spec: { kind: 'form', title: QI18N.t('df.form_guessed'), guessed: true, rows: kvPairsRows(parseFormCharset(body, cs)) } });
     }
     const isJsonBody = respSniff === 'json' || /json/i.test(ct) || (typeof bodySniffHead === 'function' && /^[[{]/.test(bodySniffHead(body)));
+    const respExplicitText = typeof isExplicitTextCT === 'function' && isExplicitTextCT(ct);
+    const respBinCT = typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(ct);
     let views;
     if(isJsonBody) views = ['json', 'tree', 'raw', 'hex'];
     else if(pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video' || pvKind === 'font') views = ['hex', 'preview'];
     else if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || respSniff === 'html' || respSniff === 'xml') views = ['raw', 'hex', 'preview'];
-    else if(respSniff === 'binary' || (!body && (f.respBodyBase64 || f._respBytes || f.respBodyFile || f.respBodyOmitted === 'binary_type'))) views = ['hex', 'raw'];
+    else if(!forceRespPlan && ((respSniff === 'binary' && (!body || respLite)) || respBinCT || f.respBodyOmitted === 'binary_type' || (!body && !respExplicitText && respSniff !== 'text' && (f.respBodyBase64 || f._respBytes || f.respBodyFile)))) views = ['hex', 'raw'];
     else views = ['raw', 'hex'];
     if(hasCodec){
       views = ['decoded'].concat(views);
@@ -698,10 +764,17 @@
       wrapBtn.classList.toggle('on', isWrapped);
       wrapBtn.setAttribute('aria-pressed', isWrapped ? 'true' : 'false');
       wrapBtn.onclick = () => {
-        const next = !isWrapped;
+        const next = !(typeof isSideWrapped === 'function' ? isSideWrapped(side) : !!state.wrapDet);
         state[wrapKey] = next;
         state.wrapDet = next;
         if(typeof saveDetailWrap === 'function') saveDetailWrap();
+        const cmCtrl = cmCtrlOf($id(side === 'req' ? 'reqBody' : 'respBody'));
+        if(cmCtrl){
+          wrapBtn.classList.toggle('on', next);
+          wrapBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+          cmCtrl.setWrap(next);
+          return;
+        }
         renderSide(side, f);
       };
     }
@@ -766,9 +839,21 @@
     return toByteArray(f.respBody || '');
   }
 
+  const _lastSideFlowKey = { req: '', resp: '' };
   function renderSide(side, f){
     if(!f) return;
     cleanupPreviewResources(side);
+    const _sideFk = (typeof flowRefKey === 'function')
+      ? flowRefKey(f.id, typeof flowSource === 'function' ? flowSource(f) : '')
+      : String(f.id || '');
+    if(window.QDetailCM){
+      if(_lastSideFlowKey[side] === _sideFk && typeof window.QDetailCM.detach === 'function'){
+        window.QDetailCM.detach(side);
+      } else if(typeof window.QDetailCM.release === 'function'){
+        window.QDetailCM.release(side);
+      }
+    }
+    _lastSideFlowKey[side] = _sideFk;
     let bodyEl = $id(side === 'req' ? 'reqBody' : 'respBody');
     if(!bodyEl) return;
     // 每次重入立即作废上一轮延迟加载计时器，防止内容画出后被过期「加载中」覆盖。
@@ -907,7 +992,8 @@
             : `<div class="qd-empty">${esc(QI18N.t('dr.no_raw_req'))}</div>`;
           postBindTextViews(bodyEl, 'req', f);
           const reqSniffRaw = String(f.reqBodySniff || '').toLowerCase();
-          const reqBinRaw = reqSniffRaw === 'image' || reqSniffRaw === 'binary' || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f));
+          const forceReqRaw = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
+          const reqBinRaw = !forceReqRaw && (reqSniffRaw === 'image' || reqSniffRaw === 'binary' || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)));
           if(reqLite && !reqPrev && !f._reqBodyLoadErr && !f._reqBodyLoading && !reqBinRaw && typeof ensureReqBodyRaw === 'function'){
             loadReqThenRender(false, { preview: reqOver });
           }
@@ -948,13 +1034,17 @@
         }
       }
       if(reqPreviewReady && reqTextLike){
-        const pvInner = (typeof renderRawViewInline === 'function')
-          ? `<div class="raw-view-inner">${renderRawViewInline(body, 'plain', { ct, url: f.url, id: f.id, part: 'reqprev', wrap: isSideWrapped('req') })}</div>`
-          : `<pre class="plain-pre">${esc(body)}</pre>`;
+        const pvLangReq = curView === 'json'
+          ? 'json'
+          : (typeof pickLang === 'function' ? pickLang(ct, body, f.url) : 'plain');
         const pvBar = typeof renderPreviewFooterHTML === 'function'
           ? renderPreviewFooterHTML('req', f, body.length, Number(f._reqBodyPreviewTotal || f.reqBodySize || 0))
           : '';
-        bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvBar}</div>`;
+        const pvUseCm = !!(window.QDetailCM && window.QDetailCM.isReady());
+        const pvInner = (typeof renderRawViewInline === 'function')
+          ? `<div class="raw-view-inner">${renderRawViewInline(body, pvLangReq, { ct, url: f.url, id: f.id, part: 'reqprev', side: 'req', wrap: isSideWrapped('req'), footerHtml: pvUseCm ? pvBar : '' })}</div>`
+          : `<pre class="plain-pre">${esc(body)}</pre>`;
+        bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvUseCm ? '' : pvBar}</div>`;
         postBindTextViews(bodyEl, 'req', f);
         return;
       }
@@ -1287,10 +1377,8 @@
       if(sameWsView){
         // 复用已挂载的 WS 视图，避免活跃流元数据刷新打断搜索焦点、发送草稿或滚动位置。
         wsPanel.open = !f.wsClosed;
-        if(typeof wsFetch === 'function') wsFetch();
-        if(!isBatchTab() && wsPanel.open && !wsPanel.timer && typeof wsFetch === 'function'){
-          wsPanel.timer = setInterval(wsFetch, 1000);
-        }
+        if(typeof wsEnsureLive === 'function') wsEnsureLive();
+        else if(typeof wsFetch === 'function') wsFetch();
         if(typeof wsSyncActionButtons === 'function') wsSyncActionButtons();
         return;
       }
@@ -1352,7 +1440,8 @@
           : '<div class="qd-empty">' + esc(QI18N.t('dr.no_raw_resp')) + '</div>';
         postBindTextViews(bodyEl, 'resp', f);
         const respSniffRaw = String(f.respBodySniff || '').toLowerCase();
-        const respBinRaw = respSniffRaw === 'image' || respSniffRaw === 'binary' || (typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw));
+        const forceRespRaw = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
+        const respBinRaw = !forceRespRaw && (respSniffRaw === 'image' || respSniffRaw === 'binary' || (typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw)));
         if(respLite && !respPrev && !f._respBodyLoadErr && !f._respBodyLoading && !respBinRaw && typeof ensureRespBodyLoaded === 'function'){
           loadRespThenRender(false, false, { preview: respOver });
         }
@@ -1397,14 +1486,17 @@
       }
     }
     if(respPreviewReady && isTextLikeResp){
-      const pvLang = typeof pickLang === 'function' ? pickLang(respCt, respBody, f.url) : 'plain';
-      const pvInner = (typeof renderRawView === 'function')
-        ? renderRawView(respBody, pvLang, { ct: respCt, url: f.url, id: f.id, part: 'respprev', wrap: isSideWrapped('resp') })
-        : `<pre class="plain-pre">${esc(respBody)}</pre>`;
+      const pvLang = curView === 'json'
+        ? 'json'
+        : (typeof pickLang === 'function' ? pickLang(respCt, respBody, f.url) : 'plain');
       const pvBar = typeof renderPreviewFooterHTML === 'function'
         ? renderPreviewFooterHTML('resp', f, respBody.length, Number(f._respBodyPreviewTotal || f.respBodySize || f.respSize || 0))
         : '';
-      bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvBar}</div>`;
+      const pvUseCm = !!(window.QDetailCM && window.QDetailCM.isReady());
+      const pvInner = (typeof renderRawView === 'function')
+        ? renderRawView(respBody, pvLang, { ct: respCt, url: f.url, id: f.id, part: 'respprev', side: 'resp', wrap: isSideWrapped('resp'), footerHtml: pvUseCm ? pvBar : '' })
+        : `<pre class="plain-pre">${esc(respBody)}</pre>`;
+      bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${pvInner}${pvUseCm ? '' : pvBar}</div>`;
       postBindTextViews(bodyEl, 'resp', f);
       return;
     }
@@ -1468,6 +1560,9 @@
   }
 
   function postBindTextViews(bodyEl, side, f){
+    if(window.QDetailCM && typeof window.QDetailCM.mountAll === 'function'){
+      window.QDetailCM.mountAll(bodyEl, side);
+    }
     if(typeof bindVirtualBodies === 'function') bindVirtualBodies(bodyEl);
     if(typeof bindPlainTextHL === 'function') bindPlainTextHL(bodyEl);
     if(typeof flushAsyncHLJobs === 'function') flushAsyncHLJobs(bodyEl);
@@ -1533,6 +1628,53 @@
       };
     }
 
+    const forceTextBtn = bodyEl.querySelector('[data-qd-force-text]');
+    if(forceTextBtn && typeof setForceTextEnabled === 'function'){
+      forceTextBtn.onclick = () => {
+        const s = forceTextBtn.getAttribute('data-qd-force-text') === 'req' ? 'req' : 'resp';
+        setForceTextEnabled(f, s, true);
+        if(s === 'req'){ f._qdPlanReq = null; f._planReq = null; }
+        else { f._qdPlanResp = null; f._planResp = null; }
+        const curText = s === 'req' ? (f.reqBody || '') : (f.respBody || '');
+        const ct = s === 'req'
+          ? (f.reqContentType || (typeof headerVal === 'function' ? headerVal(f.reqHeaders, 'content-type') : '') || '')
+          : (f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '');
+        if(!curText){
+          const rawBytes = s === 'req'
+            ? ((f._reqBytes instanceof Uint8Array) ? f._reqBytes : ((f.reqBodyRaw || f.reqBodyBase64) && typeof bytesFromBase64 === 'function' ? bytesFromBase64(f.reqBodyRaw || f.reqBodyBase64) : null))
+            : ((f._respBytes instanceof Uint8Array) ? f._respBytes : (f.respBodyBase64 && typeof bytesFromBase64 === 'function' ? bytesFromBase64(f.respBodyBase64) : null));
+          if(rawBytes && rawBytes.length && typeof decodeBodyBytes === 'function'){
+            const dec = decodeBodyBytes(rawBytes, ct);
+            if(s === 'req') f.reqBody = dec;
+            else f.respBody = dec;
+            if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, s);
+            const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null);
+            if(cur) renderSide(s, cur);
+            return;
+          }
+          const needFetch = s === 'req'
+            ? ((typeof isReqBodyLite === 'function' && isReqBodyLite(f)) || !!f.reqBodyFile || Number(f.reqBodySize || 0) > 0)
+            : ((typeof isRespBodyLite === 'function' && isRespBodyLite(f)) || !!f.respBodyFile || Number(f.respBodySize || f.respSize || 0) > 0);
+          if(needFetch){
+            forceTextBtn.disabled = true;
+            forceTextBtn.textContent = QI18N.t('dr.loading_area');
+            const over = s === 'req'
+              ? (typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_BODY_MAX))
+              : (typeof respBodyOver === 'function' && respBodyOver(f, LARGE_BODY_MAX));
+            const loader = s === 'req'
+              ? (typeof ensureReqBodyRaw === 'function' ? ensureReqBodyRaw(f, { preview: over, full: !over, force: true, forceText: true }) : Promise.resolve(f))
+              : (typeof ensureRespBodyLoaded === 'function' ? ensureRespBodyLoaded(f, { preview: over, full: !over, force: true, forceText: true }) : Promise.resolve(f));
+            loader
+              .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null); if(cur) renderSide(s, cur); })
+              .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null); if(cur) renderSide(s, cur); });
+            return;
+          }
+        }
+        const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, s) : (state._detailCache === f ? f : null);
+        if(cur) renderSide(s, cur);
+      };
+    }
+
     const fs = findStateOf(side);
     if(fs.open && fs.q) applySideFind(side);
   }
@@ -1586,8 +1728,6 @@
       st.querySelectorAll('.subtab').forEach(t => {
         t.onclick = () => {
           if(t.dataset.stab !== 'ws' && typeof wsStopPolling === 'function') wsStopPolling();
-          window._wsManualBodyFlowKey = (t.dataset.stab === 'body' && state._detailCache && state._detailCache.isWebSocket)
-            ? flowRefKey(state._detailCache.id, flowSource(state._detailCache)) : '';
           state.respTab = t.dataset.stab;
           state.respTabPref = state.respTab;
           state.lastArea = 'detail';
@@ -1653,6 +1793,12 @@
   let _lastRenderedFlowKey = '';
   window.setDetailEmpty = function(msg){
     _lastRenderedFlowKey = '';
+    _lastSideFlowKey.req = '';
+    _lastSideFlowKey.resp = '';
+    if(window.QDetailCM && typeof window.QDetailCM.release === 'function'){
+      window.QDetailCM.release('req');
+      window.QDetailCM.release('resp');
+    }
     cancelPendingResp();
     if(typeof detResetRespSurface === 'function') detResetRespSurface();
     if(typeof _QD.resetStructuredFilters === 'function') _QD.resetStructuredFilters();

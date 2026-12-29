@@ -16,13 +16,7 @@ function flowRowNode(f, cols){
   for(let i=0;i<cl.length;i++){
     const c = cl[i], td = document.createElement('td');
     if(c.cls) td.className = c.cls;
-    if(c.key === 'app' && typeof syncAppCellInPlace === 'function'){
-      syncAppCellInPlace(td, f);
-    }else{
-      const v = c.val ? c.val(f) : '';
-      if(v) td.innerHTML = v;   // 列值可能带标记（如 <span class="m m-GET">），不能当纯文本写
-      td._v = String(v);        // 与 refreshFlowRow 的比较缓存同源
-    }
+    flowWriteCell(td, c, f);
     tr.appendChild(td);
   }
   const filler = document.createElement('td');
@@ -32,10 +26,12 @@ function flowRowNode(f, cols){
   tr._flow = f;               // 记住「这个节点画的是哪份数据」：引用相等就跳过所有单元格重写
   return tr;
 }
-// 行级 class 同步：flowRowClass 是唯一来源，但 row-hover 是持久 class（不归它管），要保住。
 function syncRowClass(tr, f){
   let cls = flowRowClass(f);
-  if(tr.classList.contains('row-hover')) cls = cls ? (cls + ' row-hover') : 'row-hover';
+  if(tr.classList){
+    if(tr.classList.contains('ql-glow-on')) cls = cls ? (cls + ' ql-glow-on') : 'ql-glow-on';
+    if(tr.classList.contains('ql-pressing')) cls = cls ? (cls + ' ql-pressing') : 'ql-pressing';
+  }
   if(tr.className !== cls) tr.className = cls;
 }
 // 占位行元素（只撑高度）。td 数与可见列一致 —— 与 virtPadHTML 同一口径。
@@ -94,40 +90,48 @@ function virtRender(force, targetST){
     _virt.on = false;
     _virt.start = 0; _virt.end = total;
     _virt.colSig = sig;
-    if(canReuse && total > 0){
-      const live = new Map();
-      const kids = body.children;
-      for(let i=0;i<kids.length;i++){
-        const tr = kids[i];
-        if(tr.dataset && tr.dataset.id) live.set(String(tr.dataset.id), tr);
-      }
-      const frag = document.createDocumentFragment();
-      for(let i=0;i<total;i++){
-        const f = rows[i];
-        const tr = live.get(String(f.id));
-        if(tr){
-          if(tr._flow !== f){
-            refreshFlowRow(tr, f, cols);
-            tr._flow = f;
-          }else{
-            syncRowClass(tr, f);
-          }
-          frag.appendChild(tr);
-        }else{
-          frag.appendChild(flowRowNode(f, cols));
+    const _hadMuteShort = body.classList.contains('ql-no-trans');
+    if(!_hadMuteShort) body.classList.add('ql-no-trans');
+    try{
+      if(canReuse && total > 0){
+        const live = new Map();
+        const kids = body.children;
+        for(let i=0;i<kids.length;i++){
+          const tr = kids[i];
+          if(tr.dataset && tr.dataset.id) live.set(String(tr.dataset.id), tr);
         }
+        const frag = document.createDocumentFragment();
+        for(let i=0;i<total;i++){
+          const f = rows[i];
+          const tr = live.get(String(f.id));
+          if(tr){
+            if(tr._flow !== f){
+              refreshFlowRow(tr, f, cols);
+              tr._flow = f;
+            }else{
+              syncRowClass(tr, f);
+            }
+            frag.appendChild(tr);
+          }else{
+            frag.appendChild(flowRowNode(f, cols));
+          }
+        }
+        body.replaceChildren(frag);
+      }else{
+        let html = '';
+        for(let i=0;i<total;i++) html += flowRowHTML(rows[i], cols);
+        body.innerHTML = html;
+        const kids0 = body.children;
+        for(let i=0;i<kids0.length && i<total;i++) kids0[i]._flow = rows[i];
       }
-      body.replaceChildren(frag);
-    }else{
-      let html = '';
-      for(let i=0;i<total;i++) html += flowRowHTML(rows[i], cols);
-      body.innerHTML = html;
-      const kids0 = body.children;
-      for(let i=0;i<kids0.length && i<total;i++) kids0[i]._flow = rows[i];
+      virtMeasureStep();
+      applyTargetST();
+    }finally{
+      if(!_hadMuteShort){
+        void body.offsetHeight;
+        body.classList.remove('ql-no-trans');
+      }
     }
-    scheduleHoverFix();   // 节点排布可能变化：下一帧按落点校正一次高亮条
-    virtMeasureStep();
-    applyTargetST();
     return;
   }
   _virt.on = true;
@@ -206,76 +210,193 @@ function virtRender(force, targetST){
   const canReuse = (sig === _virt.colSig);   // 列布局变了就不能复用（单元格数/顺序对不上）
   _virt.colSig = sig;
 
-  const live = new Map();
-  if(canReuse){
-    const kids = body.children;
-    for(let i=0;i<kids.length;i++){
-      const tr = kids[i];
-      if(tr.dataset && tr.dataset.id) live.set(String(tr.dataset.id), tr);
-    }
-  }
   const firstKid = body.firstElementChild, lastKid = body.lastElementChild;
   const topPadEl = (firstKid && firstKid.classList.contains('vpad')) ? firstKid : null;
   const botPadEl = (lastKid && lastKid !== topPadEl && lastKid.classList.contains('vpad')) ? lastKid : null;
+  // 虚拟滚动复用/重建当帧挂 .ql-no-trans 静音，避免回收行触发残留背景/文字补间。
+  const _hadMuteVirt = body.classList.contains('ql-no-trans');
+  if(!_hadMuteVirt) body.classList.add('ql-no-trans');
+  try{
 
-  // ：滚出窗口的旧行进回收池，给「新进入窗口的行」改写复用（见 virtRecycleRow）
-  let pool = null;
-  if(canReuse && live.size){
-    const keep = new Set();
-    for(let i=start;i<end;i++) keep.add(String(rows[i].id));
-    pool = [];
-    for(const [id, tr] of live) if(!keep.has(id)) pool.push(tr);
-  }
-  const frag = document.createDocumentFragment();
-  if(start > 0){
-    const p = topPadEl || virtPadNode(0, cols);
-    p.style.height = Math.round(start * _virt.step) + 'px';
-    frag.appendChild(p);
-  }
-  for(let i=start;i<end;i++){
-    const f = rows[i];
-    const tr = canReuse ? live.get(String(f.id)) : null;
-    if(tr){
-      if(tr._flow !== f){
-        refreshFlowRow(tr, f);   // 只写「值真的变了」的单元格；顺带同步行级 class
-        tr._flow = f;
-      }else{
-        syncRowClass(tr, f);     // 数据没变，但选中 / 已读 / 高亮可能变了
+  // 当非强制重绘且新旧窗口存在连续头尾重叠时，只原地增删进出窗口的行并复用节点，
+  // 避免 replaceChildren(frag) 把未变行全部卸下重挂引发整窗样式/绘制失效。
+  let patchedInPlace = false;
+  if(!force && canReuse && body.children.length > 0){
+    const kids = body.children;
+    const off0 = topPadEl ? 1 : 0;
+    const dataLen = kids.length - off0 - (botPadEl ? 1 : 0);
+    const wantLen = end - start;
+    if(dataLen > 0 && wantLen > 0){
+      let mode = '', dropTop = 0, keepLen = 0, addTop = 0;
+      const newFirstId = String(rows[start].id);
+      for(let j = 0; j < dataLen; j++){
+        const tr = kids[off0 + j];
+        if(tr.dataset && tr.dataset.id === newFirstId){
+          const maxK = Math.min(dataLen - j, wantLen);
+          let ok = maxK > 0;
+          for(let k = 0; k < maxK; k++){
+            const kt = kids[off0 + j + k];
+            if(!kt.dataset || kt.dataset.id !== String(rows[start + k].id)){ ok = false; break; }
+          }
+          if(ok){ mode = 'down'; dropTop = j; keepLen = maxK; }
+          break;
+        }
       }
-      frag.appendChild(tr);
-    }else{
-      const old = (pool && pool.length) ? pool.pop() : null;
-      frag.appendChild(old ? virtRecycleRow(old, f, cols) : flowRowNode(f, cols));
+      if(!mode){
+        const oldFirstId = kids[off0].dataset ? kids[off0].dataset.id : '';
+        if(oldFirstId){
+          for(let i = 0; i < wantLen; i++){
+            if(String(rows[start + i].id) === oldFirstId){
+              const maxK = Math.min(dataLen, wantLen - i);
+              let ok = maxK > 0;
+              for(let k = 0; k < maxK; k++){
+                const kt = kids[off0 + k];
+                if(!kt.dataset || kt.dataset.id !== String(rows[start + i + k].id)){ ok = false; break; }
+              }
+              if(ok){ mode = 'up'; addTop = i; keepLen = maxK; }
+              break;
+            }
+          }
+        }
+      }
+      if(mode){
+        const reusePool = [];
+        if(mode === 'down'){
+          for(let k = 0; k < dropTop; k++){
+            const old = kids[off0];
+            old.remove();
+            reusePool.push(old);
+          }
+        }
+        while((body.children.length - off0 - (botPadEl ? 1 : 0)) > keepLen){
+          const old = kids[off0 + keepLen];
+          old.remove();
+          reusePool.push(old);
+        }
+        const keptOff = mode === 'down' ? 0 : addTop;
+        for(let k = 0; k < keepLen; k++){
+          const tr = kids[off0 + k];
+          const f = rows[start + keptOff + k];
+          if(tr._flow !== f){
+            refreshFlowRow(tr, f, cols);
+            tr._flow = f;
+          }else{
+            syncRowClass(tr, f);
+          }
+        }
+        if(mode === 'down' && keepLen < wantLen){
+          const addFrag = document.createDocumentFragment();
+          for(let k = keepLen; k < wantLen; k++){
+            const f = rows[start + k];
+            const old = reusePool.length ? reusePool.pop() : null;
+            addFrag.appendChild(old ? virtRecycleRow(old, f, cols) : flowRowNode(f, cols));
+          }
+          body.insertBefore(addFrag, botPadEl || null);
+        }else if(mode === 'up' && addTop > 0){
+          const addFrag = document.createDocumentFragment();
+          for(let k = 0; k < addTop; k++){
+            const f = rows[start + k];
+            const old = reusePool.length ? reusePool.pop() : null;
+            addFrag.appendChild(old ? virtRecycleRow(old, f, cols) : flowRowNode(f, cols));
+          }
+          body.insertBefore(addFrag, kids[off0] || botPadEl || null);
+          if(addTop + keepLen < wantLen){
+            const tailFrag = document.createDocumentFragment();
+            for(let k = addTop + keepLen; k < wantLen; k++){
+              const f = rows[start + k];
+              const old = reusePool.length ? reusePool.pop() : null;
+              tailFrag.appendChild(old ? virtRecycleRow(old, f, cols) : flowRowNode(f, cols));
+            }
+            body.insertBefore(tailFrag, botPadEl || null);
+          }
+        }
+        const botRows = total - end;
+        if(start > 0){
+          const p = topPadEl || virtPadNode(0, cols);
+          p.style.height = Math.round(start * _virt.step) + 'px';
+          if(!topPadEl) body.insertBefore(p, body.firstChild);
+        }else if(topPadEl){
+          topPadEl.remove();
+        }
+        if(botRows > 0){
+          const p = botPadEl || virtPadNode(0, cols);
+          p.style.height = Math.round(botRows * _virt.step) + 'px';
+          if(!botPadEl) body.appendChild(p);
+        }else if(botPadEl){
+          botPadEl.remove();
+        }
+        patchedInPlace = true;
+      }
     }
   }
-  const botRows = total - end;
-  if(botRows > 0){
-    const p = botPadEl || virtPadNode(0, cols);
-    p.style.height = Math.round(botRows * _virt.step) + 'px';
-    frag.appendChild(p);
+
+  if(!patchedInPlace){
+    const live = new Map();
+    if(canReuse){
+      const kids = body.children;
+      for(let i=0;i<kids.length;i++){
+        const tr = kids[i];
+        if(tr.dataset && tr.dataset.id) live.set(String(tr.dataset.id), tr);
+      }
+    }
+    // ：滚出窗口的旧行进回收池，给「新进入窗口的行」改写复用（见 virtRecycleRow）
+    let pool = null;
+    if(canReuse && live.size){
+      const keep = new Set();
+      for(let i=start;i<end;i++) keep.add(String(rows[i].id));
+      pool = [];
+      for(const [id, tr] of live) if(!keep.has(id)) pool.push(tr);
+    }
+    const frag = document.createDocumentFragment();
+    if(start > 0){
+      const p = topPadEl || virtPadNode(0, cols);
+      p.style.height = Math.round(start * _virt.step) + 'px';
+      frag.appendChild(p);
+    }
+    for(let i=start;i<end;i++){
+      const f = rows[i];
+      const tr = canReuse ? live.get(String(f.id)) : null;
+      if(tr){
+        if(tr._flow !== f){
+          refreshFlowRow(tr, f, cols);   // 只写「值真的变了」的单元格；顺带同步行级 class
+          tr._flow = f;
+        }else{
+          syncRowClass(tr, f);     // 数据没变，但选中 / 已读 / 高亮可能变了
+        }
+        frag.appendChild(tr);
+      }else{
+        const old = (pool && pool.length) ? pool.pop() : null;
+        frag.appendChild(old ? virtRecycleRow(old, f, cols) : flowRowNode(f, cols));
+      }
+    }
+    const botRows = total - end;
+    if(botRows > 0){
+      const p = botPadEl || virtPadNode(0, cols);
+      p.style.height = Math.round(botRows * _virt.step) + 'px';
+      frag.appendChild(p);
+    }
+    body.replaceChildren(frag);
   }
-  body.replaceChildren(frag);
-  scheduleHoverFix();   // 窗口重建后按落点校正一次高亮条
   virtMeasureStep();
   applyTargetST();
+  }finally{
+    if(!_hadMuteVirt){
+      void body.offsetHeight;
+      body.classList.remove('ql-no-trans');
+    }
+  }
 }
 // 行节点回收：把滚出窗口的旧 <tr> 改写成新行，免掉「createElement × 列数 + 解析」
 // （探针实测窗口重建耗时 44–70% 花在 flowRowNode）。只在列签名一致（canReuse）时被调用 ⇒ 单元格结构对得上。
 function virtRecycleRow(tr, f, cols){
+  if(window.QLIST && QLIST.clearRowGlow) QLIST.clearRowGlow(tr);
   tr.dataset.id = String(f.id);
   const tds = tr.children;
   for(let i=0;i<cols.length && i<tds.length;i++){
-    const c = cols[i], td = tds[i];
-    if(c.key === 'app' && typeof syncAppCellInPlace === 'function'){
-      syncAppCellInPlace(td, f);
-      continue;
-    }
-    const v = c.val ? String(c.val(f)) : '';
-    if(td._v !== v){ td.innerHTML = v; td._v = v; }
+    flowWriteCell(tds[i], cols[i], f);
   }
   const cls = flowRowClass(f) || '';
-  const hov = !!(_hoverRowId && String(f.id) === String(_hoverRowId));
-  tr.className = hov ? (cls ? cls + ' row-hover' : 'row-hover') : cls;
+  if(tr.className !== cls) tr.className = cls;
   tr._flow = f;
   return tr;
 }
@@ -302,6 +423,7 @@ function virtOnScroll(){
       return;
     }
   }
+  _virt.userScrollAt = _virt.lastScrollAt;
   // （快滚露白）：记录滚动方向与速度（行/次滚动事件），供 virtRender 做超前缓冲
   {
     const st = ($('.tablewrap') || {}).scrollTop || 0;
@@ -682,7 +804,6 @@ function renderList(opts){
   // ：重建 tbody 会把被 hover 的 td 从文档拿走，截断浮层收不到 mouseout；
   // 这里只收浮层（不动右键菜单，避免实时流量刷新把用户正开的菜单关掉）。
   try{ if(window.QLIST && QLIST.hideTip) QLIST.hideTip(); }catch(e){}
-  trackHoverRow();   // 悬停跟踪（只挂一次，供 virtRender 重建后恢复高亮）
   const body = $('#flowBody');
   if(!body) return;
   // 历史批次明细懒加载：元信息到了、会话还没拉回来 ⇒ 表格区先给提示，
@@ -841,7 +962,7 @@ function updateListStats(shown){
   const rows = (typeof shown === 'number') ? shown : _virt.rows.length;
   $('#stShown').textContent = QI18N.t('fv.shown', { n: rows });
   updateStatusSelCount();
-  updateLiveTabLabel(rows);
+  updateActiveTabLabel(rows);
   scheduleWorkbenchRefresh();   // 工作台面板开着时，条目右侧的计数跟着实时刷新
   // 重活降频：最多晚 ~250ms 追上（界面上只是状态栏那两个数字稍后一拍）
   const wait = 250 - (performance.now() - _statsHeavyAt);
@@ -862,46 +983,90 @@ function updateListStatsHeavy(){
   if(hasUnknownAppPackage()) scheduleAppMetaRefresh();
   updateFindStats();   // 命中 N 条（其中 K 条未加载）在重活里算，避免每帧扫命中集合
 }
-// 「调试(N)」里 N 的口径：**当前列表实际显示的条数**（有筛选时即筛选后的条数）。
-// 改了筛选条件后必须同步刷新，否则标签会一直停在上一次的数字。
-// 停在历史批次 tab 时「调试」仍代表实时会话，用实时总数，免得被批次行数带偏。
+// 「调试(N)」与收藏夹页签计数：每个页签按自身数据集与自身筛选条件独立统计，
+// 切到历史批次 / 收藏夹 / REST 等其他页签时互不串味。
 function listedCount(){
+  const activeKey = String((state && state.listTab) || 'live');
+  if(typeof isRestTabKey === 'function' && isRestTabKey(activeKey)) return liveTabCount();
   try {
     const list = activeFlows() || [];
+    if(typeof countFlowsWithTabFilter === 'function') return countFlowsWithTabFilter(activeKey, list);
     let n = 0;
     for(let i = 0; i < list.length; i++){ if(passFilter(list[i])) n++; }
     return n;
   } catch(e){ return (state.flows || []).length; }
 }
-// 只改标签文本，不重建 tab，避免闪烁。
-// 注意要改 .lt-label 子元素：直接写 tab.textContent 会把里面的图标/关闭按钮一起清掉。
-// 「调试(N)」的 N：**唯一口径**。批次 tab 下恒用实时会话数，否则用当前列表实际显示条数。
-// ：renderListTabs 与 updateLiveTabLabel 以前各写一套 —— 切到批次 tab 时
-// renderListTabs 用 listedCount（此时拿到的是批次行数），标签先被画成历史条数、
-// 随后 updateLiveTabLabel 再改回来，用户看到的就是「调试数量短暂变成历史数量」。
 function liveTabCount(shown){
-  if(typeof isBatchTab === 'function' && isBatchTab()){
-    try { return (state.flows || []).filter(passFilter).length; } catch(e){ return (state.flows || []).length; }
-  }
-  return (typeof shown === 'number') ? shown : listedCount();
+  const activeKey = String((state && state.listTab) || 'live');
+  if(activeKey === 'live' && typeof shown === 'number') return shown;
+  try{
+    if(typeof countFlowsWithTabFilter === 'function'){
+      return countFlowsWithTabFilter('live', state.flows || []);
+    }
+  }catch(e){}
+  return (state.flows || []).length;
+}
+function favTabCount(tabId, shown){
+  const id = String(tabId || '');
+  if(!id) return 0;
+  const key = 'batch:' + id;
+  if(String((state && state.listTab) || 'live') === key && typeof shown === 'number') return shown;
+  const fid = (typeof favFolderIdOfTab === 'function') ? favFolderIdOfTab(id) : '';
+  const flows = (fid && typeof favFlows === 'function') ? favFlows(fid) : [];
+  try{
+    if(typeof countFlowsWithTabFilter === 'function'){
+      return countFlowsWithTabFilter(key, flows);
+    }
+  }catch(e){}
+  return flows.length;
 }
 let _liveTabIndRaf = 0;
-function updateLiveTabLabel(shown){
-  const el = document.querySelector('#listTabs .ltab[data-key="live"] .lt-label');
-  if(!el) return;
-  const txt = QI18N.t('fv.debug_tab', { n: liveTabCount(shown) });
-  if(el.textContent === txt) return;   // 文本没变就没有宽度变化，不必再量一次布局
-  el.textContent = txt;
-  // 将滑块宽度的布局测量延至下一帧 rAF，避免在每次 SSE 刷屏写完表格与标签文本后立即触发强制同步布局。
+function _scheduleListTabIndSync(){
+  // 将滑块宽度的布局测量延至下一帧 rAF，避免在每次写入表格与标签文本后立即触发强制同步布局。
   if(typeof requestAnimationFrame === 'function'){
     if(!_liveTabIndRaf){
       _liveTabIndRaf = requestAnimationFrame(() => {
         _liveTabIndRaf = 0;
-        syncTabIndicator($('#listTabs'), { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+        syncTabIndicator($('#listTabs'), { variant:'list', activeSel:'.ltab.active:not(.ltab-ghost)', keyAttr:'data-key', animate:false });
       });
     }
   } else {
-    syncTabIndicator($('#listTabs'), { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+    syncTabIndicator($('#listTabs'), { variant:'list', activeSel:'.ltab.active:not(.ltab-ghost)', keyAttr:'data-key', animate:false });
+  }
+}
+function updateLiveTabLabel(shown){
+  const el = document.querySelector('#listTabs > .ltab[data-key="live"]:not(.ltab-ghost) .lt-label');
+  if(!el) return;
+  const txt = QI18N.t('fv.debug_tab', { n: liveTabCount(shown) });
+  if(el.textContent === txt) return;   // 文本没变就没有宽度变化，不必再量一次布局
+  el.textContent = txt;
+  _scheduleListTabIndSync();
+}
+function updateFavTabLabel(tabId, shown){
+  const id = String(tabId || '');
+  if(!id || typeof favFolderByTabId !== 'function') return;
+  const fo = favFolderByTabId(id);
+  if(!fo) return;
+  const key = 'batch:' + id;
+  const tabs = document.querySelectorAll('#listTabs > .ltab:not(.ltab-ghost)');
+  let el = null;
+  for(let i = 0; i < tabs.length; i++){
+    if(tabs[i].dataset && tabs[i].dataset.key === key){
+      el = tabs[i].querySelector(':scope > .lt-label');
+      break;
+    }
+  }
+  if(!el) return;
+  const txt = `${fo.name}(${favTabCount(id, shown)})`;
+  if(el.textContent === txt) return;
+  el.textContent = txt;
+  _scheduleListTabIndSync();
+}
+function updateActiveTabLabel(shown){
+  const cur = String((state && state.listTab) || 'live');
+  if(cur === 'live'){ updateLiveTabLabel(shown); return; }
+  if(cur.indexOf('batch:') === 0 && typeof isFavTabId === 'function' && isFavTabId(cur.slice(6))){
+    updateFavTabLabel(cur.slice(6), shown);
   }
 }
 
@@ -1011,6 +1176,31 @@ function bindListEvents(){
     openDetail();
     if(same){ renderDetail(); } else { selectOne(id); }   // selectOne 内部已含 paintSelection + renderDetail
   };
+  let hoverRowId = null;
+  if(wrap){
+    wrap.addEventListener('scroll', () => {
+      hoverRowId = null;
+      if(typeof detCancelPrefetch === 'function') detCancelPrefetch();
+    }, { passive: true });
+  }
+  tbody.addEventListener('pointerover', (e)=>{
+    if(e.pointerType !== 'mouse') return;
+    // 滚动期间行从静止光标下连续掠过，跳过 hover 预取避免与 scroll 取消回调高频抖动。
+    if(_virt && _virt.lastScrollAt && (performance.now() - _virt.lastScrollAt) < 150) return;
+    const tr = e.target && e.target.closest ? e.target.closest('tr') : null;
+    const rid = (tr && tr.dataset && tr.dataset.id) ? tr.dataset.id : null;
+    if(rid === hoverRowId) return;
+    hoverRowId = rid;
+    if(rid){
+      if(typeof detPrefetchHover === 'function') detPrefetchHover(rid);
+    } else if(typeof detCancelHoverPrefetch === 'function'){
+      detCancelHoverPrefetch();
+    }
+  });
+  tbody.addEventListener('pointerleave', ()=>{
+    hoverRowId = null;
+    if(typeof detCancelHoverPrefetch === 'function') detCancelHoverPrefetch();
+  });
   tbody.addEventListener('pointerdown', (e)=>{
     if(e.button !== 0){ pressRowId = null; pressRowIdx = -1; return; }
     const tr = e.target && e.target.closest ? e.target.closest('tr') : null;
@@ -1018,6 +1208,7 @@ function bindListEvents(){
       pressRowId = tr.dataset.id; pressAt = performance.now();
       pressX = e.clientX; pressY = e.clientY;
       pressRowIdx = rowIndexOf(pressRowId);
+      if(typeof detPrefetchNow === 'function') detPrefetchNow(pressRowId);
     } else { pressRowId = null; pressRowIdx = -1; }
   }, true);
   tbody.addEventListener('pointercancel', ()=>{ pressRowId = null; pressRowIdx = -1; }, true);

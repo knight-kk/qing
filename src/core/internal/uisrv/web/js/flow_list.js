@@ -26,9 +26,13 @@ function qfGroupOf(key){
   return 'mime';
 }
 function qfHas(g, k){ const s = state.qf && state.qf[g]; return !!(s && s.has(k)); }
-function qfIsEmpty(){
-  const q = state.qf || {};
+function qfIsEmpty(qfOverride){
+  const q = (qfOverride !== undefined ? qfOverride : state.qf) || {};
   return !((q.proto && q.proto.size) || (q.mime && q.mime.size) || (q.status && q.status.size));
+}
+function isRestTabKey(key){
+  const k = (key === undefined) ? (state && state.listTab) : key;
+  return /^(api|ws|coll|env):/.test(String(k || ''));
 }
 // 段内「或」、段间「与」 —— 与现有的搜索行 / 工作台条件在 passFilter 里再串联
 // 性能：仅对实际勾选的分段按需判定，避免 5 万条重筛时每条分配 Set 并计算全部 15+ 分类。
@@ -74,8 +78,8 @@ function _qfMatchStatus(f, s){
   if(sc < 100 || sc >= 600) return false;
   return s.has(Math.floor(sc / 100) + 'xx');
 }
-function qfMatch(f){
-  const q = state.qf;
+function qfMatch(f, qfOverride){
+  const q = (qfOverride !== undefined) ? qfOverride : state.qf;
   if(!q) return true;
   const sp = q.proto;
   if(sp && sp.size && !_qfMatchProto(f, sp)) return false;
@@ -199,21 +203,16 @@ const FIND_HEADER_FIELDS = { all:1, reqType:1, reqHeader:1, respType:1, respHead
 // batchIndexHasHeaders：当前批次索引是否已带请求/响应头。
 // 旧批次首轮回填前为 false ⇒ 头类条件暂走服务端深搜（读 flow.json 补判），
 // 回填完成后自动变本地快判。空批次/非批次 tab 一律 true（不产生「暂走服务端」分支）。
-function batchIndexHasHeaders(){
-  if(typeof isBatchTab !== 'function' || !isBatchTab()) return true;
-  const b = (typeof activeBatch === 'function') ? activeBatch() : null;
-  if(!b || isFavTabId(b.id)) return true;
-  // 复核 P1-5：明细未拉回时**不能**假设「已带头」—— 首开旧批次时这个误判会让头类条件
-  // 跳过深搜，等明细落地（无头索引）后闸门等一个永远不会来的 ids ⇒ 整表筛空。
-  // 返回 false（暂走服务端深搜）与 Go 端点 indexHasHeaders 兜底同语义，判定结果一致。
+function batchIndexHasHeaders(batchOverride){
+  let b = batchOverride;
+  if(b === undefined){
+    if(typeof isBatchTab !== 'function' || !isBatchTab()) return true;
+    b = (typeof activeBatch === 'function') ? activeBatch() : null;
+  }
+  if(!b || (typeof isFavTabId === 'function' && isFavTabId(b.id))) return true;
+  // 明细未拉回时不能假设已带头，暂走服务端深搜以与后端兜底语义一致。
   if(!Array.isArray(b.flows) || b._lite) return false;
-  // 复核 N3：本函数在 passFilter 热路径上（每行都调）——线性扫全表在迁移窗口期是
-  // O(n²)（2 万条 × 2 万行）。结果缓存到批次对象，失效点 = ensureBatchFlows 落地 /
-  // 回填完成重 GET（见两处 delete b._hdrCache）。
   if(b._hdrCache !== undefined) return b._hdrCache === '1';
-  // 复核判据与 N5 四处统一 ——「存在无头条目 ⇒ false（未完成迁移）」，
-  // 不能用「任一有头 ⇒ true」（混合索引下无头条目恒不命中且深搜兜底不触发）。
-  // 初始 true：空批次 / 全有头批次语义不变（已迁移，本地快判）。
   let has = true;
   for(const f of b.flows){
     if(!f || (!(f.reqHeaders && f.reqHeaders.length) && !(f.respHeaders && f.respHeaders.length))){ has = false; break; }
@@ -221,16 +220,28 @@ function batchIndexHasHeaders(){
   b._hdrCache = has ? '1' : '0';
   return has;
 }
-// findRuleIsServerBatch：批次 tab 下该条件是否必须由服务端判定。
-// 正文类与控制台：恒 true（列表/索引剥离正文与脚本输出 scriptLogs）；
-// 头类：仅当索引还没头（迁移窗口）时 true；索引已带头 ⇒ false（本地即时判）。
-// 其余（URL/方法/状态码/主机/备注…）：false（索引/摘要即全量）。
-// 非批次 tab：正文类 true、头类 true（实时列表行是 Summary 无头）——与旧 findRuleIsServer 等价。
-function findRuleIsServerBatch(r){
+function findBatchByTabKey(tabKey){
+  const key = String(tabKey || '');
+  if(key.indexOf('batch:') !== 0) return null;
+  const id = key.slice(6);
+  if(typeof isFileTabId === 'function' && isFileTabId(id)){
+    return (typeof fileTabById === 'function') ? fileTabById(id) : null;
+  }
+  if(typeof isFavTabId === 'function' && isFavTabId(id)) return null;
+  return (typeof histState !== 'undefined' && histState && Array.isArray(histState.batches))
+    ? (histState.batches.find(x => x.id === id) || null) : null;
+}
+function findRuleIsServerForTab(r, tabKey){
   if(!findRuleIsServer(r)) return false;
   if(FIND_BODY_FIELDS[r.field] || r.field === 'console') return true;
-  if(!isBatchTab()) return true;                 // 实时：头类字段必须走服务端（列表行无头）
-  return !batchIndexHasHeaders();
+  const key = String(tabKey || 'live');
+  if(key.indexOf('batch:') !== 0) return true;
+  const id = key.slice(6);
+  if(typeof isFavTabId === 'function' && isFavTabId(id)) return false;
+  return !batchIndexHasHeaders(findBatchByTabKey(key));
+}
+function findRuleIsServerBatch(r){
+  return findRuleIsServerForTab(r, (state && state.listTab) || 'live');
 }
 
 function newFindRule(){
@@ -280,7 +291,8 @@ function unEscapeUnicode(s){
 // ③ 可打印字符占比过低（< 85%）——典型是 base64、十六进制转储、压缩数据。
 // 注意判据 ③ 的阈值给得宽松：正常 HTML/JS/JSON 的可打印占比远高于 95%，
 // 中文（CJK）在白名单里也算可打印，所以不会误伤正文。
-const BINARY_CT_RE = /^(image\/|audio\/|video\/|font\/|application\/(octet-stream|x-protobuf|protobuf|grpc|zip|gzip|x-7z-compressed|x-rar-compressed|x-tar|pdf|wasm|vnd\.ms-|x-msdownload|x-font-))/i;
+// image/svg+xml 为 XML 文本，application/octet-stream 交由字节嗅探判定，不在此处按头一刀切拦截。
+const BINARY_CT_RE = /^(image\/(?!svg\+xml\b)|audio\/|video\/|font\/|application\/(x-protobuf|protobuf|grpc|zip|gzip|x-7z-compressed|x-rar-compressed|x-tar|pdf|wasm|vnd\.ms-|x-msdownload|x-font-))/i;
 function bodyOpaqueForSearch(text, contentType){
   if(!text) return false;                       // 空正文无需排除
   if(BINARY_CT_RE.test(String(contentType || ''))) return true;
@@ -534,39 +546,50 @@ function _prepareRuleMatcher(r){
 // 批量过滤计划：在 virtRebuildRows / renderWorkbench 等数万条全表扫描前构造一次，
 // 消除每行重复 .filter(findRuleActive) 分配与 hasActiveSrvBatchRule() 遍历。
 let _activeFilterPlan = null;
-function beginFilterPlan(){
+function beginFilterPlan(ctxOverride){
   const prev = _activeFilterPlan;
-  const fRules = state.findRules || [];
+  const useCtx = !!(ctxOverride && typeof ctxOverride === 'object');
+  const tabKey = useCtx ? String(ctxOverride.tabKey || 'live') : String((state && state.listTab) || 'live');
+  const fRules = useCtx ? (ctxOverride.findRules || []) : (state.findRules || []);
   const activeFind = [];
   let hasSrv = false;
   for(let i = 0; i < fRules.length; i++){
     const r = fRules[i];
     if(!findRuleActive(r)) continue;
-    const isSrv = findRuleIsServerBatch(r);
+    const isSrv = useCtx ? findRuleIsServerForTab(r, tabKey) : findRuleIsServerBatch(r);
     if(isSrv) hasSrv = true;
     activeFind.push({ r, isSrv, comp: _prepareRuleMatcher(r) });
   }
-  const wRules = state.workRules || [];
+  const wRules = useCtx ? (ctxOverride.workRules || []) : (state.workRules || []);
   const activeWork = [];
   for(let i = 0; i < wRules.length; i++){
     const r = wRules[i];
     if(!findRuleActive(r)) continue;
     activeWork.push({ r, comp: _prepareRuleMatcher(r) });
   }
+  const sf = useCtx ? ctxOverride.srvFind : state.srvFind;
+  const isBatch = tabKey.indexOf('batch:') === 0;
+  let batchIsReal = false;
+  if(isBatch){
+    const bid = tabKey.slice(6);
+    if(useCtx){
+      batchIsReal = !!(bid && !(typeof isFavTabId === 'function' && isFavTabId(bid)));
+    } else {
+      const b = (typeof activeBatch === 'function') ? activeBatch() : null;
+      batchIsReal = !!(b && !(typeof isFavTabId === 'function' && isFavTabId(b.id)));
+    }
+  }
   const plan = {
     prev,
+    qf: useCtx ? (ctxOverride.qf || null) : state.qf,
     activeFind,
     activeWork,
-    orMode: !!state.findOrMode && activeFind.length > 1,
+    orMode: !!(useCtx ? ctxOverride.findOrMode : state.findOrMode) && activeFind.length > 1,
     hasSrv,
-    srvIds: (state.srvFind && state.srvFind.ids) ? state.srvFind.ids : null,
-    isBatch: (typeof isBatchTab === 'function') ? isBatchTab() : false,
-    batchIsReal: false,
+    srvIds: (sf && sf.ids) ? sf.ids : null,
+    isBatch,
+    batchIsReal,
   };
-  if(plan.isBatch){
-    const b = (typeof activeBatch === 'function') ? activeBatch() : null;
-    plan.batchIsReal = !!(b && !isFavTabId(b.id));
-  }
   _activeFilterPlan = plan;
   return plan;
 }
@@ -710,9 +733,9 @@ function passFindRulesOnly(f){
   return passRules(f, rules, true);
 }
 function passFilter(f){
-  if(!qfMatch(f)) return false;   // B2-1：快捷筛选三段（段间「与」、段内「或」）
-  if(!passFindRulesOnly(f)) return false;
   const plan = _activeFilterPlan;
+  if(!qfMatch(f, plan ? plan.qf : undefined)) return false;   // B2-1：快捷筛选三段（段间「与」、段内「或」）
+  if(!passFindRulesOnly(f)) return false;
   if(plan){
     const aw = plan.activeWork;
     for(let i = 0; i < aw.length; i++){
@@ -721,6 +744,64 @@ function passFilter(f){
     return true;
   }
   return passRules(f, state.workRules);
+}
+
+// 按指定页签读取该页签自身的筛选上下文，避免后台页签计数被当前激活页签的全局筛选态串味。
+function getTabFilterContext(tabKey){
+  const key = String(tabKey || 'live');
+  const activeKey = String((state && state.listTab) || 'live');
+  if(key === activeKey && !isRestTabKey(key)){
+    const fRules = state.findRules || [];
+    const wRules = state.workRules || [];
+    const empty = qfIsEmpty(state.qf)
+      && !fRules.some(findRuleActive)
+      && !wRules.some(findRuleActive);
+    return {
+      tabKey: key,
+      empty,
+      qf: state.qf,
+      findRules: fRules,
+      findOrMode: !!state.findOrMode,
+      workRules: wRules,
+      srvFind: state.srvFind || null,
+    };
+  }
+  const snap = (state && state.findByTab) ? state.findByTab[key] : null;
+  if(!snap){
+    return { tabKey: key, empty: true, qf: null, findRules: [], findOrMode: false, workRules: [], srvFind: null };
+  }
+  const fRules = Array.isArray(snap.findRules) ? snap.findRules : [];
+  const wRules = (typeof buildWorkRules === 'function')
+    ? buildWorkRules(snap.workSelection, snap.workLeaf)
+    : (Array.isArray(snap.workRules) ? snap.workRules : []);
+  const empty = qfIsEmpty(snap.qf)
+    && !fRules.some(findRuleActive)
+    && !wRules.some(findRuleActive);
+  return {
+    tabKey: key,
+    empty,
+    qf: snap.qf || null,
+    findRules: fRules,
+    findOrMode: !!snap.findOrMode,
+    workRules: wRules,
+    srvFind: snap.srvFind || null,
+  };
+}
+function countFlowsWithTabFilter(tabKey, flows){
+  const list = Array.isArray(flows) ? flows : [];
+  if(!list.length) return 0;
+  const ctx = getTabFilterContext(tabKey);
+  if(ctx.empty) return list.length;
+  const plan = beginFilterPlan(ctx);
+  try{
+    let n = 0;
+    for(let i = 0; i < list.length; i++){
+      if(passFilter(list[i])) n++;
+    }
+    return n;
+  } finally {
+    endFilterPlan(plan);
+  }
 }
 
 // passFindRulesAny 是「或」模式的判定：任一条件命中即通过。
@@ -1094,113 +1175,5 @@ function virtRebuildRows(resolveTargetST){
   return null;
 }
 
-// ---------- 列表行悬停----------
-// 旧实现（10-22 / 10-23 / 11-01 三代累积）的三个代价：
-// ① 每次 mousemove 都 elementFromPoint + tr.offsetParent（两次布局读），
-// 且「没换行」的短路写在这两次读**之后** ⇒ 每次移鼠标都可能强制一次同步布局；
-// ② 靠给 <tr> 换 background 触发**整行重绘**（一行 10 个格子、含 2~3 个内联 SVG 图标），
-// 鼠标跨行扫过 = 每秒几十次整行重绘 ⇒ 用户感受到的「粘手」；
-// ③ 为了保住 :hover 而在重建时 replaceWith 换节点（grabHoverRow/restoreHoverRow）。
-// 新实现：
-// ① 事件委派：mouseover 只在**换行**时做事，直接读 e.target.closest('tr')，零 hit-test；
-// ② 视觉：一条绝对定位的 #rowHoverBar 用 transform 移位（合成层，零行内重绘）；
-// ③ 只有「渲染/批量插入可能让整行位移」时才用一次 elementFromPoint 校正，
-// 且经 rAF 合并（≤1 次/帧，而不是 ≤1 次/事件）；
-// ④ 滚动期间隐藏高亮条（滚动时指针下的行本来就在变；主流大表格同做法）。
-// `.row-hover` class 保留：它只是「哪一行正被悬停」的状态标记，不再参与上色。
-let _hoverRowId = null;
-let _hoverX = -1, _hoverY = -1;
-let _hoverFixRaf = 0;
-let _hoverBarHidden = false;
-
-function hoverBarEl(){
-  let bar = document.getElementById('rowHoverBar');
-  if(bar) return bar;
-  const sc = document.querySelector('.tablewrap');
-  if(!sc) return null;
-  bar = document.createElement('div');
-  bar.id = 'rowHoverBar';
-  sc.insertBefore(bar, sc.firstChild);
-  return bar;
-}
-function hoverRowById(id){
-  const body = document.getElementById('flowBody');
-  if(!body || !id) return null;
-  return body.querySelector('tr[data-id="' + CSS.escape(String(id)) + '"]');
-}
-function moveHoverBar(tr){
-  hideHoverBar(); return;
-  const bar = hoverBarEl();
-  const table = document.getElementById('flowTable');
-  if(!bar || !table || !tr || !tr.isConnected){ hideHoverBar(); return; }
-  const rb = table.getBoundingClientRect();
-  const rt = tr.getBoundingClientRect();
-  if(!rt.height){ hideHoverBar(); return; }
-  bar.style.width  = Math.round(rb.width) + 'px';
-  bar.style.height = Math.round(rt.height) + 'px';
-  bar.style.transform = 'translate3d(' + Math.round(rt.left - rb.left) + 'px,' + Math.round(rt.top - rb.top) + 'px,0)';
-  bar.style.opacity = '1';
-  _hoverBarHidden = false;
-}
-function hideHoverBar(){
-  _hoverBarHidden = true;
-  const bar = document.getElementById('rowHoverBar');
-  // ：隐藏时必须把位置/高度一并复位 —— 它是 .tablewrap 里的绝对定位元素，
-  // 只设透明时 transform 还停在旧行位置，会把滚动区撑高（清空 / 筛短后下面一大片空白）。
-  if(bar){ bar.style.opacity = '0'; bar.style.removeProperty('transform'); bar.style.removeProperty('height'); }
-}
-// 设定当前悬停行（tr 为 null ⇒ 清除）。force=false 且 id 未变时直接返回（行内移动不写 DOM）。
-function setHoverRow(tr, force){
-  const id = tr ? String(tr.dataset.id) : '';
-  if(!force && id === String(_hoverRowId || '')){
-    if(id && _hoverBarHidden) moveHoverBar(tr);   // 滚动后回到同一行：把条子补出来
-    return;
-  }
-  const prev = _hoverRowId ? hoverRowById(_hoverRowId) : null;
-  if(prev) prev.classList.remove('row-hover');
-  _hoverRowId = id || null;
-  if(id){ tr.classList.add('row-hover'); moveHoverBar(tr); }
-  else hideHoverBar();
-}
-// 按鼠标最后落点校正一次（渲染/批量插入后由 scheduleHoverFix 调用）。
-function applyHoverClass(){
-  if(_hoverX < 0){ if(_hoverRowId) setHoverRow(null, true); else hideHoverBar(); return; }
-  const el = document.elementFromPoint(_hoverX, _hoverY);
-  const tr = el && el.closest ? el.closest('tr[data-id]') : null;
-  setHoverRow((tr && tr.offsetParent !== null) ? tr : null, true);
-}
-function scheduleHoverFix(){
-  if(_hoverFixRaf) return;
-  _hoverFixRaf = requestAnimationFrame(()=>{ _hoverFixRaf = 0; applyHoverClass(); });
-}
-function trackHoverRow(){
-  const body = document.getElementById('flowBody');
-  if(!body || body.dataset.hoverTracked) return;
-  body.dataset.hoverTracked = '1';
-  hoverBarEl();
-  body.addEventListener('mouseover', (e)=>{
-    _hoverX = e.clientX; _hoverY = e.clientY;
-    const tr = (e.target && e.target.closest) ? e.target.closest('tr[data-id]') : null;
-    if(tr) setHoverRow(tr);
-  }, { passive: true });
-  body.addEventListener('mouseleave', ()=>{
-    _hoverX = -1; _hoverY = -1;
-    setHoverRow(null, true);
-  }, { passive: true });
-  // 滚动时指针下的行会变：先隐藏条子（一帧一次），停下后由 mouseover / scheduleHoverFix 恢复。
-  const sc = document.querySelector('.tablewrap');
-  if(sc && !sc.dataset.hoverScrollBound){
-    sc.dataset.hoverScrollBound = '1';
-    let pend = false;
-    sc.addEventListener('scroll', ()=>{
-      if(pend) return;
-      pend = true;
-      requestAnimationFrame(()=>{
-        pend = false;
-        // 滚动期间指针下的行本来就在变：按「隐藏」口径同时清掉标记，
-        // 避免留下一个看不见却很「旧」的 row-hover 让别的逻辑误判。
-        if(_hoverRowId) setHoverRow(null, true);
-      });
-    }, { passive: true });
-  }
-}
+// 列表悬停条（#rowHoverBar）已停用；不再保留 elementFromPoint / mouseover / scroll 悬停追踪，
+// 避免虚拟滚动重建窗口与滚轮滑动时触发强制同步布局命中测试与无效 DOM 查询。

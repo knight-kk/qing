@@ -318,7 +318,9 @@ function virtIdxOf(id){
 // 表现成「接口 0.1s 就完了、列表却晚半秒才显示完成态」。
 // 正常路径仍是 rAF 先到（≤1 帧），定时器只是保险（rAF 与定时器双保险）。
 const FLUSH_FALLBACK_MS = 33;        // rAF 兜底上限：约 2 帧
-let _flushRafId = 0, _flushTimerId = 0;
+const SCROLL_DEFER_MS = 120;         // 主动滚动期内延后 SSE 刷表，避免与滚动/强制布局抢主线程
+const SCROLL_MAX_DEFER_MS = 300;     // 持续长滚动饥饿上限，到期强刷一批
+let _flushRafId = 0, _flushTimerId = 0, _scrollDeferSince = 0;
 function _flushNow(){
   if(_flushRafId){ cancelAnimationFrame(_flushRafId); _flushRafId = 0; }
   if(_flushTimerId){ clearTimeout(_flushTimerId); _flushTimerId = 0; }
@@ -348,6 +350,25 @@ function scheduleFlush(){
   _flushTimerId = setTimeout(_flushNow, FLUSH_FALLBACK_MS);
 }
 
+let _bgLiveTabLabelTimer = 0;
+function scheduleBgLiveTabLabelUpdate(){
+  if(typeof updateLiveTabLabel !== 'function') return;
+  // 无筛选时 liveTabCount 为 O(1)，直接同步刷新；有筛选时节流合并，避免后台高频 SSE 每帧全表重扫。
+  const ctx = (typeof getTabFilterContext === 'function') ? getTabFilterContext('live') : null;
+  if(!ctx || ctx.empty){
+    if(_bgLiveTabLabelTimer){ clearTimeout(_bgLiveTabLabelTimer); _bgLiveTabLabelTimer = 0; }
+    updateLiveTabLabel();
+    return;
+  }
+  if(_bgLiveTabLabelTimer) return;
+  _bgLiveTabLabelTimer = setTimeout(() => {
+    _bgLiveTabLabelTimer = 0;
+    if(String((state && state.listTab) || 'live') !== 'live'){
+      updateLiveTabLabel();
+    }
+  }, 150);
+}
+
 (function bindStreamVisResume(){
   const onShow = () => {
     if(document.hidden || window.__qingWinHidden) return;
@@ -355,15 +376,25 @@ function scheduleFlush(){
     _bgListDirty = false;
     const droppedPending = _pendingFlows;
     _pendingFlows = [];
-    if(!isBatchTab() && typeof srvRescanCollect === 'function' && state.srvFind && state.srvFind.ids !== null && !state.srvFind.pending && !state.srvFind.err){
+    const isLiveActive = String((state && state.listTab) || 'live') === 'live';
+    if(isLiveActive){
+      if(typeof srvRescanCollect === 'function' && state.srvFind && state.srvFind.ids !== null && !state.srvFind.pending && !state.srvFind.err){
+        for(let i = 0; i < droppedPending.length; i++){
+          const it = droppedPending[i];
+          if(it && it.flow && it.flow.id != null){
+            srvRescanCollect(it.flow.id, !!(it.update && !it.flow.pending));
+          }
+        }
+      }
+      if(typeof renderList === 'function') renderList({ preserveAnchor: true });
+    } else if(typeof srvRescanBgLiveCollect === 'function'){
       for(let i = 0; i < droppedPending.length; i++){
         const it = droppedPending[i];
         if(it && it.flow && it.flow.id != null){
-          srvRescanCollect(it.flow.id, !!(it.update && !it.flow.pending));
+          srvRescanBgLiveCollect(it.flow.id, !!(it.update && !it.flow.pending));
         }
       }
     }
-    if(!isBatchTab() && typeof renderList === 'function') renderList({ preserveAnchor: true });
     if(typeof updateLiveTabLabel === 'function') updateLiveTabLabel();
   };
   // 兜底：窗口获得焦点且文档可见时复位可能残留的隐藏态，避免个别唤回路径漏发可见通知导致列表永久停刷。
@@ -392,12 +423,38 @@ function flushPending(){
   const _lagB = _pendingFlows[_pendingFlows.length - 1] && _pendingFlows[_pendingFlows.length - 1].flow;
   if(!_pendingFlows.length) return;
 
-  // 在看历史批次：实时数据只进 state.flows（onmessage 已做），不动当前表格
-  if(isBatchTab()){
+  // 当前停在非调试页签（历史批次 / 收藏夹 / 文件 / REST 接口）：实时数据只进 state.flows，不动当前视图，
+  // 并按调试页签自身的筛选条件更新后台计数与服务端增量补搜。
+  if(String((state && state.listTab) || 'live') !== 'live'){
+    _scrollDeferSince = 0;
+    const bgBatch = _pendingFlows;
     _pendingFlows = [];
-    updateLiveTabLabel();
+    if(typeof srvRescanBgLiveCollect === 'function'){
+      for(let i = 0; i < bgBatch.length; i++){
+        const it = bgBatch[i];
+        if(it && it.flow && it.flow.id != null){
+          srvRescanBgLiveCollect(it.flow.id, !!(it.update && !it.flow.pending));
+        }
+      }
+    }
+    scheduleBgLiveTabLabelUpdate();
     return;
   }
+
+  // 用户主动滚动列表期间暂缓 DOM 刷入，停滚或达饥饿上限后合批追平（不丢包，数据已进 state.flows）。
+  const userScrollAt = (typeof _virt !== 'undefined' && _virt && _virt.userScrollAt) ? _virt.userScrollAt : 0;
+  const sinceScroll = userScrollAt ? (_lastFlushAt - userScrollAt) : Infinity;
+  if(sinceScroll >= 0 && sinceScroll < SCROLL_DEFER_MS){
+    if(!_scrollDeferSince) _scrollDeferSince = _lastFlushAt;
+    const deferRemain = SCROLL_MAX_DEFER_MS - (_lastFlushAt - _scrollDeferSince);
+    if(deferRemain > 0){
+      const wait = Math.max(16, Math.min(SCROLL_DEFER_MS - sinceScroll, deferRemain));
+      _flushScheduled = true;
+      _flushTimerId = setTimeout(_flushNow, wait);
+      return;
+    }
+  }
+  _scrollDeferSince = 0;
 
   // 安全阀：极端流量下本帧只处理前 N 条，其余顺延（不丢数据）。
   let carry = null;

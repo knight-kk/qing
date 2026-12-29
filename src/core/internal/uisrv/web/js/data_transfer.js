@@ -545,11 +545,28 @@ window.QDATATRANSFER = (() => {
     setBtnDisabled(okBtn, !(cfgCount > 0 || capBatchCount > 0 || otherHistCount > 0));
   }
 
+  // 与历史记录面板 / 列表页签保持同一命名真源：优先用户自定义名，否则按 startedAt 格式化为 MM-DD HH:MM:SS。
+  function batchDisplayName(b) {
+    if (!b) return '';
+    const custom = String(b.name || '').trim();
+    if (custom) return custom;
+    if (b.startedAt) {
+      if (typeof histBatchName === 'function') return histBatchName(b);
+      if (typeof fmtBatchLabel === 'function') return fmtBatchLabel(b);
+      const d = new Date(b.startedAt);
+      if (!Number.isNaN(d.getTime())) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+    }
+    return String(b.id || '');
+  }
+
   function getFilteredExportBatches() {
     const all = (overview && overview.historyBatches) || [];
     const q = (($('dtExportBatchSearch') && $('dtExportBatchSearch').value) || '').trim().toLowerCase();
     if (!q) return all;
-    return all.filter((b) => ((b.name || '') + ' ' + b.id).toLowerCase().includes(q));
+    return all.filter((b) => (batchDisplayName(b) + ' ' + fmtTime(b.startedAt) + ' ' + (b.name || '') + ' ' + b.id).toLowerCase().includes(q));
   }
 
   function syncExportHistoryMeta() {
@@ -644,7 +661,7 @@ window.QDATATRANSFER = (() => {
     }
     host.innerHTML = rows.map((b) => {
       const checked = exportSelectedBatches.has(b.id) ? ' checked' : '';
-      const name = b.name || b.id;
+      const name = batchDisplayName(b);
       const sizePart = b.sizeBytes > 0 ? ` · ${qFmtBytes(b.sizeBytes)}` : '';
       const meta = `${fmtTime(b.startedAt)} · ${b.count || 0} ${t('datatransfer.unit_flows')}${sizePart}`;
       return `<label class="dt-batch-row">
@@ -865,7 +882,7 @@ window.QDATATRANSFER = (() => {
       const locked = exists && importMode !== 'replace';
       const checked = !locked && importSelectedBatches.has(b.id) ? ' checked' : '';
       const dis = locked ? ' disabled' : '';
-      const name = b.name || b.id;
+      const name = batchDisplayName(b);
       const sizePart = b.sizeBytes > 0 ? ` · ${qFmtBytes(b.sizeBytes)}` : '';
       const suffix = exists
         ? ` · ${importMode === 'replace' ? t('datatransfer.batch_exists_replace') : t('datatransfer.batch_exists')}`

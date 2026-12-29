@@ -515,6 +515,7 @@ function syncTabIndicator(box, opts){
   const variant = opts.variant || 'list';
   const activeSel = opts.activeSel || '.active';
   let ind = box.querySelector(':scope > .qtab-ind');
+  const indCreated = !ind;
   if(!ind){
     ind = document.createElement('span');
     ind.setAttribute('aria-hidden', 'true');
@@ -547,13 +548,19 @@ function syncTabIndicator(box, opts){
     target = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
   }
   const curKey = (opts.keyAttr && active.getAttribute(opts.keyAttr)) || active.id || active.textContent;
-  const oldKey = opts.prevKey !== undefined ? opts.prevKey : box._indKey;
-  const oldRect = opts.prevRect !== undefined ? opts.prevRect : box._indRect;
-  const shouldSlide = !!opts.animate && !!oldKey && oldKey !== curKey && !!oldRect &&
-    (oldRect.w > 0 || oldRect.h > 0);
-  const sameRect = !!oldRect && oldRect.x === target.x && oldRect.y === target.y
+  const renderedKey = box._indKey;
+  const renderedRect = box._indRect;
+  const oldKey = opts.prevKey !== undefined ? opts.prevKey : renderedKey;
+  const oldRect = opts.prevRect !== undefined ? opts.prevRect : renderedRect;
+  const slideSame = !!oldRect && oldRect.x === target.x && oldRect.y === target.y
     && oldRect.w === target.w && oldRect.h === target.h;
-  if(!shouldSlide && oldKey === curKey && sameRect && ind.classList.contains('on') && box.classList.contains('has-ind')){
+  const shouldSlide = !!opts.animate && !!oldKey && oldKey !== curKey && !!oldRect &&
+    (oldRect.w > 0 || oldRect.h > 0) && !slideSame;
+  // 早退必须对比滑块当前实际渲染坐标 renderedRect，不能拿调用方传入的 opts.prevRect 冒充，
+  // 否则兄弟页签退场/显隐导致 active 提前移位时，滑块会误判同位而永久卡在旧坐标。
+  const sameRendered = !!renderedRect && renderedRect.x === target.x && renderedRect.y === target.y
+    && renderedRect.w === target.w && renderedRect.h === target.h;
+  if(!indCreated && !shouldSlide && renderedKey === curKey && sameRendered && ind.classList.contains('on') && box.classList.contains('has-ind')){
     box._indOpts = opts;
     box._indSize = boxSz;
     return;
@@ -1290,7 +1297,7 @@ function onFindRuleChange(opts){
   } else {
     const sf = state.srvFind || (state.srvFind = { q:'', ids:null, total:0, scanned:0, fileScanned:0,
       truncated:false, pending:false, err:'', limit:0, budget:0, searchGen:0 });
-    sf.pending = true; sf.err = '';
+    sf.pending = true; sf._wasPending = false; sf.err = '';
     updateFindStats();
     scheduleSrvFind();  // 等待服务端结果再渲染，避免 150ms 先按无头/无体摘要过滤把列表闪空
   }
@@ -1523,15 +1530,161 @@ function applySrvRescanDelta(addedIds, removedIds){
   if(typeof scheduleWorkbenchRefresh === 'function') scheduleWorkbenchRefresh();
 }
 
+let _bgLiveRescanTimer = null;
+let _bgLiveRescanIds = new Set();
+let _bgLiveRescanToken = 0;
+
+function cancelSrvFindInFlight(){
+  clearTimeout(_srvFindTimer);
+  if(_srvFindAbort){ try{ _srvFindAbort.abort(); }catch(e){} _srvFindAbort = null; }
+  _srvFindToken++;
+  clearTimeout(_srvRescanTimer);
+  _srvRescanIds = new Set();
+}
+
+// 调试页签处于后台且带服务端深搜规则时，对新到/完成的内核会话做轻量按 id 增量补搜，
+// 直接更新 findByTab['live'].srvFind.ids 与顶栏「调试(N)」计数，不扫全库也不影响当前激活页签。
+function srvRescanBgLiveCollect(id, force){
+  if(String((state && state.listTab) || 'live') === 'live') return;
+  const snap = state && state.findByTab && state.findByTab['live'];
+  const sf = snap && snap.srvFind;
+  if(!sf || sf.ids === null || sf._wasPending || sf.err) return;
+  const active = (snap.findRules || []).filter(r => findRuleActive(r) && findRuleIsServer(r));
+  if(!active.length) return;
+  if(!isKernelFlow(id)) return;
+  const sid = String(id);
+  if(!force && sf.ids.has(sid)) return;
+  _bgLiveRescanIds.add(sid);
+  clearTimeout(_bgLiveRescanTimer);
+  _bgLiveRescanTimer = setTimeout(() => {
+    const batch = Array.from(_bgLiveRescanIds);
+    _bgLiveRescanIds = new Set();
+    srvRescanBgLiveIds(batch);
+  }, 250);
+}
+
+async function srvRescanBgLiveIds(ids){
+  if(!ids || !ids.length) return;
+  if(String((state && state.listTab) || 'live') === 'live'){
+    ids.forEach(id => srvRescanCollect(id, true));
+    return;
+  }
+  const snap = state && state.findByTab && state.findByTab['live'];
+  const sf = snap && snap.srvFind;
+  if(!sf || sf.ids === null || sf._wasPending || sf.err) return;
+  const active = (snap.findRules || []).filter(r => findRuleActive(r) && findRuleIsServer(r));
+  if(!active.length) return;
+  const token = ++_bgLiveRescanToken;
+  const origIds = sf.ids;
+  const orMode = !!snap.findOrMode;
+  const rules = active.map(r => {
+    const vals = Array.isArray(r.value) ? r.value : [String(r.value == null ? '' : r.value)];
+    return { vals, m: srvOpMap(r.op || 'contains'), field: r.field, cs: !!r.cs, deep: !!r.deep };
+  });
+  const idParam = ids.join(',');
+  const perRule = [];
+  try{
+    for(const rule of rules){
+      let acc = null;
+      for(const v of rule.vals){
+        const p = ['q=' + encodeURIComponent(v),
+                   'fields=' + encodeURIComponent(rule.field),
+                   'op=' + encodeURIComponent(rule.m.op),
+                   'cs=' + (rule.cs ? 1 : 0),
+                   'deep=' + (rule.deep ? 1 : 0),
+                   'negate=' + (rule.m.negate ? 1 : 0),
+                   'ids=' + encodeURIComponent(idParam)];
+        const resp = await coreFetch(CORE + '/api/flows/search?' + p.join('&'), { cache:'no-store' });
+        if(!resp.ok) throw new Error('HTTP ' + resp.status);
+        const j = await resp.json();
+        const set = new Set(Array.isArray(j.ids) ? j.ids : []);
+        if(acc === null) acc = new Set(set);
+        else if(rule.m.negate){ for(const id of Array.from(acc)) if(!set.has(id)) acc.delete(id); }
+        else { for(const id of set) acc.add(id); }
+      }
+      perRule.push(acc || new Set());
+    }
+  }catch(e){
+    // 后台补搜失败时保留待补 id，等切回调试页签或下一批流量再补判。
+    if(String((state && state.listTab) || 'live') !== 'live'){
+      ids.forEach(id => _bgLiveRescanIds.add(String(id)));
+    }
+    return;
+  }
+  if(String((state && state.listTab) || 'live') === 'live'){
+    ids.forEach(id => srvRescanCollect(id, true));
+    return;
+  }
+  const curSnap = state && state.findByTab && state.findByTab['live'];
+  const curSf = curSnap && curSnap.srvFind;
+  if(token !== _bgLiveRescanToken || !curSf || curSf.ids !== origIds || curSf._wasPending || curSf.err) return;
+  let got = null;
+  for(const s of perRule){
+    if(got === null){ got = new Set(s); continue; }
+    if(orMode){ for(const id of s) got.add(id); }
+    else for(const id of Array.from(got)) if(!s.has(id)) got.delete(id);
+  }
+  if(!got) got = new Set();
+  let changed = false;
+  for(const rawId of ids){
+    const id = String(rawId);
+    if(got.has(id)){
+      if(!curSf.ids.has(id)){ curSf.ids.add(id); changed = true; }
+    } else if(curSf.ids.has(id)){
+      curSf.ids.delete(id); changed = true;
+    }
+  }
+  curSf.total = curSf.ids.size;
+  if(changed && typeof updateLiveTabLabel === 'function') updateLiveTabLabel();
+}
+
+// 切入列表页签后复用已存档的 srvFind 快照，避免无谓重搜；仅在无有效快照或切走前未搜完时才重跑。
+function syncSrvFindOnTabActivate(tabKey){
+  const key = String(tabKey || 'live');
+  let pendingBgIds = [];
+  if(key === 'live'){
+    clearTimeout(_bgLiveRescanTimer);
+    _bgLiveRescanTimer = null;
+    _bgLiveRescanToken++;
+    if(_bgLiveRescanIds.size){
+      pendingBgIds = Array.from(_bgLiveRescanIds);
+      _bgLiveRescanIds = new Set();
+    }
+  }
+  const isFav = key.indexOf('batch:') === 0 && typeof isFavTabId === 'function' && isFavTabId(key.slice(6));
+  const hasSrv = !isFav && (state.findRules || []).some(r => findRuleActive(r) && findRuleIsServerForTab(r, key));
+  if(!hasSrv){
+    clearSrvFind({ skipRender: true });
+    return;
+  }
+  const sf = state.srvFind;
+  if(sf && sf.ids !== null && !sf._wasPending && !sf.err){
+    sf.pending = false;
+    updateFindStats();
+    if(key === 'live' && pendingBgIds.length){
+      if(pendingBgIds.length > 200){
+        scheduleSrvFind();
+      } else {
+        for(let i = 0; i < pendingBgIds.length; i++){
+          srvRescanCollect(pendingBgIds[i], true);
+        }
+      }
+    }
+    return;
+  }
+  if(sf) sf._wasPending = false;
+  scheduleSrvFind();
+}
+
 function clearSrvFind(opts){
   const skipRender = !!(opts && opts.skipRender);
   if(_srvFindAbort){ try{ _srvFindAbort.abort(); }catch(e){} _srvFindAbort = null; }
   _srvFindToken++;
   const sf = state.srvFind;
   if(!sf) return;
-  if(sf.ids === null && !sf.pending && !sf.err){ updateFindStats(); return; }
+  if(sf.ids === null && !sf.pending && !sf.err && !sf._wasPending){ updateFindStats(); return; }
   sf.ids = null; sf.total = 0; sf.scanned = 0; sf.fileScanned = 0; sf.truncated = false; sf.totalFlows = 0;
-  sf.pending = false; sf.err = ''; sf.q = '';
+  sf.pending = false; sf._wasPending = false; sf.err = ''; sf.q = '';
   if(!skipRender) renderList();
   updateFindStats();
   if(typeof scheduleWorkbenchRefresh === 'function') scheduleWorkbenchRefresh();
@@ -1678,7 +1831,7 @@ async function runSrvFind(){
   // 之后再搜就会在 sf.pending 上抛 TypeError（搜索静默失效，与「搜索框唤不出来」同类的假死）。
   const sf = state.srvFind || (state.srvFind = { q:'', ids:null, total:0, scanned:0, fileScanned:0,
     truncated:false, pending:false, err:'', limit:0, budget:0, searchGen:0 });
-  sf.pending = true; sf.err = '';
+  sf.pending = true; sf._wasPending = false; sf.err = '';
   // 复核 P1-4：totalFlows 是存档分支的进度分母，跨 tab 残留会让实时搜索误入存档文案
   // 分支（进度分母是别的批次的条数，且「已达上限」提示被旁路）。实时分支恒复位。
   if(!chunked) sf.totalFlows = 0;

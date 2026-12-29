@@ -169,10 +169,10 @@ function loadFileTabs(){
       memoryOnly:false, flows:null, count:Number(it.count) || 0, _loading:false, _loadErr:'', _missing:false, _missingPath:'' });
   });
 }
-// 某个 tab 里的会话条数（批次 / 收藏 tab 取它自己的 flows，调试 tab 取当前显示条数）
+// 某个 tab 里的会话条数（按 tabKey 独立取数，不串用当前激活页签的列表或筛选）
 function tabFlowCount(key){
   const id = String(key).indexOf('batch:') === 0 ? String(key).slice(6) : '';
-  if(!id) return listedCount();
+  if(!id) return (typeof liveTabCount === 'function') ? liveTabCount() : listedCount();
   if(isFileTabId(id)){
     const t = fileTabById(id);
     return t ? (Array.isArray(t.flows) ? t.flows.length : (Number(t.count) || 0)) : 0;
@@ -695,6 +695,12 @@ function bindMenuBar(){
   let subAnchor = null;    // 已展开二级菜单对应的父项元素
   let subList = [];        // 当前二级菜单渲染的数据列表（供三级子菜单索引）
   let sub3FolderId = '';   // 当前展开的三级文件夹标识（用于原地刷新时恢复展开态）
+  let sub3Anchor = null;   // 当前已展开三级菜单对应的二级父项节点（同项判重防冒泡闪烁）
+  let sub3SwitchTimer = 0; // 二级切向非文件夹项时的短延时定时器（斜移进入三级菜单不误关）
+  const clearSub3SwitchTimer = ()=>{ if(sub3SwitchTimer){ clearTimeout(sub3SwitchTimer); sub3SwitchTimer = 0; } };
+  const treeHasEnabled = (nodes)=> Array.isArray(nodes) && nodes.some(n =>
+    n && (n.kind === 'rule' ? !!n.enabled : (n.kind === 'folder' && treeHasEnabled(n.children)))
+  );
 
   const placeMenuPop = (popEl, anchorEl)=>{
     if(!popEl || !anchorEl || popEl.hidden) return;
@@ -715,7 +721,10 @@ function bindMenuBar(){
       const why = (s.dis && s.why) ? ` data-why="${esc(s.why)}"` : '';
       const ko = s.keepOpen ? ' data-keepopen="1"' : '';
       if(Array.isArray(s.sub) || Array.isArray(s.qrfChildren)){
-        return `<button class="${cls}" data-ms3="${idx}" data-fid="${esc(s.id || '')}"${why}><span class="md-lead"><span class="md-tick"></span><span>${esc(s.t)}</span></span><span class="md-tail"><span class="chev">›</span></span></button>`;
+        const mtxIco = (s.isMutex && window.QRFOLDER && typeof QRFOLDER.mutexMenuIconHTML === 'function')
+          ? QRFOLDER.mutexMenuIconHTML(!!s.hasEnabled)
+          : '';
+        return `<button class="${cls}" data-ms3="${idx}" data-fid="${esc(s.id || '')}"${why}><span class="md-lead"><span class="md-tick">${mtxIco}</span><span>${esc(s.t)}</span></span><span class="md-tail"><span class="chev">›</span></span></button>`;
       }
       // 勾位永远占位，避免有勾/无勾的文字左边缘错位
       const tick = (s.on === true) ? '<span class="md-tick">✓</span>' : '<span class="md-tick"></span>';
@@ -726,7 +735,9 @@ function bindMenuBar(){
   };
 
   const hideSub3 = ()=>{
+    clearSub3SwitchTimer();
     sub3FolderId = '';
+    sub3Anchor = null;
     if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
     if(!sub3) return;
     sub3.hidden = true;
@@ -736,9 +747,18 @@ function bindMenuBar(){
 
   const openSub3 = (rowEl, groupItem, opts)=>{
     if(!rowEl || !groupItem){ hideSub3(); return; }
+    clearSub3SwitchTimer();
+    const gid = groupItem.id || '';
+    const force = !!(opts && opts.force);
+    // 同项已展开时不销毁重建，避免 mouseover 冒泡或横向滑过子节点时反复闪烁。
+    if(!force && sub3Anchor === rowEl && sub3FolderId === gid){
+      if(Array.isArray(groupItem.qrfChildren) && window.QRFOLDER && QRFOLDER.cascade && QRFOLDER.cascade.isOpen()) return;
+      if(sub3 && Array.isArray(groupItem.sub) && !sub3.hidden) return;
+    }
     if(Array.isArray(groupItem.qrfChildren) && window.QRFOLDER){
       if(sub3){ sub3.hidden = true; sub3.innerHTML = ''; }
-      sub3FolderId = groupItem.id || '';
+      sub3FolderId = gid;
+      sub3Anchor = rowEl;
       sub.querySelectorAll('.md-item.has-sub').forEach(b => b.classList.toggle('on', b === rowEl));
       const itRef = subItem;
       const activeKey = curKey;
@@ -747,12 +767,19 @@ function bindMenuBar(){
         locked: !!groupItem.dis,
         lockedWhy: groupItem.why || '',
         onToggleRule: async (nd) => {
+          const prevOn = !!nd.enabled;
           if(itRef && typeof itRef.onSub === 'function') await itRef.onSub(nd.id);
           // 仅刷新顶层红绿灯，不重建 #menuSub，避免正在操作的多级子菜单被塌缩。
           if(curKey === activeKey && !drop.hidden && typeof window.__menuBarRedraw === 'function'){
             window.__menuBarRedraw(activeKey, { skipSub: true });
           }
-          return !nd.enabled;
+          const nextOn = (nd.enabled === prevOn) ? !prevOn : !!nd.enabled;
+          nd.enabled = nextOn;
+          const hasOn = treeHasEnabled(groupItem.qrfChildren);
+          groupItem.hasEnabled = hasOn;
+          const mtx = rowEl.querySelector('.qrf-menu-mutex-ico');
+          if(mtx) mtx.classList.toggle('on', hasOn);
+          return nextOn;
         },
       });
       return;
@@ -760,7 +787,8 @@ function bindMenuBar(){
     if(!sub3 || !Array.isArray(groupItem.sub)){ hideSub3(); return; }
     if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
     const prevScroll = (opts && opts.preserveScroll) ? sub3.scrollTop : 0;
-    sub3FolderId = groupItem.id || '';
+    sub3FolderId = gid;
+    sub3Anchor = rowEl;
     sub3.innerHTML = renderSubItemsHTML(groupItem.sub);
     sub3.hidden = false;
     placeMenuPop(sub3, rowEl);
@@ -791,7 +819,7 @@ function bindMenuBar(){
         const fIdx = normalized.findIndex(s => s && s.id === prevFolder && (Array.isArray(s.sub) || Array.isArray(s.qrfChildren)) && !s.dis);
         const fRow = fIdx >= 0 ? sub.querySelector(`[data-ms3="${fIdx}"]`) : null;
         if(fRow){
-          openSub3(fRow, normalized[fIdx], { preserveScroll: false });
+          openSub3(fRow, normalized[fIdx], { preserveScroll: false, force: true });
           if(prevSub3Scroll > 0 && sub3) sub3.scrollTop = prevSub3Scroll;
           return;
         }
@@ -1050,14 +1078,21 @@ function bindMenuBar(){
       }
     }
   };
-  // 二级子菜单悬停展开文件夹三级菜单，滚动时收起避免定位错位
+  // 二级子菜单悬停展开文件夹三级菜单，忽略行内子节点冒泡并给非文件夹项加短延时防斜移误关
   sub.addEventListener('mouseover', (e)=>{
     const row = e.target.closest('.md-item');
     if(!row || !sub.contains(row)) return;
+    if(e.relatedTarget && row.contains(e.relatedTarget)) return;
     if(row.classList.contains('has-sub') && !row.classList.contains('dis')){
+      clearSub3SwitchTimer();
       openSub3(row, subList[+row.dataset.ms3]);
-    } else {
-      hideSub3();
+    } else if(sub3Anchor){
+      clearSub3SwitchTimer();
+      sub3SwitchTimer = setTimeout(()=>{
+        sub3SwitchTimer = 0;
+        if(!row.matches(':hover')) return;
+        hideSub3();
+      }, 140);
     }
   });
   sub.addEventListener('scroll', ()=>{

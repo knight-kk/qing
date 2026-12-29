@@ -706,7 +706,7 @@ body.upstreamwin .bptable tbody tr.multi td:not(.qlist-pin-right),
 body.up-modal-open #upPage .bptable tbody tr.sel td:not(.qlist-pin-right),
 body.up-modal-open #upPage .bptable tbody tr.multi td:not(.qlist-pin-right),
 body.rewritewin .bptable tbody tr.sel td:not(.qlist-pin-right),
-body.rewritewin .bptable tbody tr.multi td:not(.qlist-pin-right){background:transparent;color:var(--tbl-sel-ink);border-bottom-color:var(--tbl-sel-line)}
+body.rewritewin .bptable tbody tr.multi td:not(.qlist-pin-right){background:transparent;color:var(--tbl-sel-ink);font-weight:var(--tbl-sel-fw);border-bottom-color:var(--tbl-sel-line)}
 body.bpwin .bptable tbody tr.sel td .fi,
 body.bpwin .bptable tbody tr.multi td .fi,
 body.bpwin .bptable tbody tr.sel td .rwname,

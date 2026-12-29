@@ -28,14 +28,45 @@ function cloneWorkLeaf(list){
     .filter(x => x && typeof x === 'object' && x.folderId && x.domain)
     .map(x => ({ folderId: String(x.folderId), domain: String(x.domain) }));
 }
-// （用户定板）：工作台点选也按 tab 各存一套 —— 调试 / 每个历史批次 / 收藏
+function emptySrvFind(){
+  return { q:'', ids:null, total:0, scanned:0, fileScanned:0, totalFlows:0,
+           truncated:false, pending:false, _wasPending:false, err:'', limit:0, budget:0, searchGen:0 };
+}
+function cloneSrvFind(sf){
+  if(!sf || typeof sf !== 'object') return emptySrvFind();
+  let ids = null;
+  if(sf.ids && typeof sf.ids.has === 'function' && typeof sf.ids.forEach === 'function'){
+    ids = new Set();
+    sf.ids.forEach(v => ids.add(String(v)));
+  } else if(Array.isArray(sf.ids)){
+    ids = new Set(sf.ids.map(String));
+  }
+  return {
+    q: String(sf.q || ''),
+    ids,
+    total: Number(sf.total) || (ids ? ids.size : 0),
+    scanned: Number(sf.scanned) || 0,
+    fileScanned: Number(sf.fileScanned) || 0,
+    totalFlows: Number(sf.totalFlows) || 0,
+    truncated: !!sf.truncated,
+    pending: false,
+    _wasPending: !!(sf.pending || sf._wasPending),
+    err: String(sf.err || ''),
+    limit: Number(sf.limit) || 0,
+    budget: Number(sf.budget) || 0,
+    searchGen: Number(sf.searchGen) || 0,
+  };
+}
+// （用户定板）：工作台点选与服务端深搜快照均按 tab 各存一套 —— 调试 / 每个历史批次 / 收藏
 // 只按自己的筛选方式，切到下一个列表后旧筛选不生效。workLeaf 是书签多选列表，同属筛选态；
 // 工作台的树 / 固定 / 别名是全局配置，不进快照。
 function searchSnapshot(){
   return { findRules: cloneFindRules(state.findRules), findOrMode: !!state.findOrMode,
            qf: cloneQf(state.qf), findRowsOpen: !!state.findRowsOpen,
            workSelection: cloneWorkSelection(workSelection),
-           workLeaf: cloneWorkLeaf(workLeaf) };
+           workLeaf: cloneWorkLeaf(workLeaf),
+           workRules: cloneFindRules(state.workRules),
+           srvFind: cloneSrvFind(state.srvFind) };
 }
 function searchRestore(s){
   s = s || {};
@@ -48,6 +79,10 @@ function searchRestore(s){
   if(typeof pruneWorkBmSelection === 'function') pruneWorkBmSelection();
   // 工作台规则由点选态派生 —— 必须在 renderList 之前重算，否则 listFilterSig 仍是旧条件。
   state.workRules = (typeof buildWorkRules === 'function') ? buildWorkRules() : [];
+  const nextSf = cloneSrvFind(s.srvFind);
+  // 切页签恢复快照时递增代次，确保 listFilterSig 感知到命中集变化，不复用上一个页签的虚拟行缓存。
+  nextSf.searchGen = Math.max(nextSf.searchGen || 0, ((state.srvFind && state.srvFind.searchGen) || 0)) + 1;
+  state.srvFind = nextSf;
 }
 function saveSearchForTab(key){
   if(!key) return;
@@ -101,14 +136,20 @@ function setActiveListTab(key, animate){
   // 而数据集其实没变（live flows 仍在），清空纯属误伤。
   // 注意：**只跳过「清空选中 / 关详情」这一步**，其余刷新照常做 ——
   // 别处（列表断言、清空选中后手动刷新等）依赖本函数确实重渲染列表。
-  const sameTab = (state.listTab === next);
+  const prevKey = String(state.listTab || 'live');
+  const prevIsRest = (typeof isRestTabKey === 'function') ? isRestTabKey(prevKey) : /^(api|ws|coll|env):/.test(prevKey);
+  const isRest = (typeof isRestTabKey === 'function') ? isRestTabKey(next) : /^(api|ws|coll|env):/.test(String(next));
+  const sameTab = (prevKey === String(next));
   if(!sameTab){
-    saveSearchForTab(state.listTab);                 // 需求1：先把旧 tab 的条件存下来
-    saveDetailForTab(state.listTab);                  // 详情态也按 tab 存
-    state._prevListTab = state.listTab;   // 记住来源，供 Ctrl+-「上一次的 Tab」
+    if(!prevIsRest){
+      saveSearchForTab(prevKey);                     // 先把旧列表页签的条件与 srvFind 快照存下来
+      saveDetailForTab(prevKey);                     // 详情态也按 tab 存
+      if(typeof cancelSrvFindInFlight === 'function') cancelSrvFindInFlight();
+    }
+    state._prevListTab = prevKey;                    // 记住来源，供 Ctrl+-「上一次的 Tab」
   }
   state.listTab = next;
-  if(!sameTab) loadSearchForTab(next);               // 需求1：接回新 tab 自己的搜索条件
+  if(!sameTab && !isRest) loadSearchForTab(next);    // 接回新列表页签自己的搜索条件与 srvFind 快照
   // ：不再清 activeSavedFilterId（已废弃）。切回同一 tab 且条件未变时，
   // chip 会由实时推导重新点亮 —— 比旧行为（切走必然熄灭）更符合「当前状态」。
   if(typeof syncOlderBtn === 'function') syncOlderBtn();   // B7：历史批次 tab 下隐藏「载入更早」
@@ -116,12 +157,11 @@ function setActiveListTab(key, animate){
   renderListTabs();
   _listTabAnim = false;
   try{
-    const activeTabEl = document.querySelector('#listTabs .ltab.active');
+    const activeTabEl = document.querySelector('#listTabs > .ltab.active:not(.ltab-ghost)');
     if(activeTabEl && typeof activeTabEl.scrollIntoView === 'function'){
       activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isMotionReduced() ? 'auto' : 'smooth' });
     }
   }catch(_e){}
-  const isRest = /^(api|ws|coll|env):/.test(String(next));
   const rs = $('#restStage');
   const kb = $('#kindBar');
   const fr = $('#findRows');
@@ -169,9 +209,11 @@ function setActiveListTab(key, animate){
   updateSelCount();
   const _wp = $('#workPane');
   if(typeof renderWorkbench === 'function' && _wp && !_wp.hidden) renderWorkbench();   // #3：工作台跟随当前列表（选中态 / 计数）
-  // 切到历史批次 ⇒ 清空服务端命中集合（存档不含头/体，SPEC §0 R1）；切回实时 ⇒ 重搜一次。
-  if(typeof renderKindBar === 'function') renderKindBar();   // 需求1：资源类型 chips 跟着 tab 换
-  if(!sameTab && typeof scheduleSrvFind === 'function') scheduleSrvFind();
+  if(typeof renderKindBar === 'function') renderKindBar();   // 资源类型 chips 跟着 tab 换
+  if(!sameTab){
+    if(typeof syncSrvFindOnTabActivate === 'function') syncSrvFindOnTabActivate(next);
+    else if(typeof scheduleSrvFind === 'function') scheduleSrvFind();
+  }
   if(typeof renderFindRows === 'function') renderFindRows();  // 展开态也跟着 tab 走（关着时自身早返回）
   scheduleColRelayout();
 }
@@ -678,11 +720,11 @@ function renameWorkBmSelection(folderId, oldDomain, newDomain){
   }
   return true;
 }
-function pruneWorkBmSelection(){
-  if(!Array.isArray(workLeaf) || !workLeaf.length){ workLeaf = []; return false; }
+function pruneWorkLeafList(list){
+  if(!Array.isArray(list) || !list.length) return [];
   const seen = new Set();
   const next = [];
-  workLeaf.forEach(x => {
+  list.forEach(x => {
     if(!x || !x.folderId || !x.domain) return;
     const fo = findWorkFolder('bm', x.folderId);
     if(!fo || !(fo.items || []).some(it => it && it.domain === x.domain)) return;
@@ -691,6 +733,11 @@ function pruneWorkBmSelection(){
     seen.add(key);
     next.push({ folderId: x.folderId, domain: x.domain });
   });
+  return next;
+}
+function pruneWorkBmSelection(){
+  if(!Array.isArray(workLeaf) || !workLeaf.length){ workLeaf = []; return false; }
+  const next = pruneWorkLeafList(workLeaf);
   const changed = next.length !== workLeaf.length;
   workLeaf = next;
   return changed;
@@ -983,62 +1030,84 @@ function toggleWorkGroup(k){
 function bindWorkGroupEvents(scopeEl){
   if(!scopeEl) return;
   // facet 条目：**多选**（同组内可勾多个，命中任一即可；再点取消）；跨组之间是「与」
-  scopeEl.querySelectorAll('[data-wgroup]').forEach(el => el.addEventListener('click', ()=>{
-    const k = el.dataset.wgroup, v = el.dataset.wvalue;
-    const arr = Array.isArray(workSelection[k]) ? workSelection[k].slice() : (workSelection[k] ? [workSelection[k]] : []);
-    const i = arr.indexOf(v);
-    if(i >= 0) arr.splice(i, 1); else arr.push(v);
-    workSelection[k] = arr;
-    applyWorkbenchFilter(); renderWorkbench();
-  }));
-  scopeEl.querySelectorAll('[data-wstoggle]').forEach(el => el.addEventListener('click', (e)=>{
-    e.stopPropagation();
-    const key = el.dataset.wstoggle;
-    if(!key) return;
-    if(!workTree.structOpen || typeof workTree.structOpen !== 'object') workTree.structOpen = {};
-    workTree.structOpen[key] = !workTree.structOpen[key];
-    saveWorkTree();
-    renderWorkbench();
-  }));
-  scopeEl.querySelectorAll('[data-wtoggle]').forEach(el => el.addEventListener('click', ()=>{
-    toggleWorkGroup(el.dataset.wtoggle);
-  }));
-  scopeEl.querySelectorAll('[data-wfolder]').forEach(el => el.addEventListener('click', ()=>{
-    const kind = el.dataset.wkind, folId = el.dataset.wfolder;
-    const fo = findWorkFolder(kind, folId);
-    if(!fo) return;
-    // 点收藏夹（含「我的收藏」与自定义收藏夹）= 直接跳转到右侧对应的收藏 tab 页，左侧不展开详细 URL。
-    if(kind === 'fav'){
-      workTree.active.fav = fo.id;
+  scopeEl.querySelectorAll('[data-wgroup]').forEach(el => {
+    if(el._wbBound) return;
+    el._wbBound = true;
+    el.addEventListener('click', ()=>{
+      if(el.classList.contains('wb-ghost')) return;
+      const k = el.dataset.wgroup, v = el.dataset.wvalue;
+      const arr = Array.isArray(workSelection[k]) ? workSelection[k].slice() : (workSelection[k] ? [workSelection[k]] : []);
+      const i = arr.indexOf(v);
+      if(i >= 0) arr.splice(i, 1); else arr.push(v);
+      workSelection[k] = arr;
+      applyWorkbenchFilter(); renderWorkbench();
+    });
+  });
+  scopeEl.querySelectorAll('[data-wstoggle]').forEach(el => {
+    if(el._wbBound) return;
+    el._wbBound = true;
+    el.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      const key = el.dataset.wstoggle;
+      if(!key) return;
+      if(!workTree.structOpen || typeof workTree.structOpen !== 'object') workTree.structOpen = {};
+      workTree.structOpen[key] = !workTree.structOpen[key];
       saveWorkTree();
-      openFavTab(fo.id);
-      return;
-    }
-    const wasOpen = isWorkFolderOpen('bm', fo);
-    // 兄弟夹的展开态先固化成显式布尔：切换 active.bm 会让「按 active 推断」的默认值整体翻转，
-    // 表现就是点一个夹、旁边几个夹的图标跟着一起变。
-    workFolders('bm').forEach(x => { if(typeof x.open !== 'boolean') x.open = (workTree.active.bm === x.id); });
-    fo.open = !wasOpen;
-    workTree.active.bm = fo.id;
-    // 收起书签文件夹时保留夹内已选书签，与收起应用程序/域名分组行为一致。
-    saveWorkTree(); renderWorkbench();
-  }));
-  scopeEl.querySelectorAll('[data-wleaf]').forEach(el => el.addEventListener('click', ()=>{
-    const kind = el.dataset.wkind, folderId = el.dataset.wleaf, idx = Number(el.dataset.widx);
-    // 收藏叶子 = 打开它所在的收藏夹页签，并顺手选中这条会话（列表里本来就有，不必再筛一次）
-    if(kind === 'fav'){
-      openFavTab(folderId);
-      const fo = findWorkFolder('fav', folderId);
-      const it = (fo && fo.items) ? fo.items[idx] : null;
-      if(it && it.flow && it.flow.id && typeof selectOne === 'function') selectOne(it.flow.id);
-      return;
-    }
-    const fo = findWorkFolder('bm', folderId);
-    const it = (fo && Array.isArray(fo.items)) ? fo.items[idx] : null;
-    if(!it || !it.domain) return;
-    toggleWorkBmSelection(folderId, it.domain);
-    applyWorkbenchFilter(); renderWorkbench();
-  }));
+      renderWorkbench();
+    });
+  });
+  scopeEl.querySelectorAll('[data-wtoggle]').forEach(el => {
+    if(el._wbBound) return;
+    el._wbBound = true;
+    el.addEventListener('click', ()=>{
+      toggleWorkGroup(el.dataset.wtoggle);
+    });
+  });
+  scopeEl.querySelectorAll('[data-wfolder]').forEach(el => {
+    if(el._wbBound) return;
+    el._wbBound = true;
+    el.addEventListener('click', ()=>{
+      const kind = el.dataset.wkind, folId = el.dataset.wfolder;
+      const fo = findWorkFolder(kind, folId);
+      if(!fo) return;
+      // 点收藏夹（含「我的收藏」与自定义收藏夹）= 直接跳转到右侧对应的收藏 tab 页，左侧不展开详细 URL。
+      if(kind === 'fav'){
+        workTree.active.fav = fo.id;
+        saveWorkTree();
+        openFavTab(fo.id);
+        return;
+      }
+      const wasOpen = isWorkFolderOpen('bm', fo);
+      // 兄弟夹的展开态先固化成显式布尔：切换 active.bm 会让「按 active 推断」的默认值整体翻转，
+      // 表现就是点一个夹、旁边几个夹的图标跟着一起变。
+      workFolders('bm').forEach(x => { if(typeof x.open !== 'boolean') x.open = (workTree.active.bm === x.id); });
+      fo.open = !wasOpen;
+      workTree.active.bm = fo.id;
+      // 收起书签文件夹时保留夹内已选书签，与收起应用程序/域名分组行为一致。
+      saveWorkTree(); renderWorkbench();
+    });
+  });
+  scopeEl.querySelectorAll('[data-wleaf]').forEach(el => {
+    if(el._wbBound) return;
+    el._wbBound = true;
+    el.addEventListener('click', ()=>{
+      if(el.classList.contains('wb-ghost')) return;
+      const kind = el.dataset.wkind, folderId = el.dataset.wleaf, idx = Number(el.dataset.widx);
+      // 收藏叶子 = 打开它所在的收藏夹页签，并顺手选中这条会话（列表里本来就有，不必再筛一次）
+      if(kind === 'fav'){
+        openFavTab(folderId);
+        const fo = findWorkFolder('fav', folderId);
+        const it = (fo && fo.items) ? fo.items[idx] : null;
+        if(it && it.flow && it.flow.id && typeof selectOne === 'function') selectOne(it.flow.id);
+        return;
+      }
+      const fo = findWorkFolder('bm', folderId);
+      const it = (fo && Array.isArray(fo.items)) ? fo.items[idx] : null;
+      if(!it || !it.domain) return;
+      toggleWorkBmSelection(folderId, it.domain);
+      applyWorkbenchFilter(); renderWorkbench();
+    });
+  });
 }
 
 function renderWorkbench(){
@@ -1366,10 +1435,116 @@ function renderWorkbench(){
         }
       }
       // 仅重建结构确实变化的单个分组，兄弟分组保留 DOM 与选中对勾零闪烁。
-      let prevOpen = false, prevList = null;
+      const attachWbEnter = (el) => {
+        el.classList.add('wb-enter');
+        let enterDone = false, enterTimer = 0;
+        const done = () => {
+          if(enterDone) return;
+          enterDone = true;
+          if(enterTimer){ clearTimeout(enterTimer); enterTimer = 0; }
+          el.removeEventListener('animationend', onEnd);
+          el.classList.remove('wb-enter');
+        };
+        const onEnd = (ev) => { if(ev && ev.target !== el) return; done(); };
+        el.addEventListener('animationend', onEnd);
+        enterTimer = setTimeout(done, 280);
+      };
+      const attachWbLeave = (el) => {
+        ['data-wgroup','data-wvalue','data-wleaf','data-wkind','data-widx'].forEach(a => el.removeAttribute(a));
+        el.classList.remove('wb-enter');
+        el.classList.add('wb-ghost', 'wb-leave');
+        let rmDone = false, rmTimer = 0;
+        const rm = () => {
+          if(rmDone) return;
+          rmDone = true;
+          if(rmTimer){ clearTimeout(rmTimer); rmTimer = 0; }
+          el.removeEventListener('animationend', onEnd);
+          el.remove();
+        };
+        const onEnd = (ev) => { if(ev && ev.target !== el) return; rm(); };
+        el.addEventListener('animationend', onEnd);
+        rmTimer = setTimeout(rm, 240);
+      };
+      const oldBox = gEl.querySelector(':scope > .work-items');
+      const prevOpen = !!(oldBox && !oldBox.hidden);
+      if((plan.g.kind === 'facet' || plan.g.kind === 'struct') && prevOpen && plan.open){
+        const tpl = document.createElement('template');
+        tpl.innerHTML = plan.buildInnerHtml();
+        const newBox = tpl.content.querySelector('.work-items');
+        if(newBox){
+          // 展开的 facet/struct 分组按 key 原地增删，保留在播 .wb-ghost 退场节点，避免抓包高频刷新冲毁动画。
+          const headSp = gEl.querySelector(':scope > .work-group-head > span:last-child');
+          if(headSp && headSp.textContent !== plan.g.label) headSp.textContent = plan.g.label;
+          if(!_canWbAnim) oldBox.querySelectorAll(':scope > .wb-ghost').forEach(g => g.remove());
+          const prevMap = new Map();
+          oldBox.querySelectorAll(':scope > .work-item:not(.wb-ghost)').forEach(it => {
+            if(it.dataset && it.dataset.wvalue !== undefined) prevMap.set(it.dataset.wvalue, it);
+          });
+          const nextNodes = Array.from(newBox.querySelectorAll(':scope > .work-item'));
+          const nextSet = new Set(nextNodes.map(n => n.dataset.wvalue));
+          const removedEls = [];
+          prevMap.forEach((el, k) => { if(!nextSet.has(k)) removedEls.push(el); });
+          const animRemove = _canWbAnim && removedEls.length > 0 && removedEls.length <= 8;
+          removedEls.forEach(el => {
+            if(animRemove) attachWbLeave(el);
+            else el.remove();
+          });
+          const addedCount = nextNodes.filter(n => !prevMap.has(n.dataset.wvalue)).length;
+          const animAdd = _canWbAnim && addedCount > 0 && addedCount <= 12;
+          let cursor = oldBox.firstElementChild;
+          const skipGhost = () => { while(cursor && cursor.classList.contains('wb-ghost')) cursor = cursor.nextElementSibling; };
+          nextNodes.forEach(newEl => {
+            const k = newEl.dataset.wvalue;
+            let el = prevMap.get(k);
+            const isNew = !el;
+            if(!isNew){
+              const st = plan.gItemState.get(k);
+              if(st){
+                const c = el.querySelector('.wi-count'), n = String(st.n);
+                if(c && c.textContent !== n) c.textContent = n;
+                if(st.shown !== null){
+                  const nm = el.querySelector('.wi-name');
+                  if(nm && nm.textContent !== st.shown) nm.textContent = st.shown;
+                  const curTip = el.getAttribute('data-wfull') || '';
+                  if(curTip !== st.fullTip){
+                    if(st.fullTip) el.setAttribute('data-wfull', st.fullTip);
+                    else el.removeAttribute('data-wfull');
+                  }
+                }
+                const wasActive = el.classList.contains('active');
+                if(wasActive !== st.active){
+                  el.classList.toggle('active', st.active);
+                  const ck = el.querySelector('.wi-check');
+                  if(ck) ck.innerHTML = checkIconHtml(st.ckKey, st.active);
+                }
+              }
+              if(plan.g.kind === 'struct'){
+                const newDepth = newEl.getAttribute('data-depth');
+                if(el.getAttribute('data-depth') !== newDepth) el.setAttribute('data-depth', newDepth || '0');
+                const oldCaret = el.querySelector(':scope > .ws-caret, :scope > .ws-caret-ph');
+                const newCaret = newEl.querySelector(':scope > .ws-caret, :scope > .ws-caret-ph');
+                if(oldCaret && newCaret && oldCaret.outerHTML !== newCaret.outerHTML){
+                  oldCaret.replaceWith(newCaret);
+                }
+              }
+            } else {
+              el = newEl;
+            }
+            skipGhost();
+            if(el === cursor){
+              cursor = cursor.nextElementSibling;
+            } else {
+              oldBox.insertBefore(el, cursor || null);
+            }
+            if(isNew && animAdd) attachWbEnter(el);
+          });
+          gEl.__wbGroupSig = plan.gSigText;
+          bindWorkGroupEvents(gEl);
+          continue;
+        }
+      }
+      let prevList = null;
       if(_canWbAnim){
-        const oldBox = gEl.querySelector('.work-items');
-        prevOpen = !!(oldBox && !oldBox.hidden);
         prevList = [];
         if(oldBox && !oldBox.hidden){
           oldBox.querySelectorAll('.work-item:not(.wb-ghost), .work-leaf:not(.wb-ghost)').forEach(it => {
@@ -1398,29 +1573,19 @@ function renderWorkbench(){
             const curMap = new Map(curEntries.map(x => [x.key, x.el]));
             const added = curEntries.filter(x => !prevMap.has(x.key));
             if(added.length && added.length <= 12){
-              added.forEach(x => {
-                x.el.classList.add('wb-enter');
-                const done = () => x.el.classList.remove('wb-enter');
-                x.el.addEventListener('animationend', done, { once: true });
-                setTimeout(done, 280);
-              });
+              added.forEach(x => attachWbEnter(x.el));
             }
             const removed = prevList.filter(x => !curMap.has(x.key));
             if(removed.length && removed.length <= 8){
               removed.forEach(x => {
                 const cl = x.node.cloneNode(true);
-                ['data-wgroup','data-wvalue','data-wleaf','data-wkind','data-widx'].forEach(a => cl.removeAttribute(a));
-                cl.classList.add('wb-ghost');
                 const idx = prevList.indexOf(x);
                 let anchor = null;
                 for(let j = idx + 1; j < prevList.length; j++){
                   if(curMap.has(prevList[j].key)){ anchor = curMap.get(prevList[j].key); break; }
                 }
                 if(anchor) anchor.before(cl); else box.appendChild(cl);
-                cl.classList.add('wb-leave');
-                const rm = () => cl.remove();
-                cl.addEventListener('animationend', rm, { once: true });
-                setTimeout(rm, 240);
+                attachWbLeave(cl);
               });
             }
           }
@@ -1445,15 +1610,15 @@ function renderWorkbench(){
   // 图标加载成功/失败已由 appIconSlotHTML 内联 onload/onerror 处理，统一回落通用占位图标。
   bindWorkGroupEvents(root);
 }
-// buildWorkRules 把「工作台点选态」翻译成筛选规则（纯函数，不碰 DOM / 不重绘）。
-// 抽出来是为了两处共用：applyWorkbenchFilter（用户点选）与 searchRestore（切 tab 回填）。
-function buildWorkRules(){
+// buildWorkRules 把「工作台点选态」翻译成筛选规则（支持传参以供后台页签纯函数求值，不改全局状态）。
+function buildWorkRules(selOverride, leafOverride){
   const rules = [];
   const WORK_FIELD = { '设备':'device', '应用程序':'appName', '域名':'domain', '结构':'struct', '来源':'origin' }; // i18n-ignore: internal group keys
+  const sel = (selOverride !== undefined) ? (selOverride || {}) : (workSelection || {});
   // enabled 必须显式给 true —— passFilter 只看 findRuleActive，而后者要求 r.enabled，
   // 漏掉这一项会让工作台点选完全不起作用。
   // 同组多值 → value 传数组；matchFindRule 对数组按「或」处理（任一值命中即命中）
-  Object.entries(workSelection).forEach(([k,v])=>{
+  Object.entries(sel).forEach(([k,v])=>{
     const arr = (Array.isArray(v) ? v : [v]).filter(Boolean);
     if(arr.length){
       rules.push({
@@ -1465,11 +1630,17 @@ function buildWorkRules(){
       });
     }
   });
-  pruneWorkBmSelection();
-  if(workLeaf.length){
+  let leafList;
+  if(leafOverride !== undefined){
+    leafList = pruneWorkLeafList(leafOverride);
+  } else {
+    pruneWorkBmSelection();
+    leafList = workLeaf;
+  }
+  if(leafList.length){
     const bmDomains = [];
     const bmSeen = new Set();
-    workLeaf.forEach(x => {
+    leafList.forEach(x => {
       if(x && x.domain && !bmSeen.has(x.domain)){
         bmSeen.add(x.domain);
         bmDomains.push(x.domain);
