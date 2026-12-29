@@ -722,6 +722,26 @@
   "appearanceCustomAccentError": "请输入合法 HEX（如 #1e88e5）",
   "appearanceCustomAccentLabel": "十六进制颜色",
   "appearanceCustomAccentTitle": "自定义强调色 (HEX)",
+  "appearanceIconBadge": "默认",
+  "@appearanceIconBadge": {
+    "description": "Android 应用图标默认标签"
+  },
+  "appearanceIconDesc": "Android 桌面图标由安装包静态资源决定，默认采用瓷白浮雕灵鹿；状态栏通知与快捷设置磁贴使用单色矢量图标，自动适配深浅系统背景。",
+  "@appearanceIconDesc": {
+    "description": "Android 应用图标静态资源与单色磁贴说明"
+  },
+  "appearanceIconName": "灵鹿 · 瓷白",
+  "@appearanceIconName": {
+    "description": "Android 应用图标卡片名称"
+  },
+  "appearanceIconQsPreview": "快捷磁贴",
+  "@appearanceIconQsPreview": {
+    "description": "Android 应用图标卡片中的单色磁贴预览标签"
+  },
+  "appearanceIconTitle": "应用图标",
+  "@appearanceIconTitle": {
+    "description": "Android 外观设置页应用图标分组标题"
+  },
   "appearanceLanguage": "界面语言",
   "appearanceLanguageHint": "选择「跟随系统」时将自动匹配系统语言（未支持语言回退为英文）；切换后立即生效。",
   "appearanceNavGlassBalanced": "标准",

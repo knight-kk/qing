@@ -1561,6 +1561,36 @@ abstract class AppLocalizations {
   /// **'自定义强调色 (HEX)'**
   String get appearanceCustomAccentTitle;
 
+  /// Android 应用图标默认标签
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get appearanceIconBadge;
+
+  /// Android 应用图标静态资源与单色磁贴说明
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 桌面图标由安装包静态资源决定，默认采用瓷白浮雕灵鹿；状态栏通知与快捷设置磁贴使用单色矢量图标，自动适配深浅系统背景。'**
+  String get appearanceIconDesc;
+
+  /// Android 应用图标卡片名称
+  ///
+  /// In zh, this message translates to:
+  /// **'灵鹿 · 瓷白'**
+  String get appearanceIconName;
+
+  /// Android 应用图标卡片中的单色磁贴预览标签
+  ///
+  /// In zh, this message translates to:
+  /// **'快捷磁贴'**
+  String get appearanceIconQsPreview;
+
+  /// Android 外观设置页应用图标分组标题
+  ///
+  /// In zh, this message translates to:
+  /// **'应用图标'**
+  String get appearanceIconTitle;
+
   /// No description provided for @appearanceLanguage.
   ///
   /// In zh, this message translates to:

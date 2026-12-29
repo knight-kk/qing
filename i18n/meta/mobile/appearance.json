@@ -27,6 +27,21 @@
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:86"
   },
+  "mobile.appearance.icon_badge": {
+    "desc": "Android 应用图标默认标签"
+  },
+  "mobile.appearance.icon_desc": {
+    "desc": "Android 应用图标静态资源与单色磁贴说明"
+  },
+  "mobile.appearance.icon_name": {
+    "desc": "Android 应用图标卡片名称"
+  },
+  "mobile.appearance.icon_qs_preview": {
+    "desc": "Android 应用图标卡片中的单色磁贴预览标签"
+  },
+  "mobile.appearance.icon_title": {
+    "desc": "Android 外观设置页应用图标分组标题"
+  },
   "mobile.appearance.language": {
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:154"

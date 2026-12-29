@@ -1500,3 +1500,87 @@ body.motion-reduced .dt-prog-bar.is-indet::-webkit-progress-bar { animation: non
 #dtCopyPathBtn[hidden],
 #dtRevealBtn[hidden],
 #dtOkBtn[hidden] { display: none; }
+
+/* 应用图标设置与多端自适应预览（灵鹿瓷白 + 命名自定义底色） */
+.icon-cur-lbl{font-size:var(--fs-1);color:var(--fg3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.icon-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.icon-tile{
+  width:84px;padding:10px 6px 8px;border-radius:var(--r-lg);
+  border:1px solid var(--hairline);background:var(--surface-0);
+  display:flex;flex-direction:column;align-items:center;gap:7px;
+  cursor:pointer;position:relative;color:inherit;font-family:var(--font-ui);
+  transition:border-color var(--m-micro) var(--ease-enter), background-color var(--m-micro) var(--ease-enter), box-shadow var(--m-micro) var(--ease-enter);
+}
+.icon-tile:hover{border-color:var(--btn-bd-hover)}
+.icon-tile.on{border-color:var(--accent);background:var(--accent-a10);box-shadow:0 0 0 1px var(--accent)}
+.icon-tile:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}
+.icon-tile canvas{width:52px;height:52px;display:block;border-radius:12px}
+.icon-tile-lbl{
+  font-size:var(--fs-0);font-weight:500;color:var(--fg2);line-height:1.2;
+  max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.icon-tile.on .icon-tile-lbl{color:var(--fg);font-weight:600}
+.icon-tile-check{
+  position:absolute;top:5px;right:5px;width:16px;height:16px;border-radius:50%;
+  background:var(--accent);color:var(--accent-ink);
+  display:none;align-items:center;justify-content:center;pointer-events:none;
+}
+.icon-tile.on .icon-tile-check{display:flex}
+.icon-tile-check svg{width:10px;height:10px;display:block}
+.icon-tile-edit{
+  position:absolute;top:5px;left:5px;width:18px;height:18px;border-radius:50%;
+  border:1px solid var(--hairline);background:var(--surface-2);color:var(--fg2);
+  display:flex;align-items:center;justify-content:center;padding:0;
+  opacity:0;cursor:pointer;
+  transition:opacity var(--m-micro) var(--ease-enter), border-color var(--m-micro) var(--ease-enter), color var(--m-micro) var(--ease-enter);
+}
+.icon-tile:hover .icon-tile-edit,.icon-tile:focus-within .icon-tile-edit{opacity:1}
+.icon-tile-edit:hover{border-color:var(--accent);color:var(--fg)}
+.icon-tile-edit svg{width:10px;height:10px;display:block}
+.icon-tile-add-box{
+  width:52px;height:52px;border-radius:12px;
+  border:1px solid var(--hairline);background:var(--surface-1);
+  display:flex;align-items:center;justify-content:center;color:var(--fg3);
+  transition:border-color var(--m-micro) var(--ease-enter), color var(--m-micro) var(--ease-enter);
+}
+.icon-tile:hover .icon-tile-add-box{border-color:var(--accent);color:var(--accent-text)}
+.icon-tile-add-box svg{width:20px;height:20px;display:block}
+.icon-plat-strip{
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;
+  padding:8px 12px;border-radius:var(--r-md);
+  background:var(--surface-0);border:1px solid var(--divider);
+  font-size:var(--fs-0);color:var(--fg3);
+}
+.icon-plat-item{display:inline-flex;align-items:center;gap:6px}
+.icon-plat-bar{height:24px;border-radius:var(--r-sm);padding:0 6px;display:inline-flex;align-items:center;gap:6px}
+.icon-plat-bar.dark{background:#181b20;color:#f8fafc} /* ssot-allow: 模拟系统任务栏物理深色预览色 */
+.icon-plat-bar.light{background:#edf1f6;color:#0f172a;border:1px solid rgba(15,23,42,.08)} /* ssot-allow: 模拟系统任务栏物理浅色预览色 */
+.icon-plat-bar canvas.tb{width:16px;height:16px;display:block;border-radius:3px}
+.icon-plat-bar canvas.tr{width:13px;height:13px;display:block}
+.icon-plat-round{width:24px;height:24px;border-radius:50%;display:block}
+.icon-plat-qs{
+  height:24px;border-radius:12px;padding:0 8px;display:inline-flex;align-items:center;gap:5px;
+  font-size:var(--fs-0);font-weight:600;background:var(--accent);color:var(--accent-ink);
+}
+.icon-plat-qs svg{width:12px;height:12px;display:block}
+.icon-plat-sb-ico{width:13px;height:13px;display:block}
+.icon-plat-note{font-size:var(--fs-0);color:var(--fg3);line-height:1.45}
+.icon-dlg-box{width:min(380px, calc(100vw - 32px))}
+.icon-dlg-row{display:flex;align-items:flex-start;gap:14px}
+.icon-dlg-preview{width:68px;height:68px;display:block;border-radius:16px;flex:none;margin-top:4px}
+.icon-dlg-fields{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
+.icon-dlg-lbl{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-0);color:var(--fg2)}
+.icon-dlg-color-row{display:flex;align-items:center;gap:8px}
+.icon-dlg-color-inp{width:34px;height:30px;border:1px solid var(--btn-bd);border-radius:var(--r-sm);padding:1px;background:var(--surface-0);cursor:pointer;flex:none}
+.icon-dlg-hex-inp{flex:1;min-width:0;font-family:var(--font-mono);text-transform:uppercase}
+.icon-dlg-warn{font-size:var(--fs-0);color:var(--orange);line-height:1.45;padding:6px 9px;border-radius:var(--r-sm);background:var(--warn-bg);border:1px solid var(--warn-bd)}
+.icon-dlg-warn[hidden]{display:none}
+#iconDlgDel[hidden]{display:none}
+body.motion-reduced .icon-tile,
+body.motion-reduced .icon-tile-edit,
+body.motion-reduced .icon-tile-add-box{transition:none}
+@media (prefers-reduced-motion:reduce){
+  .icon-tile,
+  .icon-tile-edit,
+  .icon-tile-add-box{transition:none}
+}

@@ -838,6 +838,22 @@ class AppLocalizationsKo extends AppLocalizations {
   String get appearanceCustomAccentTitle => '사용자 지정 강조 색상 (HEX)';
 
   @override
+  String get appearanceIconBadge => '기본';
+
+  @override
+  String get appearanceIconDesc =>
+      'Android 런처 아이콘은 빌드 시 정적 리소스로 결정되며 기본값은 백자 부조 사슴입니다. 상태 표시줄 알림과 빠른 설정 타일은 단색 벡터 아이콘을 사용하여 밝은/어두운 시스템 테마에 자동으로 적응합니다.';
+
+  @override
+  String get appearanceIconName => '사슴 · 백자';
+
+  @override
+  String get appearanceIconQsPreview => '빠른 타일';
+
+  @override
+  String get appearanceIconTitle => '앱 아이콘';
+
+  @override
   String get appearanceLanguage => '언어';
 
   @override

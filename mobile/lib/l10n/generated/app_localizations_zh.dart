@@ -836,6 +836,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceCustomAccentTitle => '自定义强调色 (HEX)';
 
   @override
+  String get appearanceIconBadge => '默认';
+
+  @override
+  String get appearanceIconDesc =>
+      'Android 桌面图标由安装包静态资源决定，默认采用瓷白浮雕灵鹿；状态栏通知与快捷设置磁贴使用单色矢量图标，自动适配深浅系统背景。';
+
+  @override
+  String get appearanceIconName => '灵鹿 · 瓷白';
+
+  @override
+  String get appearanceIconQsPreview => '快捷磁贴';
+
+  @override
+  String get appearanceIconTitle => '应用图标';
+
+  @override
   String get appearanceLanguage => '界面语言';
 
   @override
@@ -9772,6 +9788,22 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get appearanceCustomAccentTitle => '自訂強調色 (HEX)';
+
+  @override
+  String get appearanceIconBadge => '預設';
+
+  @override
+  String get appearanceIconDesc =>
+      'Android 桌面圖示由安裝包靜態資源決定，預設採用瓷白浮雕靈鹿；狀態列通知與快捷設定磁貼使用單色向量圖示，自動適配深淺系統背景。';
+
+  @override
+  String get appearanceIconName => '靈鹿 · 瓷白';
+
+  @override
+  String get appearanceIconQsPreview => '快捷磁貼';
+
+  @override
+  String get appearanceIconTitle => '應用圖示';
 
   @override
   String get appearanceLanguage => '介面語言';

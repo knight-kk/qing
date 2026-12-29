@@ -1921,6 +1921,58 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
               </div>
             </div>
           </div>
+
+          <div class="set-group" data-setgroup="应用图标" data-i18n-setgroup="settings.icon.group_title">
+            <h3 class="set-group-title" data-i18n="settings.icon.group_title">应用图标</h3>
+            <div class="set-card">
+              <div class="set-item set-item-stack" data-setitem>
+                <div class="set-item-top">
+                  <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="icon-qs-path" d=""/></svg></span>
+                  <div class="set-item-info">
+                    <div class="set-item-title" data-i18n="settings.icon.title">灵鹿图标底色</div>
+                    <div class="set-item-desc" data-i18n="settings.icon.desc">默认纯白瓷白浮雕；可添加多个自定义底色并命名，悬停已保存项可编辑或删除</div>
+                  </div>
+                  <div class="set-item-ctrl">
+                    <span class="icon-cur-lbl" id="iconCurLabel"></span>
+                  </div>
+                </div>
+                <div class="set-item-body">
+                  <div class="icon-grid" id="iconGrid" role="radiogroup" aria-label="灵鹿图标底色列表" data-i18n-aria-label="settings.icon.list_aria"></div>
+                  <div class="icon-plat-strip" aria-label="多端适配预览" data-i18n-aria-label="settings.icon.preview_aria">
+                    <span class="icon-plat-item">
+                      <span>Windows</span>
+                      <span class="icon-plat-bar dark" data-tip="深色任务栏与托盘" data-i18n-tip="settings.icon.tip_tb_dark">
+                        <canvas class="tb" id="icoTbDark" width="32" height="32"></canvas>
+                        <canvas class="tr" id="icoTrayDark" width="26" height="26"></canvas>
+                      </span>
+                      <span class="icon-plat-bar light" data-tip="浅色任务栏与托盘" data-i18n-tip="settings.icon.tip_tb_light">
+                        <canvas class="tb" id="icoTbLight" width="32" height="32"></canvas>
+                        <canvas class="tr" id="icoTrayLight" width="26" height="26"></canvas>
+                      </span>
+                    </span>
+                    <span class="icon-plat-item">
+                      <span>Android</span>
+                      <canvas class="icon-plat-round" id="icoAndroidRound" width="48" height="48" data-tip="圆形自适应图标" data-i18n-tip="settings.icon.tip_android_round"></canvas>
+                      <span class="icon-plat-qs" data-tip="快捷设置磁贴（单色矢量）" data-i18n-tip="settings.icon.tip_android_qs">
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="icon-qs-path" d=""/></svg>
+                        <span>qing</span>
+                      </span>
+                    </span>
+                    <span class="icon-plat-item">
+                      <span data-i18n="settings.icon.plat_notify">通知栏</span>
+                      <span class="icon-plat-bar light" data-tip="浅色状态栏（单色蒙版）" data-i18n-tip="settings.icon.tip_sb_light">
+                        <svg class="icon-plat-sb-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="icon-qs-path" d=""/></svg>
+                      </span>
+                      <span class="icon-plat-bar dark" data-tip="深色状态栏（单色蒙版）" data-i18n-tip="settings.icon.tip_sb_dark">
+                        <svg class="icon-plat-sb-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="icon-qs-path" d=""/></svg>
+                      </span>
+                    </span>
+                  </div>
+                  <div class="icon-plat-note" id="iconScopeNote" data-i18n="settings.icon.note_default">系统托盘（16px）、通知栏与 QS 磁贴统一使用单色灵鹿剪影并随系统亮/暗自动反色，确保任何背景都清晰可见。</div>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ================= 分类 2：界面与交互 ================= -->
@@ -4486,6 +4538,34 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   </div>
 </div>
 
+<div class="bpdlgmask" id="iconCustomDlg">
+  <div class="bpdlg icon-dlg-box" role="dialog" aria-modal="true" aria-labelledby="iconDlgTitle">
+    <div class="bpdlg-h"><span id="iconDlgTitle" data-i18n="settings.icon.dlg_add">添加自定义底色</span><button class="qicon sm dlg-x" id="iconDlgX" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-tip="关闭" data-tip-k="Esc" data-i18n-tip="common.close"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button></div>
+    <div class="bpdlg-b">
+      <div class="icon-dlg-row">
+        <canvas class="icon-dlg-preview" id="icoDlgPreview" width="136" height="136"></canvas>
+        <div class="icon-dlg-fields">
+          <label class="icon-dlg-lbl"><span data-i18n="settings.icon.field_name">名称</span><input class="bpinput" id="iconDlgName" type="text" maxlength="12" placeholder="例如：深海蓝、薄荷" data-i18n-placeholder="settings.icon.field_name_ph" autocomplete="off"></label>
+          <div class="icon-dlg-lbl">
+            <span data-i18n="settings.icon.field_bg">底色</span>
+            <div class="icon-dlg-color-row">
+              <input class="icon-dlg-color-inp" id="iconDlgColor" type="color" value="#0f2540">
+              <input class="bpinput icon-dlg-hex-inp" id="iconDlgHex" type="text" maxlength="7" value="#0F2540" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+          <button class="btn sm" id="iconDlgUseAccent" type="button" data-i18n="settings.icon.use_accent">使用当前主题色</button>
+        </div>
+      </div>
+      <div class="icon-dlg-warn" id="iconDlgWarn" hidden></div>
+    </div>
+    <div class="bpdlg-f">
+      <button class="btn u-mra" id="iconDlgDel" type="button" hidden data-i18n="common.delete">删除</button>
+      <button class="btn" id="iconDlgCancel" type="button" data-i18n="common.cancel">取消</button>
+      <button class="btn primary" id="iconDlgSave" type="button" data-i18n="settings.icon.save_apply">保存并应用</button>
+    </div>
+  </div>
+</div>
+
 
 <script src="/web/js/rules_mirror.js"></script>
 
@@ -4551,5 +4631,6 @@ window.QApp = {
 <script src="/web/js/rest_response.js"></script>
 <script src="/web/js/rest_ws.js"></script>
 <script src="/web/js/rest_sidebar.js"></script>
+<script src="/web/js/app_icon_settings.js"></script>
 </body>
 </html>

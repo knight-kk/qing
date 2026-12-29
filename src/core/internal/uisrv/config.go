@@ -34,6 +34,13 @@ const (
 	defaultFlowBytesBudget int64 = 512 * 1024 * 1024
 )
 
+// CustomIconItem 是用户保存的自定义灵鹿图标底色项。
+type CustomIconItem struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Bg   string `json:"bg"`
+}
+
 // Config 是运行时可调整的代理配置。
 type Config struct {
 	ProxyType      string `json:"proxyType"`                // http | socks5
@@ -44,6 +51,8 @@ type Config struct {
 	Theme          string `json:"theme"`                    // dark | light | system（用户选择的模式）
 	EffectiveTheme string `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
 	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
+	IconBg         string `json:"iconBg,omitempty"`         // 灵鹿图标底色 #rrggbb（空=默认瓷白 #ffffff）
+	CustomIcons    []CustomIconItem `json:"customIcons,omitempty"` // 用户命名的自定义图标底色（上限 24）
 	Locale         string `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
 	Capturing      bool   `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
 
@@ -747,6 +756,12 @@ func (a *Server) loadConfig() {
 		} else {
 			a.accentExplicit = false
 		}
+	}
+	if norm, ok := NormalizeAccentHex(saved.IconBg); ok {
+		a.cfg.IconBg = norm
+	}
+	if len(saved.CustomIcons) > 0 {
+		a.cfg.CustomIcons = sanitizeCustomIcons(saved.CustomIcons)
 	}
 	if saved.Locale != "" {
 		a.cfg.Locale = saved.Locale

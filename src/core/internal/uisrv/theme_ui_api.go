@@ -13,6 +13,7 @@ import (
 	"qing/core/internal/sysops"
 	"qing/core/internal/sysproc"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -332,8 +333,99 @@ const (
 	// DefaultAccentHex 是全新安装的默认主题强调色（清透天空蓝）。
 	DefaultAccentHex = "#38bdf8"
 	// LegacyAccentHex 是历史版本默认强调色（琥珀黄），用于老用户无感保留。
-	LegacyAccentHex = "#fcb334"
+	LegacyAccentHex  = "#fcb334"
+	DefaultIconBgHex = "#ffffff"
+	maxCustomIcons   = 24
+	maxIconNameRunes = 12
 )
+
+func trimIconName(name, fallbackHex string) string {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return strings.ToUpper(fallbackHex)
+	}
+	r := []rune(s)
+	if len(r) > maxIconNameRunes {
+		return string(r[:maxIconNameRunes])
+	}
+	return s
+}
+
+func sanitizeCustomIcons(raw []CustomIconItem) []CustomIconItem {
+	out := make([]CustomIconItem, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, it := range raw {
+		if len(out) >= maxCustomIcons {
+			break
+		}
+		norm, ok := NormalizeAccentHex(it.Bg)
+		if !ok {
+			continue
+		}
+		id := strings.TrimSpace(it.ID)
+		if id == "" {
+			id = "ic_" + strings.TrimPrefix(norm, "#")
+		}
+		base := id
+		for n := 2; ; n++ {
+			if _, dup := seen[id]; !dup {
+				break
+			}
+			id = base + "_" + strconv.Itoa(n)
+		}
+		seen[id] = struct{}{}
+		out = append(out, CustomIconItem{
+			ID:   id,
+			Name: trimIconName(it.Name, norm),
+			Bg:   norm,
+		})
+	}
+	return out
+}
+
+func validateCustomIcons(raw []CustomIconItem) ([]CustomIconItem, string, string) {
+	if len(raw) > maxCustomIcons {
+		return nil, "TOO_MANY_CUSTOM_ICONS", "too many custom icons"
+	}
+	out := make([]CustomIconItem, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, it := range raw {
+		norm, ok := NormalizeAccentHex(it.Bg)
+		if !ok {
+			return nil, "INVALID_ICON_BG", "invalid icon background color"
+		}
+		id := strings.TrimSpace(it.ID)
+		if id == "" {
+			id = "ic_" + strings.TrimPrefix(norm, "#")
+		}
+		base := id
+		for n := 2; ; n++ {
+			if _, dup := seen[id]; !dup {
+				break
+			}
+			id = base + "_" + strconv.Itoa(n)
+		}
+		seen[id] = struct{}{}
+		out = append(out, CustomIconItem{
+			ID:   id,
+			Name: trimIconName(it.Name, norm),
+			Bg:   norm,
+		})
+	}
+	return out, "", ""
+}
+
+func (a *Server) iconState() (string, []CustomIconItem) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	bg := DefaultIconBgHex
+	if norm, ok := NormalizeAccentHex(a.cfg.IconBg); ok {
+		bg = norm
+	}
+	items := make([]CustomIconItem, len(a.cfg.CustomIcons))
+	copy(items, a.cfg.CustomIcons)
+	return bg, items
+}
 
 // NormalizeAccentHex 把 #rgb / #rrggbb（允许省略 #）规范化为小写 #rrggbb。
 func NormalizeAccentHex(raw string) (string, bool) {
@@ -628,6 +720,7 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			effective = ResolveThemeMode(mode)
 		}
 		accent, explicit, legacy := a.accentSSRState()
+		iconBg, customIcons := a.iconState()
 		// 兼容老前端：theme 始终是实际生效的明暗值
 		writeJSON(w, 200, map[string]any{
 			"theme":          effective,
@@ -635,12 +728,16 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			"accent":         accent,
 			"accentExplicit": explicit,
 			"legacyConfig":   legacy,
+			"iconBg":         iconBg,
+			"customIcons":    customIcons,
 		})
 	case http.MethodPost:
 		var in struct {
-			Theme  *string `json:"theme"`  // 实际生效值（dark|light），可选
-			Mode   *string `json:"mode"`   // 用户模式（dark|light|system），可选
-			Accent *string `json:"accent"` // 强调色 #rgb/#rrggbb，可选（局部更新）
+			Theme       *string           `json:"theme"`       // 实际生效值（dark|light），可选
+			Mode        *string           `json:"mode"`        // 用户模式（dark|light|system），可选
+			Accent      *string           `json:"accent"`      // 强调色 #rgb/#rrggbb，可选（局部更新）
+			IconBg      *string           `json:"iconBg"`      // 灵鹿图标底色 #rgb/#rrggbb，可选（空字符串恢复默认瓷白）
+			CustomIcons *[]CustomIconItem `json:"customIcons"` // 用户保存的自定义图标底色列表，可选
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, i18n.ErrorPayload(a.RequestLocale(r), "INVALID_JSON", i18n.KeyErrInvalidJson))
@@ -648,6 +745,8 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 		}
 		hasThemeUpdate := in.Mode != nil || in.Theme != nil
 		hasAccentUpdate := in.Accent != nil
+		hasIconBgUpdate := in.IconBg != nil
+		hasCustomIconsUpdate := in.CustomIcons != nil
 		var nextAccent string
 		if hasAccentUpdate {
 			norm, ok := NormalizeAccentHex(*in.Accent)
@@ -656,6 +755,29 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			nextAccent = norm
+		}
+		var nextIconBg string
+		if hasIconBgUpdate {
+			rawBg := strings.TrimSpace(*in.IconBg)
+			if rawBg == "" {
+				nextIconBg = DefaultIconBgHex
+			} else {
+				norm, ok := NormalizeAccentHex(rawBg)
+				if !ok {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": "INVALID_ICON_BG", "error": "invalid icon background color"})
+					return
+				}
+				nextIconBg = norm
+			}
+		}
+		var nextCustomIcons []CustomIconItem
+		if hasCustomIconsUpdate {
+			validated, errCode, errMsg := validateCustomIcons(*in.CustomIcons)
+			if errCode != "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": errCode, "error": errMsg})
+				return
+			}
+			nextCustomIcons = validated
 		}
 		var effective, mode string
 		if hasThemeUpdate {
@@ -696,8 +818,18 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			a.cfg.Accent = nextAccent
 			a.accentExplicit = true
 		}
+		if hasIconBgUpdate {
+			if nextIconBg == DefaultIconBgHex {
+				a.cfg.IconBg = ""
+			} else {
+				a.cfg.IconBg = nextIconBg
+			}
+		}
+		if hasCustomIconsUpdate {
+			a.cfg.CustomIcons = nextCustomIcons
+		}
 		a.cfgMu.Unlock()
-		if hasThemeUpdate || hasAccentUpdate {
+		if hasThemeUpdate || hasAccentUpdate || hasIconBgUpdate || hasCustomIconsUpdate {
 			a.saveConfig()
 		}
 		if hasThemeUpdate {
@@ -705,6 +837,7 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			a.notifyTheme(effective)
 		}
 		accent, explicit, legacy := a.accentSSRState()
+		iconBg, customIcons := a.iconState()
 		writeJSON(w, 200, map[string]any{
 			"ok":             true,
 			"theme":          effective,
@@ -712,6 +845,8 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			"accent":         accent,
 			"accentExplicit": explicit,
 			"legacyConfig":   legacy,
+			"iconBg":         iconBg,
+			"customIcons":    customIcons,
 		})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

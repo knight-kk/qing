@@ -849,6 +849,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceCustomAccentTitle => 'Custom Accent Color (HEX)';
 
   @override
+  String get appearanceIconBadge => 'Default';
+
+  @override
+  String get appearanceIconDesc =>
+      'Android launcher icons are static build-time resources and default to the porcelain relief stag. Status bar notifications and the Quick Settings tile use a monochrome vector icon that adapts automatically to light and dark system themes.';
+
+  @override
+  String get appearanceIconName => 'Stag · Porcelain';
+
+  @override
+  String get appearanceIconQsPreview => 'Quick tile';
+
+  @override
+  String get appearanceIconTitle => 'App icon';
+
+  @override
   String get appearanceLanguage => 'Language';
 
   @override

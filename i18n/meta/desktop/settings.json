@@ -53,6 +53,102 @@
   "desktop.settings.hcc_pwd_ph": {
     "desc": "按域名证书口令占位"
   },
+  "desktop.settings.icon.custom_btn": {
+    "desc": "添加自定义图标底色卡片标签"
+  },
+  "desktop.settings.icon.custom_btn_aria": {
+    "desc": "添加自定义图标底色按钮无障碍标签"
+  },
+  "desktop.settings.icon.custom_seq": {
+    "desc": "新建自定义底色默认序号名称"
+  },
+  "desktop.settings.icon.default_name": {
+    "desc": "默认白色瓷白图标预设名称"
+  },
+  "desktop.settings.icon.default_suffix": {
+    "desc": "当前选中默认图标时的右侧状态标签"
+  },
+  "desktop.settings.icon.deleted_toast": {
+    "desc": "删除自定义图标底色后的轻提示"
+  },
+  "desktop.settings.icon.desc": {
+    "desc": "应用图标底色设置项说明"
+  },
+  "desktop.settings.icon.dlg_add": {
+    "desc": "新建自定义图标底色弹窗标题"
+  },
+  "desktop.settings.icon.dlg_edit": {
+    "desc": "编辑自定义图标底色弹窗标题"
+  },
+  "desktop.settings.icon.edit_aria": {
+    "desc": "编辑已保存自定义图标底色按钮无障碍标签"
+  },
+  "desktop.settings.icon.err_hex": {
+    "desc": "非法十六进制颜色校验提示"
+  },
+  "desktop.settings.icon.err_limit": {
+    "desc": "自定义图标底色数量达上限提示"
+  },
+  "desktop.settings.icon.err_save": {
+    "desc": "保存图标底色配置失败提示"
+  },
+  "desktop.settings.icon.field_bg": {
+    "desc": "自定义图标底色弹窗的底色字段标签"
+  },
+  "desktop.settings.icon.field_name": {
+    "desc": "自定义图标底色弹窗的名称字段标签"
+  },
+  "desktop.settings.icon.field_name_ph": {
+    "desc": "自定义图标底色名称输入框占位提示"
+  },
+  "desktop.settings.icon.group_title": {
+    "desc": "设置页外观分类下的应用图标分组标题"
+  },
+  "desktop.settings.icon.list_aria": {
+    "desc": "图标底色卡片列表无障碍标签"
+  },
+  "desktop.settings.icon.note_custom": {
+    "desc": "自定义底色下的多端说明文案"
+  },
+  "desktop.settings.icon.note_default": {
+    "desc": "默认瓷白图标下的多端说明文案"
+  },
+  "desktop.settings.icon.plat_notify": {
+    "desc": "多端预览条中的通知栏标签"
+  },
+  "desktop.settings.icon.preview_aria": {
+    "desc": "多端效果预览条无障碍标签"
+  },
+  "desktop.settings.icon.save_apply": {
+    "desc": "自定义图标底色弹窗确认保存按钮文案"
+  },
+  "desktop.settings.icon.saved_toast": {
+    "desc": "保存并应用图标底色后的轻提示"
+  },
+  "desktop.settings.icon.tip_android_qs": {
+    "desc": "Android QS 磁贴单色预览提示"
+  },
+  "desktop.settings.icon.tip_android_round": {
+    "desc": "Android 圆形自适应图标预览提示"
+  },
+  "desktop.settings.icon.tip_sb_dark": {
+    "desc": "深色状态栏单色图标预览提示"
+  },
+  "desktop.settings.icon.tip_sb_light": {
+    "desc": "浅色状态栏单色图标预览提示"
+  },
+  "desktop.settings.icon.tip_tb_dark": {
+    "desc": "深色任务栏与托盘预览提示"
+  },
+  "desktop.settings.icon.tip_tb_light": {
+    "desc": "浅色任务栏与托盘预览提示"
+  },
+  "desktop.settings.icon.title": {
+    "desc": "应用图标底色设置项标题"
+  },
+  "desktop.settings.icon.use_accent": {
+    "desc": "一键填入当前主题强调色按钮文案"
+  },
   "desktop.settings.invalid_number": {
     "desc": "请输入有效的数值提示"
   },

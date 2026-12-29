@@ -836,6 +836,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get appearanceCustomAccentTitle => 'カスタムアクセント色 (HEX)';
 
   @override
+  String get appearanceIconBadge => '既定';
+
+  @override
+  String get appearanceIconDesc =>
+      'Android のホーム画面アイコンはビルド時の静的リソースであり、既定では白磁レリーフのシカを使用します。通知バーとクイック設定タイルは単色ベクターアイコンを使用し、システムの明暗テーマに自動適応します。';
+
+  @override
+  String get appearanceIconName => 'シカ・白磁';
+
+  @override
+  String get appearanceIconQsPreview => 'クイックタイル';
+
+  @override
+  String get appearanceIconTitle => 'アプリアイコン';
+
+  @override
   String get appearanceLanguage => '言語';
 
   @override
