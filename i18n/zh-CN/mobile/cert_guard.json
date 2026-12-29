@@ -3,6 +3,8 @@
   "mobile.cert_guard.act_module_flash_sub": "安装 qing-cert-magisk 模块，重启一次后永久生效并支持多证书共存",
   "mobile.cert_guard.act_module_hot_add": "热追加系统证书到模块",
   "mobile.cert_guard.act_module_hot_add_sub": "免重启立即写入系统信任库，支持本机与多台桌面端证书共存",
+  "mobile.cert_guard.act_module_reapply": "重新热应用证书模块",
+  "mobile.cert_guard.act_module_reapply_sub": "无需重启，立即重新挂载模块内已有证书到系统信任库",
   "mobile.cert_guard.act_module_upgrade": "升级证书模块并追加系统证书",
   "mobile.cert_guard.act_reboot": "重启设备使模块生效",
   "mobile.cert_guard.act_reboot_sub": "重启后证书模块自动挂载，无需再次安装",

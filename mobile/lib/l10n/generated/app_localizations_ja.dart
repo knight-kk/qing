@@ -295,6 +295,30 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aboutCheckFailedTitle => '更新確認失敗';
 
   @override
+  String get aboutCheckInterval12h => '12 時間ごと';
+
+  @override
+  String get aboutCheckInterval168h => '7 日ごと（毎週）';
+
+  @override
+  String get aboutCheckInterval1h => '1 時間ごと';
+
+  @override
+  String get aboutCheckInterval24h => '24 時間ごと（毎日）';
+
+  @override
+  String get aboutCheckInterval6h => '6 時間ごと';
+
+  @override
+  String get aboutCheckInterval72h => '3 日ごと';
+
+  @override
+  String get aboutCheckIntervalSub => '起動時や復帰時にバックグラウンドで更新を確認する頻度を設定します';
+
+  @override
+  String get aboutCheckIntervalTitle => '自動確認の間隔';
+
+  @override
   String get aboutCheckUpdates => '更新を確認';
 
   @override
@@ -601,6 +625,28 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get aboutPrivacyTitle => 'プライバシーとコンプライアンス';
+
+  @override
+  String aboutPromptCurVer(Object ver) {
+    return '現在のバージョン $ver';
+  }
+
+  @override
+  String aboutPromptCurVerBuild(Object ver, Object code) {
+    return '現在のバージョン $ver（ビルド $code）';
+  }
+
+  @override
+  String get aboutPromptDownloadBtn => 'アップデートをダウンロード';
+
+  @override
+  String get aboutPromptLaterBtn => 'あとで';
+
+  @override
+  String get aboutPromptReleasesBtn => 'Releases を開く';
+
+  @override
+  String get aboutPromptSkipBtn => 'このバージョンをスキップ';
 
   @override
   String get aboutRateLimited => 'レート制限';
@@ -2333,6 +2379,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certActiveAddrBadge => '有効';
 
   @override
+  String get certAddToModuleTempBtn => 'モジュール追加＋一時適用';
+
+  @override
   String certAddrCopiedToast(Object addr) {
     return 'アドレスをコピーしました: $addr';
   }
@@ -2341,10 +2390,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certAppendToModuleBtn => 'モジュールへ追加（永続）';
 
   @override
+  String get certBadgeInactiveMount => '未マウント';
+
+  @override
   String get certBadgeModule => 'モジュール';
 
   @override
   String get certBadgeNotInstalled => '未導入';
+
+  @override
+  String get certBadgePendingReboot => '再起動待ち';
 
   @override
   String get certBadgeSystem => 'システム';
@@ -2396,6 +2451,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certDeletedOne => '証明書を削除しました';
+
+  @override
+  String get certDeskModulePendingPermanent => 'モジュール追加済 · 再起動で恒久化';
 
   @override
   String get certDetailsSubHint => '指紋確認やモジュール内証明書の管理';
@@ -2823,6 +2881,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'システム信頼ストアに本端末のルート CA が存在しますが、qing-cert-magisk モジュール外かつ本ツールの今回起動の直接注入記録にもありません（手動または他モジュール由来）。';
 
   @override
+  String get certLocalPendingPermanentNote =>
+      '現在は今回の起動のみ一時的に有効です。本機 CA を含む証明書モジュールは導入済みで、再起動後に自動で恒久化されます。';
+
+  @override
   String get certLocalReady => 'ローカル証明書準備完了';
 
   @override
@@ -2861,7 +2923,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certModuleNotMounted => 'モジュールが存在しますが未マウントです。再起動または再適用してください';
 
   @override
+  String get certModulePendingPermanentTag => 'モジュール導入済 · 再起動で恒久化';
+
+  @override
   String get certModuleRebootHint => 'モジュール書込完了。再起動後に恒久反映されます';
+
+  @override
+  String get certModuleRebootSoftHint =>
+      '証明書モジュールは導入済みで現在もキャプチャ可能です。都合の良い時に再起動すると恒久化されます。';
 
   @override
   String get certNoModuleFrameworkHint =>
@@ -2885,7 +2954,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certOneTapClean => '一括整理';
 
   @override
+  String get certOpt1AddPendingBtn => 'モジュールに追加し今すぐ一時適用（再起動で恒久化）';
+
+  @override
   String get certOpt1Desc => 'qing-cert-magisk により複数 CA が共存。初回再起動後は即時反映されます。';
+
+  @override
+  String get certOpt1DisabledHint =>
+      'モジュールは無効化または削除待ちです。Root マネージャーで再度有効にしてください。';
 
   @override
   String certOpt1FlashBtn(String ver) {
@@ -2894,6 +2970,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certOpt1HotAddBtn => '再起動なしでローカル CA を追加';
+
+  @override
+  String get certOpt1PendingRebootDesc =>
+      '本機 CA を含む証明書モジュールは導入済みで、再起動後に恒久有効になります。今すぐキャプチャする場合は下の「方法2」で一時適用できます。';
+
+  @override
+  String get certOpt1PendingRebootTag => '再起動待ち';
 
   @override
   String get certOpt1Title => '方法 1：証明書モジュール（推奨・共存）';
@@ -3177,6 +3260,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certProgTitleSystemRemove => '直接注入証明書を削除中';
 
   @override
+  String get certReapplyModuleBtn => 'モジュールを再適用';
+
+  @override
   String get certRebootBtn => '再起動';
 
   @override
@@ -3331,6 +3417,13 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get certGuardActModuleHotAddSub =>
       '再起動不要でシステム信頼ストアへ即時反映し、端末と複数デスクトップの証明書が共存します';
+
+  @override
+  String get certGuardActModuleReapply => '証明書モジュールを再適用';
+
+  @override
+  String get certGuardActModuleReapplySub =>
+      '再起動なしでモジュール内の証明書をシステム信頼ストアに再マウントします';
 
   @override
   String get certGuardActModuleUpgrade => 'モジュールを更新してシステム証明書を追加';

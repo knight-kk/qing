@@ -3,6 +3,8 @@
   "mobile.cert_guard.act_module_flash_sub": "Installs qing-cert-magisk for permanent system trust after one reboot, supporting multiple CAs",
   "mobile.cert_guard.act_module_hot_add": "Hot-Add System CA to Module",
   "mobile.cert_guard.act_module_hot_add_sub": "Applies to the system trust store immediately without reboot, coexisting with desktop CAs",
+  "mobile.cert_guard.act_module_reapply": "Re-apply certificate module",
+  "mobile.cert_guard.act_module_reapply_sub": "Remount existing module certificates into the system trust store without rebooting",
   "mobile.cert_guard.act_module_upgrade": "Upgrade Module & Add System CA",
   "mobile.cert_guard.act_reboot": "Reboot to Activate Module",
   "mobile.cert_guard.act_reboot_sub": "The certificate module mounts automatically after reboot with no further setup",

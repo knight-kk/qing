@@ -1462,6 +1462,15 @@ class NativeBridge {
     return Map<String, dynamic>.from(res ?? const {});
   }
 
+  static Future<bool> isNetworkAvailable() async {
+    try {
+      final res = await _ch.invokeMethod<bool>('isNetworkAvailable');
+      return res ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<Map<String, dynamic>> setUpdateConfig({
     required String source,
     String customMirror = '',

@@ -3,6 +3,8 @@
   "mobile.cert_guard.act_module_flash_sub": "qing-cert-magisk 모듈을 설치하여 한 번의 재부팅 후 영구 적용되며 다중 인증서 공존을 지원합니다",
   "mobile.cert_guard.act_module_hot_add": "모듈에 시스템 인증서 즉시 추가",
   "mobile.cert_guard.act_module_hot_add_sub": "재부팅 없이 시스템 신뢰 저장소에 즉시 반영되며 기기 및 여러 데스크톱 인증서와 공존합니다",
+  "mobile.cert_guard.act_module_reapply": "인증서 모듈 다시 적용",
+  "mobile.cert_guard.act_module_reapply_sub": "재부팅 없이 모듈의 기존 인증서를 시스템 신뢰 저장소에 다시 마운트합니다",
   "mobile.cert_guard.act_module_upgrade": "모듈 업그레이드 및 시스템 인증서 추가",
   "mobile.cert_guard.act_reboot": "기기를 재부팅하여 모듈 적용",
   "mobile.cert_guard.act_reboot_sub": "재부팅 후 인증서 모듈이 자동으로 마운트되며 다시 설치할 필요가 없습니다",

@@ -11,6 +11,12 @@
   "mobile.cert_guard.act_module_hot_add_sub": {
     "desc": "热追加/升级模块快捷操作副标题"
   },
+  "mobile.cert_guard.act_module_reapply": {
+    "desc": "Action tile title in missing-cert dialog to re-apply an inactive mounted certificate module"
+  },
+  "mobile.cert_guard.act_module_reapply_sub": {
+    "desc": "Action tile subtitle in missing-cert dialog for re-applying an inactive mounted certificate module"
+  },
   "mobile.cert_guard.act_module_upgrade": {
     "desc": "Root 且模块需升级时的快捷操作标题"
   },

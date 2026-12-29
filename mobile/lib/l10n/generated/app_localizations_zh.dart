@@ -295,6 +295,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutCheckFailedTitle => '检查更新失败';
 
   @override
+  String get aboutCheckInterval12h => '每 12 小时';
+
+  @override
+  String get aboutCheckInterval168h => '每 7 天（每周）';
+
+  @override
+  String get aboutCheckInterval1h => '每 1 小时';
+
+  @override
+  String get aboutCheckInterval24h => '每 24 小时（每天）';
+
+  @override
+  String get aboutCheckInterval6h => '每 6 小时';
+
+  @override
+  String get aboutCheckInterval72h => '每 3 天';
+
+  @override
+  String get aboutCheckIntervalSub => '设置启动或切回前台时的静默检查频率';
+
+  @override
+  String get aboutCheckIntervalTitle => '自动检查间隔';
+
+  @override
   String get aboutCheckUpdates => '检查更新';
 
   @override
@@ -601,6 +625,28 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutPrivacyTitle => '隐私与合规说明';
+
+  @override
+  String aboutPromptCurVer(Object ver) {
+    return '当前版本 $ver';
+  }
+
+  @override
+  String aboutPromptCurVerBuild(Object ver, Object code) {
+    return '当前版本 $ver（构建 $code）';
+  }
+
+  @override
+  String get aboutPromptDownloadBtn => '下载更新';
+
+  @override
+  String get aboutPromptLaterBtn => '稍后';
+
+  @override
+  String get aboutPromptReleasesBtn => '前往 Releases';
+
+  @override
+  String get aboutPromptSkipBtn => '跳过此版本';
 
   @override
   String get aboutRateLimited => '请求频率受限';
@@ -2329,6 +2375,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certActiveAddrBadge => '活跃';
 
   @override
+  String get certAddToModuleTempBtn => '加入模块并临时生效';
+
+  @override
   String certAddrCopiedToast(Object addr) {
     return '已复制地址：$addr';
   }
@@ -2337,10 +2386,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certAppendToModuleBtn => '加入证书模块（永久）';
 
   @override
+  String get certBadgeInactiveMount => '未挂载';
+
+  @override
   String get certBadgeModule => '模块生效';
 
   @override
   String get certBadgeNotInstalled => '未安装';
+
+  @override
+  String get certBadgePendingReboot => '待重启生效';
 
   @override
   String get certBadgeSystem => '系统生效';
@@ -2392,6 +2447,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certDeletedOne => '已删除证书';
+
+  @override
+  String get certDeskModulePendingPermanent => '已加入模块 · 重启后转永久';
 
   @override
   String get certDetailsSubHint => '查看指纹或管理模块内全部证书';
@@ -2812,6 +2870,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '系统信任库已命中本机根 CA，但不在 qing-cert-magisk 模块内，也不是本工具本次开机直装记录（可能来自手动导入或第三方模块）。';
 
   @override
+  String get certLocalPendingPermanentNote =>
+      '当前由本次开机系统证书临时生效，证书模块已刷入并包含本机 CA，重启设备后自动转为永久生效。';
+
+  @override
   String get certLocalReady => '本机独立证书已就绪';
 
   @override
@@ -2851,7 +2913,13 @@ class AppLocalizationsZh extends AppLocalizations {
       '检测到证书模块目录已存在，但当前系统信任库未挂载生效。请重启设备或点击下方按钮重新热应用。';
 
   @override
+  String get certModulePendingPermanentTag => '模块已刷入 · 重启后转永久';
+
+  @override
   String get certModuleRebootHint => '证书模块已刷入，重启设备后即可永久生效。';
+
+  @override
+  String get certModuleRebootSoftHint => '证书模块已刷入，当前仍可正常抓包；方便时重启设备即可转为永久生效。';
 
   @override
   String get certNoModuleFrameworkHint =>
@@ -2875,8 +2943,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certOneTapClean => '一键清理';
 
   @override
+  String get certOpt1AddPendingBtn => '加入模块并临时生效（重启后转永久）';
+
+  @override
   String get certOpt1Desc =>
       '基于与桌面端一致的 qing-cert-magisk 证书模块，支持同时共存手机独立 CA 与多台桌面端根 CA；刷入重启一次后，后续增删证书全部免重启热生效。';
+
+  @override
+  String get certOpt1DisabledHint => '模块当前已被禁用或待卸载，请先在 Root 管理器中重新启用。';
 
   @override
   String certOpt1FlashBtn(String ver) {
@@ -2885,6 +2959,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certOpt1HotAddBtn => '免重启热追加本机 CA 到模块（不影响桌面端证书）';
+
+  @override
+  String get certOpt1PendingRebootDesc =>
+      '证书模块已刷入并包含本机独立 CA，重启设备后即可永久生效；如需立刻抓包，可先使用下方「方案二」本次开机临时直装。';
+
+  @override
+  String get certOpt1PendingRebootTag => '待重启生效';
 
   @override
   String get certOpt1Title => '方案一：证书模块（推荐 · 多证书共存）';
@@ -3169,6 +3250,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certProgTitleSystemRemove => '正在移除直装证书';
 
   @override
+  String get certReapplyModuleBtn => '重新热应用模块';
+
+  @override
   String get certRebootBtn => '重启';
 
   @override
@@ -3321,6 +3405,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certGuardActModuleHotAddSub => '免重启立即写入系统信任库，支持本机与多台桌面端证书共存';
+
+  @override
+  String get certGuardActModuleReapply => '重新热应用证书模块';
+
+  @override
+  String get certGuardActModuleReapplySub => '无需重启，立即重新挂载模块内已有证书到系统信任库';
 
   @override
   String get certGuardActModuleUpgrade => '升级证书模块并追加系统证书';
@@ -9249,6 +9339,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get aboutCheckFailedTitle => '檢查更新失敗';
 
   @override
+  String get aboutCheckInterval12h => '每 12 小時';
+
+  @override
+  String get aboutCheckInterval168h => '每 7 天（每週）';
+
+  @override
+  String get aboutCheckInterval1h => '每 1 小時';
+
+  @override
+  String get aboutCheckInterval24h => '每 24 小時（每天）';
+
+  @override
+  String get aboutCheckInterval6h => '每 6 小時';
+
+  @override
+  String get aboutCheckInterval72h => '每 3 天';
+
+  @override
+  String get aboutCheckIntervalSub => '設定啟動或切回前臺時的靜默檢查頻率';
+
+  @override
+  String get aboutCheckIntervalTitle => '自動檢查間隔';
+
+  @override
   String get aboutCheckUpdates => '檢查更新';
 
   @override
@@ -9555,6 +9669,28 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get aboutPrivacyTitle => '隱私與合規說明';
+
+  @override
+  String aboutPromptCurVer(Object ver) {
+    return '目前版本 $ver';
+  }
+
+  @override
+  String aboutPromptCurVerBuild(Object ver, Object code) {
+    return '目前版本 $ver（構建 $code）';
+  }
+
+  @override
+  String get aboutPromptDownloadBtn => '下載更新';
+
+  @override
+  String get aboutPromptLaterBtn => '稍後';
+
+  @override
+  String get aboutPromptReleasesBtn => '前往 Releases';
+
+  @override
+  String get aboutPromptSkipBtn => '略過此版本';
 
   @override
   String get aboutRateLimited => '請求頻率受限';
@@ -11283,6 +11419,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certActiveAddrBadge => '使用中';
 
   @override
+  String get certAddToModuleTempBtn => '加入模組並臨時生效';
+
+  @override
   String certAddrCopiedToast(Object addr) {
     return '已複製位址：$addr';
   }
@@ -11291,10 +11430,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certAppendToModuleBtn => '加入憑證模組（永久）';
 
   @override
+  String get certBadgeInactiveMount => '未掛載';
+
+  @override
   String get certBadgeModule => '模組生效';
 
   @override
   String get certBadgeNotInstalled => '未安裝';
+
+  @override
+  String get certBadgePendingReboot => '待重啟生效';
 
   @override
   String get certBadgeSystem => '系統生效';
@@ -11346,6 +11491,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certDeletedOne => '已刪除憑證';
+
+  @override
+  String get certDeskModulePendingPermanent => '已加入模組 · 重啟後轉永久';
 
   @override
   String get certDetailsSubHint => '檢視指紋或管理模組內全部憑證';
@@ -11764,6 +11912,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '系統信任庫已命中本機根 CA，但不在 qing-cert-magisk 模組內，也不是本工具本次開機直裝記錄（可能來自手動匯入或第三方模組）。';
 
   @override
+  String get certLocalPendingPermanentNote =>
+      '目前由本次開機系統憑證臨時生效，憑證模組已刷入並包含本機 CA，重啟裝置後自動轉為永久生效。';
+
+  @override
   String get certLocalReady => '本機獨立憑證已就緒';
 
   @override
@@ -11803,7 +11955,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '偵測到憑證模組目錄已存在，但目前系統信任庫未掛載生效。請重啟裝置或點擊下方按鈕重新熱套用。';
 
   @override
+  String get certModulePendingPermanentTag => '模組已刷入 · 重啟後轉永久';
+
+  @override
   String get certModuleRebootHint => '憑證模組已刷入，重啟裝置後即可永久生效。';
+
+  @override
+  String get certModuleRebootSoftHint => '憑證模組已刷入，目前仍可正常抓包；方便時重啟裝置即可轉為永久生效。';
 
   @override
   String get certNoModuleFrameworkHint =>
@@ -11827,8 +11985,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certOneTapClean => '一鍵清理';
 
   @override
+  String get certOpt1AddPendingBtn => '加入模組並臨時生效（重啟後轉永久）';
+
+  @override
   String get certOpt1Desc =>
       '基於與桌面端一致的 qing-cert-magisk 憑證模組，支援同時共存手機獨立 CA 與多台桌面端根 CA；刷入重啟一次後，後續增刪憑證全部免重啟熱生效。';
+
+  @override
+  String get certOpt1DisabledHint => '模組目前已被停用或待解除安裝，請先在 Root 管理器中重新啟用。';
 
   @override
   String certOpt1FlashBtn(String ver) {
@@ -11837,6 +12001,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certOpt1HotAddBtn => '免重啟熱追加本機 CA 到模組（不影響桌面端憑證）';
+
+  @override
+  String get certOpt1PendingRebootDesc =>
+      '憑證模組已刷入並包含本機獨立 CA，重啟裝置後即可永久生效；如需立刻抓包，可先使用下方「方案二」本次開機臨時直裝。';
+
+  @override
+  String get certOpt1PendingRebootTag => '待重啟生效';
 
   @override
   String get certOpt1Title => '方案一：憑證模組（推薦 · 多憑證共存）';
@@ -12121,6 +12292,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certProgTitleSystemRemove => '正在移除直裝憑證';
 
   @override
+  String get certReapplyModuleBtn => '重新熱應用模組';
+
+  @override
   String get certRebootBtn => '重啟';
 
   @override
@@ -12273,6 +12447,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certGuardActModuleHotAddSub => '免重啟立即寫入系統信任庫，支援本機與多臺桌面端憑證共存';
+
+  @override
+  String get certGuardActModuleReapply => '重新熱應用憑證模組';
+
+  @override
+  String get certGuardActModuleReapplySub => '無需重啟，立即重新掛載模組內已有憑證到系統信任庫';
 
   @override
   String get certGuardActModuleUpgrade => '升級憑證模組並追加系統憑證';

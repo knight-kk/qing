@@ -3,6 +3,8 @@
   "mobile.cert_guard.act_module_flash_sub": "qing-cert-magisk を導入し、1回の再起動後に永続適用・複数証明書の共存に対応します",
   "mobile.cert_guard.act_module_hot_add": "モジュールへシステム証明書を即時追加",
   "mobile.cert_guard.act_module_hot_add_sub": "再起動不要でシステム信頼ストアへ即時反映し、端末と複数デスクトップの証明書が共存します",
+  "mobile.cert_guard.act_module_reapply": "証明書モジュールを再適用",
+  "mobile.cert_guard.act_module_reapply_sub": "再起動なしでモジュール内の証明書をシステム信頼ストアに再マウントします",
   "mobile.cert_guard.act_module_upgrade": "モジュールを更新してシステム証明書を追加",
   "mobile.cert_guard.act_reboot": "端末を再起動してモジュールを有効化",
   "mobile.cert_guard.act_reboot_sub": "再起動後に証明書モジュールが自動でマウントされ、再インストールは不要です",

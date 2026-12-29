@@ -575,6 +575,49 @@ void main() {
         },
       );
       expect(pendRes?.action, MissingCertDialogAction.cancel);
+
+      var reapplyAction = '';
+      const inactiveEval = CertStartEvaluation(
+        shouldPrompt: true,
+        kind: CertStartPromptKind.inactiveMount,
+        hasRoot: true,
+        rootFramework: 'ksu',
+        moduleInstalled: true,
+        targetInModule: true,
+        moduleState: 'inactive_mount',
+        release: '15',
+      );
+      final inactiveRes = await openDialogHarness(
+        tester,
+        eval: inactiveEval,
+        bridge: MissingCertDialogBridge(
+          certModuleAction: ({required action, forceReinstall = false}) async {
+            reapplyAction = action;
+            return {'ok': true, 'message': '已重新热应用证书模块并挂载生效'};
+          },
+          getCertStatus: () async => const CertStatus(
+            caExists: true,
+            sha256: 'AA:BB',
+            hasRoot: true,
+            moduleInstalled: true,
+            moduleState: 'active',
+            currentCAInModule: true,
+            systemInstalled: true,
+            effectiveInstalled: true,
+            effectiveVia: 'module',
+          ),
+        ),
+        interact: (tester) async {
+          expect(find.text('证书模块尚未挂载生效'), findsOneWidget);
+          expect(find.text('重新热应用证书模块'), findsOneWidget);
+          expect(find.text('重启设备使模块生效'), findsOneWidget);
+          expect(find.text('热追加系统证书到模块'), findsNothing);
+          await tester.tap(find.text('重新热应用证书模块'));
+          await tester.pumpAndSettle();
+        },
+      );
+      expect(reapplyAction, 'reapply');
+      expect(inactiveRes?.action, MissingCertDialogAction.installedAutoStart);
     });
   });
 

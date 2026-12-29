@@ -200,6 +200,86 @@ class _MissingCertGuideDialogState extends State<_MissingCertGuideDialog>
     }
   }
 
+  Future<void> _runModuleReapply() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context) ?? LocaleController.currentL10n;
+    if (widget.useProgressOverlay &&
+        !CertProgressController.instance.guardBusy(context)) {
+      return;
+    }
+    if (widget.useProgressOverlay) {
+      CertProgressController.instance.start(
+        opType: 'hot_update',
+        stage: 'check_root',
+        progress: 0.08,
+      );
+    }
+
+    setState(() {
+      _busy = true;
+      _busyActionId = 'module';
+      _inlineNotice = null;
+      _inlineNoticeIsError = false;
+      _recheckedStillMissing = false;
+    });
+
+    try {
+      final res = await widget.bridge.certModuleAction(
+        action: 'reapply',
+        forceReinstall: false,
+      );
+      final ok = res['ok'] == true;
+      if (ok) {
+        final msg = (res['message'] as String?) ?? l10n.certModOpOk;
+        if (widget.useProgressOverlay) {
+          CertProgressController.instance.finish(ok: true, message: msg);
+        }
+        if (!mounted) return;
+        setState(() {
+          _inlineNotice = msg;
+          _inlineNoticeIsError = false;
+        });
+      } else {
+        final errInfo = resolveCertError(
+          l10n,
+          res,
+          fallbackOpType: 'hot_update',
+        );
+        if (widget.useProgressOverlay) {
+          CertProgressController.instance.finish(ok: false, error: errInfo);
+        }
+        if (!mounted) return;
+        setState(() {
+          _inlineNotice = '${errInfo.title}：${errInfo.hint}';
+          _inlineNoticeIsError = !errInfo.isWarning;
+        });
+      }
+      await _recheckStatus(fromExternalReturn: false);
+    } catch (e) {
+      final errInfo = resolveCertError(
+        l10n,
+        {'error': '$e'},
+        fallbackOpType: 'hot_update',
+      );
+      if (widget.useProgressOverlay) {
+        CertProgressController.instance.finish(ok: false, error: errInfo);
+      }
+      if (mounted) {
+        setState(() {
+          _inlineNotice = '${errInfo.title}: $e';
+          _inlineNoticeIsError = true;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyActionId = null;
+        });
+      }
+    }
+  }
+
   Future<void> _runModuleInstall() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context) ?? LocaleController.currentL10n;
@@ -935,6 +1015,33 @@ class _MissingCertGuideDialogState extends State<_MissingCertGuideDialog>
             disabled: _busy,
             onTap: _runUserCertInstall,
           ),
+      ];
+    }
+
+    if (_eval.kind == CertStartPromptKind.inactiveMount) {
+      return [
+        if (_eval.hasRoot)
+          _QuickActionTile(
+            icon: Icons.sync_rounded,
+            title: l10n.certGuardActModuleReapply,
+            subtitle: l10n.certGuardActModuleReapplySub,
+            recommendedTag: l10n.certGuardRecommendedTag,
+            accent: const Color(0xFFD97706),
+            highlighted: true,
+            busy: _busyActionId == 'module',
+            disabled: _busy,
+            onTap: _runModuleReapply,
+          ),
+        _QuickActionTile(
+          icon: Icons.restart_alt_rounded,
+          title: l10n.certGuardActReboot,
+          subtitle: l10n.certGuardActRebootSub,
+          accent: const Color(0xFF0284C7),
+          highlighted: !_eval.hasRoot,
+          busy: _busyActionId == 'reboot',
+          disabled: _busy,
+          onTap: _runRebootDevice,
+        ),
       ];
     }
 
