@@ -5,8 +5,20 @@
       "web"
     ]
   },
+  "desktop.dv.big_xml_tree": {
+    "desc": "大体积 XML 树形视图手动构建提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.dv.build_json_tree": {
     "desc": "Group 2E-1: 构建 JSON 树",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dv.build_xml_tree": {
+    "desc": "大体积 XML 手动构建树形视图按钮",
     "platforms": [
       "web"
     ]
@@ -205,6 +217,18 @@
   },
   "desktop.dv.show_more_left": {
     "desc": "Group 2E-1: 显示更多（剩余 {n} 项）…",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dv.str_collapse": {
+    "desc": "树形视图超长字符串节点内联收起按钮",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dv.str_expand_all": {
+    "desc": "树形视图超长字符串节点内联展开全部按钮",
     "platforms": [
       "web"
     ]

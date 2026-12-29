@@ -56,6 +56,27 @@
   "desktop.diff.find_tip": {
     "desc": "Find button tooltip in diff toolbar"
   },
+  "desktop.diff.fmt_binary": {
+    "desc": "对比副栏格式徽章：二进制"
+  },
+  "desktop.diff.fmt_form": {
+    "desc": "对比副栏格式徽章：表单"
+  },
+  "desktop.diff.fmt_headers": {
+    "desc": "对比副栏格式徽章：头部"
+  },
+  "desktop.diff.fmt_json": {
+    "desc": "对比副栏格式徽章：JSON"
+  },
+  "desktop.diff.fmt_query": {
+    "desc": "对比副栏格式徽章：查询参数"
+  },
+  "desktop.diff.fmt_raw": {
+    "desc": "对比副栏格式徽章：原文"
+  },
+  "desktop.diff.fmt_text": {
+    "desc": "对比副栏格式徽章：文本"
+  },
   "desktop.diff.hash_diff": {
     "desc": "Digest comparison badge when SHA-256 differs"
   },
@@ -82,6 +103,81 @@
   },
   "desktop.diff.json_fmt_tip": {
     "desc": "Tooltip for JSON format toggle"
+  },
+  "desktop.diff.kv_col_key": {
+    "desc": "键值对比表头：字段名"
+  },
+  "desktop.diff.kv_col_left": {
+    "desc": "键值对比表头：左侧基准值"
+  },
+  "desktop.diff.kv_col_right": {
+    "desc": "键值对比表头：右侧对比值"
+  },
+  "desktop.diff.kv_col_status": {
+    "desc": "键值对比表头：状态"
+  },
+  "desktop.diff.kv_copied_val": {
+    "desc": "复制键值对比字段值后的轻提示"
+  },
+  "desktop.diff.kv_copy_left": {
+    "desc": "键值对比行操作：复制左侧值"
+  },
+  "desktop.diff.kv_copy_right": {
+    "desc": "键值对比行操作：复制右侧值"
+  },
+  "desktop.diff.kv_enc_diff": {
+    "desc": "键值对比编码差异徽章"
+  },
+  "desktop.diff.kv_enc_diff_tip": {
+    "desc": "键值对比编码差异徽章悬停详情"
+  },
+  "desktop.diff.kv_fields_count": {
+    "desc": "键值对比统计文案：差异字段数与总字段数"
+  },
+  "desktop.diff.kv_fmt_mismatch": {
+    "desc": "两侧正文仅一侧为表单时回退行级文本对比的提示横幅"
+  },
+  "desktop.diff.kv_hint": {
+    "desc": "键值对比模式副栏快捷提示"
+  },
+  "desktop.diff.kv_ignore_key": {
+    "desc": "键值对比行操作：忽略该字段"
+  },
+  "desktop.diff.kv_ignored_toast": {
+    "desc": "将字段加入动态噪音忽略列表后的轻提示"
+  },
+  "desktop.diff.kv_missing_val": {
+    "desc": "键值对比中某侧不存在该字段时的占位文案"
+  },
+  "desktop.diff.kv_mode_disabled_tip": {
+    "desc": "键值表格对比模式下禁用并排/行内切换的提示"
+  },
+  "desktop.diff.kv_raw_tip": {
+    "desc": "键值单元格悬停显示原始未解码值的提示"
+  },
+  "desktop.diff.kv_show_all_fields": {
+    "desc": "仅看差异模式下展开全部字段按钮"
+  },
+  "desktop.diff.kv_st_add": {
+    "desc": "键值对比状态徽章：新增"
+  },
+  "desktop.diff.kv_st_del": {
+    "desc": "键值对比状态徽章：删除"
+  },
+  "desktop.diff.kv_st_eq": {
+    "desc": "键值对比状态徽章：一致"
+  },
+  "desktop.diff.kv_st_mod": {
+    "desc": "键值对比状态徽章：变更"
+  },
+  "desktop.diff.kv_st_noise": {
+    "desc": "键值对比状态徽章：动态噪音"
+  },
+  "desktop.diff.kv_unignore_key": {
+    "desc": "键值对比行操作：取消忽略该字段"
+  },
+  "desktop.diff.kv_unignored_toast": {
+    "desc": "将字段移出动态噪音忽略列表后的轻提示"
   },
   "desktop.diff.large_line_only": {
     "desc": "Banner when >256KB disables char-level diff"
@@ -233,6 +329,12 @@
   "desktop.diff.size_label": {
     "desc": "Size label in summary card"
   },
+  "desktop.diff.smart_decode": {
+    "desc": "对比工具栏按钮：智能解码"
+  },
+  "desktop.diff.smart_decode_tip": {
+    "desc": "智能解码按钮悬停提示"
+  },
   "desktop.diff.split": {
     "desc": "Split side-by-side diff view mode"
   },
@@ -283,6 +385,9 @@
   },
   "desktop.diff.tab_overview": {
     "desc": "Overview diff tab"
+  },
+  "desktop.diff.tab_query": {
+    "desc": "会话对比页签：查询参数"
   },
   "desktop.diff.tab_req_body": {
     "desc": "Request body diff tab"

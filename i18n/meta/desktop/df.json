@@ -152,6 +152,24 @@
   "desktop.df.kv_large_clip": {
     "desc": "数值查看浮层超大内容截断预览提示"
   },
+  "desktop.df.kv_resize_h_tip": {
+    "desc": "数值查看浮层底边拖拽悬停提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_resize_se_tip": {
+    "desc": "数值查看浮层右下角拖拽手柄悬停提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_resize_w_tip": {
+    "desc": "数值查看浮层左右拖拽边悬停提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.df.kv_restore": {
     "desc": "数值查看浮层标题栏：从放大态还原到贴格浮层"
   },

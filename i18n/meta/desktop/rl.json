@@ -284,6 +284,33 @@
       "web"
     ]
   },
+  "desktop.rl.mutex_badge_tip": {
+    "desc": "规则互斥文件夹角标悬停提示"
+  },
+  "desktop.rl.mutex_disabled": {
+    "desc": "关闭文件夹互斥模式后的轻提示"
+  },
+  "desktop.rl.mutex_enabled": {
+    "desc": "开启文件夹互斥模式后的轻提示"
+  },
+  "desktop.rl.mutex_enabled_kept": {
+    "desc": "开启互斥模式并自动停用多余规则的轻提示"
+  },
+  "desktop.rl.mutex_move_disabled": {
+    "desc": "移入互斥文件夹时自动停用冲突规则的轻提示"
+  },
+  "desktop.rl.mutex_new_disabled": {
+    "desc": "在已有启用规则的互斥文件夹下新建规则被自动停用的轻提示"
+  },
+  "desktop.rl.mutex_off": {
+    "desc": "右键菜单项：关闭互斥模式"
+  },
+  "desktop.rl.mutex_on": {
+    "desc": "右键菜单项：开启互斥模式"
+  },
+  "desktop.rl.mutex_switched": {
+    "desc": "互斥组内切换启用规则时的轻提示"
+  },
   "desktop.rl.n_folders": {
     "desc": "Group 3A-1: {n} 个文件夹",
     "platforms": [
@@ -379,6 +406,9 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.rl.no_multi_mutex": {
+    "desc": "多选文件夹时禁用互斥切换菜单项的提示"
   },
   "desktop.rl.no_multi_new_rule": {
     "desc": "Group 3A-1: 多选时不支持新建规则",

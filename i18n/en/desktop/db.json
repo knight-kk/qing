@@ -6,6 +6,7 @@
   "desktop.db.empty_paren": "(empty)",
   "desktop.db.fold_collapse": "Collapse",
   "desktop.db.fold_expand": "Expand",
+  "desktop.db.force_view_text": "View as text anyway",
   "desktop.db.full_body_unavail": "Full body unavailable ({msg}); showing cached content",
   "desktop.db.invalid_utf8": "Invalid UTF-8",
   "desktop.db.line_more": "… ({size} on this line; click to expand)",

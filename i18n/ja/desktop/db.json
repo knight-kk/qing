@@ -6,6 +6,7 @@
   "desktop.db.empty_paren": "（空）",
   "desktop.db.fold_collapse": "折りたたむ",
   "desktop.db.fold_expand": "展開",
+  "desktop.db.force_view_text": "テキストとして表示",
   "desktop.db.full_body_unavail": "完全なボディを取得できません（{msg}）。キャッシュ内容を表示中",
   "desktop.db.invalid_utf8": "無効なUTF-8",
   "desktop.db.line_more": "…（この行は計 {size}、クリックで展開）",

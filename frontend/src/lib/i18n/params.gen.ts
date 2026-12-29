@@ -57,6 +57,7 @@ export interface I18nParams {
   'aic.proj_remove_fail': { msg: string | number };
   'aic.pull_upstream_fail': { msg: string | number };
   'aic.q_prefix': { q: string | number };
+  'aic.regen_title_fail': { msg: string | number };
   'aic.remove_proj_cfm': { name: string | number };
   'aic.selected_n_flows': { n: string | number };
   'aic.show_more_n': { n: string | number };
@@ -300,6 +301,12 @@ export interface I18nParams {
   'diff.collapsed_lines': { n: string | number };
   'diff.hex_preview_title': { n: string | number };
   'diff.hunks_count': { hunks: string | number };
+  'diff.kv_enc_diff_tip': { l: string | number; r: string | number };
+  'diff.kv_fields_count': { diff: string | number; total: string | number };
+  'diff.kv_ignored_toast': { k: string | number };
+  'diff.kv_raw_tip': { raw: string | number };
+  'diff.kv_show_all_fields': { n: string | number };
+  'diff.kv_unignored_toast': { k: string | number };
   'diff.noise_ignored_badge': { n: string | number };
   'diff.picker_empty_relax_hint': { n: string | number };
   'diff.show_all_lines': { n: string | number };
@@ -339,6 +346,7 @@ export interface I18nParams {
   'ds.tab_cnt_trailers': { n: string | number };
   'ds.tls_chain_len': { n: string | number };
   'dv.big_json_tree': { mb: string | number };
+  'dv.big_xml_tree': { mb: string | number };
   'dv.copied_decode_res': { title: string | number };
   'dv.copied_hex_all': { n: string | number };
   'dv.copied_hex_bytes': { n: string | number };
@@ -353,6 +361,7 @@ export interface I18nParams {
   'dv.offset_oor': { max: string | number };
   'dv.sel_lbl_html': { len: string | number };
   'dv.show_more_left': { n: string | number };
+  'dv.str_expand_all': { size: string | number };
   'dw.cbor_fail': { msg: string | number };
   'dw.cbor_req_fail': { msg: string | number };
   'dw.compiled_n_proto': { n: string | number };
@@ -670,6 +679,12 @@ export interface I18nParams {
   'rl.moved_n': { dest: string | number; n: string | number; skip: string | number };
   'rl.moved_skip': { n: string | number };
   'rl.moved_to': { dest: string | number };
+  'rl.mutex_disabled': { name: string | number };
+  'rl.mutex_enabled': { name: string | number };
+  'rl.mutex_enabled_kept': { n: string | number; name: string | number };
+  'rl.mutex_move_disabled': { dest: string | number; n: string | number };
+  'rl.mutex_new_disabled': { dest: string | number };
+  'rl.mutex_switched': { n: string | number; name: string | number };
   'rl.n_folders': { n: string | number };
   'rl.n_rules': { n: string | number };
   'rl.remark_cleared_n': { n: string | number };
@@ -946,7 +961,10 @@ export interface I18nParams {
   'upd.found_new': { ver: string | number };
   'upd.hit_source': { src: string | number };
   'upd.other_pkgs': { n: string | number };
+  'upd.remind_cur_ver': { ver: string | number };
   'upd.save_src_fail': { msg: string | number };
+  'upd.skipped_toast': { ver: string | number };
+  'upd.skipped_ver_title': { ver: string | number };
   'upd.view_cur_pkgs': { n: string | number };
   'win.open_desktop_only': { label: string | number };
   'win.open_failed_msg': { label: string | number; msg: string | number };

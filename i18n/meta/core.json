@@ -2,6 +2,15 @@
   "core.ai.err_parse_config": {
     "desc": "导入跨机配置包时解析 ai.json 失败"
   },
+  "core.ai.image_conv_title": {
+    "desc": "AI 首轮仅发送图片时的默认对话标题",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.ai.vision_fallback_text": {
+    "desc": "当前模型不支持视觉识图时剥离图片降级纯文本重试的流式提示"
+  },
   "core.android.adb_not_found": {
     "desc": "安卓设备检测：无法运行 adb"
   },
@@ -770,6 +779,18 @@
   "core.err.ai_project_path_empty": {
     "desc": "AI 项目目录路径为空"
   },
+  "core.err.ai_task_title_fixed": {
+    "desc": "对定时任务对话调用重新生成标题接口时的错误提示",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.err.ai_title_gen_fail": {
+    "desc": "AI 手动重新生成对话标题失败时的错误提示",
+    "platforms": [
+      "go"
+    ]
+  },
   "core.err.approval_expired": {
     "desc": "该审批已失效",
     "platforms": [
@@ -1211,6 +1232,87 @@
   "core.file.missing_path": {
     "desc": "缺少 path 参数"
   },
+  "core.flow.err_blocked": {
+    "desc": "会话被拦截并附原因"
+  },
+  "core.flow.err_blocked_gw_l7": {
+    "desc": "会话被 L7 网关规则拦截"
+  },
+  "core.flow.err_blocked_gw_l7_block": {
+    "desc": "会话命中 L7 网关屏蔽规则"
+  },
+  "core.flow.err_blocked_gw_l7_inbound": {
+    "desc": "响应命中 L7 入向网关屏蔽或挂起规则"
+  },
+  "core.flow.err_blocked_gw_l7_suspend": {
+    "desc": "会话命中 L7 网关挂起规则"
+  },
+  "core.flow.err_bp_aborted": {
+    "desc": "请求或响应在断点处被用户中止"
+  },
+  "core.flow.err_build_out_req": {
+    "desc": "构造转发给上游的出站请求失败"
+  },
+  "core.flow.err_h2_no_upgrade": {
+    "desc": "HTTP/2 客户端侧不支持 101 协议升级"
+  },
+  "core.flow.err_invalid_target_url": {
+    "desc": "重写或脚本改写后的目标 URL 无效"
+  },
+  "core.flow.err_no_hijack": {
+    "desc": "HTTP ResponseWriter 不支持连接劫持"
+  },
+  "core.flow.err_read_req_body": {
+    "desc": "读取客户端请求体失败"
+  },
+  "core.flow.err_upstream_dial": {
+    "desc": "连接上游服务器失败"
+  },
+  "core.flow.err_upstream_tls": {
+    "desc": "上游 TLS 握手失败"
+  },
+  "core.flow.err_upstream_ws_read": {
+    "desc": "读取上游 WebSocket 握手响应失败"
+  },
+  "core.flow.err_upstream_ws_status": {
+    "desc": "上游拒绝 WebSocket 握手升级"
+  },
+  "core.flow.err_upstream_ws_write": {
+    "desc": "向上游写入 WebSocket 握手请求失败"
+  },
+  "core.flow.err_ws_no_duplex": {
+    "desc": "101 响应体不支持双向读写通道"
+  },
+  "core.flow.gw_act_allow_l4": {
+    "desc": "会话总览网关动作：仅允许（L4）"
+  },
+  "core.flow.gw_act_block_l4": {
+    "desc": "会话总览网关动作：屏蔽（L4）"
+  },
+  "core.flow.gw_in_block": {
+    "desc": "入向网关动作标签：屏蔽（入）"
+  },
+  "core.flow.gw_in_suspend": {
+    "desc": "入向网关动作标签：挂起（入）"
+  },
+  "core.flow.gw_l4_block_hit": {
+    "desc": "命中 L4 网关屏蔽规则"
+  },
+  "core.flow.gw_l4_block_named": {
+    "desc": "命中具名 L4 网关屏蔽规则"
+  },
+  "core.flow.gw_l4_block_plain": {
+    "desc": "命中未命名 L4 网关屏蔽规则"
+  },
+  "core.flow.gw_l4_not_allowed": {
+    "desc": "未命中 L4 网关仅允许名单"
+  },
+  "core.flow.note_map_local_ws": {
+    "desc": "命中本地文件映射但请求为 WebSocket 升级时的备注"
+  },
+  "core.flow.status_map_local_ws": {
+    "desc": "本地文件映射不能用于 WebSocket 升级的状态文案"
+  },
   "core.flows.invalid_json_err": {
     "desc": "请求体不是合法 JSON（含详细错误）"
   },
@@ -1237,6 +1339,24 @@
   },
   "core.flt.unnamed": {
     "desc": "规则默认名称：未命名"
+  },
+  "core.grpc.err_decompress": {
+    "desc": "gRPC 帧解压失败错误文案"
+  },
+  "core.grpc.err_frame_truncated": {
+    "desc": "gRPC 单帧数据不完整被截断的错误文案"
+  },
+  "core.grpc.err_schema_decode": {
+    "desc": "按指定 Protobuf Schema 解码失败错误文案"
+  },
+  "core.grpc.err_wire_parse": {
+    "desc": "Protobuf wire format 解析失败错误文案"
+  },
+  "core.grpc.warn_frame_short": {
+    "desc": "gRPC 帧声明长度大于剩余字节数的告警"
+  },
+  "core.grpc.warn_tail_short": {
+    "desc": "gRPC 正文尾部字节不足 5 字节帧头的告警"
   },
   "core.har.bad_flow_type": {
     "desc": ".flow 文件类型不匹配"
@@ -1354,6 +1474,90 @@
   },
   "core.meta.remark_too_long": {
     "desc": "备注字数超限"
+  },
+  "core.note.bp_req_body_limit": {
+    "desc": "请求体超过断点整读上限未拦截的备注"
+  },
+  "core.note.bp_req_mem_limit": {
+    "desc": "挂起断点占用内存超限导致请求未拦截的备注"
+  },
+  "core.note.bp_resp_mem_limit": {
+    "desc": "挂起断点占用内存超限导致响应体不可编辑的备注"
+  },
+  "core.note.bytes_unit": {
+    "desc": "备注中小于 1KB 的字节数单位"
+  },
+  "core.note.req_body_chunked": {
+    "desc": "请求体分块传输长度未知导致重写未生效的备注"
+  },
+  "core.note.req_body_over_limit": {
+    "desc": "请求体超过记录上限导致重写未生效的备注"
+  },
+  "core.note.resp_body_chunked_limit": {
+    "desc": "分块响应超过记录上限放弃缓冲导致重写与断点未生效的备注"
+  },
+  "core.note.resp_body_chunked_slow": {
+    "desc": "分块响应上游过慢放弃缓冲导致重写与断点未生效的备注"
+  },
+  "core.note.resp_body_over_limit": {
+    "desc": "响应体超过记录上限导致重写与断点未生效的备注"
+  },
+  "core.note.resp_body_stream": {
+    "desc": "响应体为流式类型无法整读导致重写与断点未生效的备注"
+  },
+  "core.note.rw_req_dyn_fail": {
+    "desc": "动态模板替换请求体未应用的备注"
+  },
+  "core.note.rw_req_file_fail": {
+    "desc": "本地文件替换请求体未应用的备注"
+  },
+  "core.note.rw_resp_dyn_fail": {
+    "desc": "动态模板替换响应体未应用的备注"
+  },
+  "core.note.rw_resp_file_fail": {
+    "desc": "本地文件替换响应体未应用的备注"
+  },
+  "core.note.script_req_bad_b64": {
+    "desc": "请求脚本返回非法 base64 正文的备注"
+  },
+  "core.note.script_req_body_stream": {
+    "desc": "请求脚本试图修改流式转发请求体但未生效的备注"
+  },
+  "core.note.script_req_mock_bad_b64": {
+    "desc": "请求脚本构造非法 base64 mock 正文的备注"
+  },
+  "core.note.script_resp_bad_b64": {
+    "desc": "响应脚本返回非法 base64 正文的备注"
+  },
+  "core.note.script_resp_body_stream": {
+    "desc": "响应脚本试图修改流式转发响应体但未生效的备注"
+  },
+  "core.note.tun_fake_ip": {
+    "desc": "命中第三方 TUN/VPN Fake-IP 导致连接异常的排查提示"
+  },
+  "core.note.tun_timeout": {
+    "desc": "上游连接超时且疑似经过本机 TUN/VPN 虚拟网卡的提示"
+  },
+  "core.note.up_cert_untrusted": {
+    "desc": "放行不受信任上游证书时的备注"
+  },
+  "core.note.up_degraded_direct": {
+    "desc": "二级代理熔断冷却期间自动回退直连的备注"
+  },
+  "core.note.up_fallback_direct": {
+    "desc": "二级代理连接失败后当次自动回退直连的备注"
+  },
+  "core.note.up_ip_no_sni": {
+    "desc": "IP 目标且无 SNI 跳过上游域名校验的备注"
+  },
+  "core.note.up_loopback_local_reset": {
+    "desc": "本机请求经本机二级代理转发中断的排查提示"
+  },
+  "core.note.up_loopback_remote_reset": {
+    "desc": "远程设备经本机二级代理转发中断的排查提示"
+  },
+  "core.note.up_stale_retry": {
+    "desc": "上游复用旧连接断开后自动重建重试成功的备注"
   },
   "core.proto.b64_fail": {
     "desc": "rawB64 解码失败"
@@ -2009,6 +2213,36 @@
   "core.th.pick_device": {
     "desc": "限速规则：已选指定设备须至少勾选一台"
   },
+  "core.throttle.err_hung": {
+    "desc": "网络限制无响应且客户端放弃时的错误文案"
+  },
+  "core.throttle.err_loss_drop": {
+    "desc": "网络限制丢包断开连接时的错误文案"
+  },
+  "core.throttle.err_offline_drop": {
+    "desc": "网络限制离线断开连接时的错误文案"
+  },
+  "core.throttle.mode_loss": {
+    "desc": "网络限制模式标签：丢包"
+  },
+  "core.throttle.mode_loss_pct": {
+    "desc": "网络限制模式标签：按百分比丢包"
+  },
+  "core.throttle.mode_offline": {
+    "desc": "网络限制模式标签：离线"
+  },
+  "core.throttle.mode_offline_drop": {
+    "desc": "网络限制模式标签：离线（断开）"
+  },
+  "core.throttle.note_drop": {
+    "desc": "网络限制断开连接时的会话备注"
+  },
+  "core.throttle.note_hung": {
+    "desc": "网络限制无响应时的会话备注"
+  },
+  "core.throttle.unnamed_rule": {
+    "desc": "未命名网络限制规则回退名"
+  },
   "core.tun.adapter_create_fail": {
     "desc": "创建 Wintun 适配器失败"
   },
@@ -2026,6 +2260,78 @@
   },
   "core.tun.wintun_missing": {
     "desc": "Windows TUN 缺少 wintun.dll"
+  },
+  "core.tunnel.ab_reason_cert_reject": {
+    "desc": "自动绕行原因：证书被客户端拒认"
+  },
+  "core.tunnel.ab_reason_close_after_hs": {
+    "desc": "自动绕行原因：TLS 握手后立即断开"
+  },
+  "core.tunnel.ab_reason_parent_wildcard": {
+    "desc": "自动绕行原因：同父域多子域拒认证书自动联动绕行"
+  },
+  "core.tunnel.ab_reason_strikes": {
+    "desc": "自动绕行原因：连续 3 次握手或首包中断"
+  },
+  "core.tunnel.err_cert_reject": {
+    "desc": "TLS 证书被客户端拒认（未开启自动绕行）"
+  },
+  "core.tunnel.err_cert_reject_bypass": {
+    "desc": "TLS 证书被客户端拒认且已加入临时绕行"
+  },
+  "core.tunnel.err_h2c_no_req": {
+    "desc": "h2c 隧道建立但客户端未发送 HTTP/2 请求"
+  },
+  "core.tunnel.err_handshake_fail": {
+    "desc": "客户端 TLS 握手失败原因"
+  },
+  "core.tunnel.err_handshake_pin_bypass": {
+    "desc": "TLS 握手连续被客户端中断且已加入临时绕行"
+  },
+  "core.tunnel.err_leaf_cert": {
+    "desc": "签发站点叶子证书失败导致 MITM 失败"
+  },
+  "core.tunnel.err_no_req_cert_bypass": {
+    "desc": "TLS 建连成功但客户端未发请求且证书被拒认并加入临时绕行"
+  },
+  "core.tunnel.err_no_req_closed": {
+    "desc": "TLS 建连成功但客户端未发请求直接断开"
+  },
+  "core.tunnel.err_no_req_strike_bypass": {
+    "desc": "TLS 建连成功但客户端未发请求且连续中断并加入临时绕行"
+  },
+  "core.tunnel.status_auto_bypass": {
+    "desc": "命中失败自动绕行隧道的状态文案"
+  },
+  "core.tunnel.status_bypass": {
+    "desc": "手动配置 SSL 绕行隧道的状态文案"
+  },
+  "core.tunnel.status_no_http_req": {
+    "desc": "TLS 建连成功但客户端未发 HTTP 请求的隧道状态文案"
+  },
+  "core.udp.err_connect_fail": {
+    "desc": "UDP 会话建立失败错误文案"
+  },
+  "core.udp.err_connect_fail_detail": {
+    "desc": "UDP 会话建立失败带原因错误文案"
+  },
+  "core.udp.note_degraded_direct": {
+    "desc": "UDP 二级代理熔断冷却期间自动回退直连的备注"
+  },
+  "core.udp.note_quic_blocked": {
+    "desc": "阻断 HTTP3/QUIC 提示客户端回落 TCP 的会话备注"
+  },
+  "core.udp.note_rule_direct": {
+    "desc": "UDP 按规则或本地目标直连的备注"
+  },
+  "core.udp.note_socks5_fallback": {
+    "desc": "UDP 上游 SOCKS5 中继失败回退直连的备注"
+  },
+  "core.udp.note_unsupported_direct": {
+    "desc": "上游代理不支持 UDP 时直连的备注"
+  },
+  "core.udp.status_quic_blocked": {
+    "desc": "QUIC 被阻断强制回落 TCP 的会话状态文案"
   },
   "core.upd.all_sources_fail": {
     "desc": "全部更新源均无法连接时的错误提示"
@@ -2086,5 +2392,11 @@
   },
   "core.upd.rosetta_label": {
     "desc": "更新检查设备架构标注（转译模式）"
+  },
+  "core.ws.frame_truncated": {
+    "desc": "WebSocket connection closed mid-frame leaving last message incomplete"
+  },
+  "core.ws.passthrough": {
+    "desc": "WebSocket frame parser degraded to raw byte passthrough"
   }
 }

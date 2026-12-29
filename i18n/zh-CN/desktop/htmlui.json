@@ -342,6 +342,7 @@
   "desktop.htmlui.set_font_list_aria": "字体列表",
   "desktop.htmlui.set_font_search_ph": "搜索字体…",
   "desktop.htmlui.set_grp_about_env": "关于 qing 版本与环境",
+  "desktop.htmlui.set_grp_about_update": "自动更新",
   "desktop.htmlui.set_grp_capacity": "会话容量与护栏",
   "desktop.htmlui.set_grp_code_fonts": "代码与字体",
   "desktop.htmlui.set_grp_compat": "协议兼容与改写",

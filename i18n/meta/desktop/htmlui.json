@@ -1043,6 +1043,9 @@
   "desktop.htmlui.set_grp_about_env": {
     "desc": "index.html static UI: About qing & Environment"
   },
+  "desktop.htmlui.set_grp_about_update": {
+    "desc": "关于设置页自动更新分组标题"
+  },
   "desktop.htmlui.set_grp_capacity": {
     "desc": "index.html static UI: Session Capacity & Guardrails"
   },

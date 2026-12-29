@@ -342,6 +342,7 @@
   "desktop.htmlui.set_font_list_aria": "Font List",
   "desktop.htmlui.set_font_search_ph": "Search fonts…",
   "desktop.htmlui.set_grp_about_env": "About qing & Environment",
+  "desktop.htmlui.set_grp_about_update": "Auto Update",
   "desktop.htmlui.set_grp_capacity": "Session Capacity & Guardrails",
   "desktop.htmlui.set_grp_code_fonts": "Code & Fonts",
   "desktop.htmlui.set_grp_compat": "Protocol Compatibility & Tweaks",

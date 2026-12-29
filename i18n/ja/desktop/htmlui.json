@@ -342,6 +342,7 @@
   "desktop.htmlui.set_font_list_aria": "フォント一覧",
   "desktop.htmlui.set_font_search_ph": "フォントを検索…",
   "desktop.htmlui.set_grp_about_env": "qing のバージョンと環境",
+  "desktop.htmlui.set_grp_about_update": "自動更新",
   "desktop.htmlui.set_grp_capacity": "セッション容量とガードレール",
   "desktop.htmlui.set_grp_code_fonts": "コードとフォント",
   "desktop.htmlui.set_grp_compat": "プロトコル互換性と調整",

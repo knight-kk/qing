@@ -1,6 +1,8 @@
 {
   "desktop.dv.big_json_tree": "大きいJSON（{mb} MB）のためツリー表示を既定で折りたたんでいます",
+  "desktop.dv.big_xml_tree": "XML 本文が大きいため（{mb} MB）、タブ切替の遅延を防ぐためツリー構築を保留しました",
   "desktop.dv.build_json_tree": "JSONツリーを構築",
+  "desktop.dv.build_xml_tree": "XML ツリーを構築",
   "desktop.dv.collapse_sub": "このサブツリーを折りたたむ",
   "desktop.dv.copied_decode_res": "{title}の結果をコピーしました",
   "desktop.dv.copied_fmt_json": "整形JSONをコピーしました",
@@ -34,6 +36,8 @@
   "desktop.dv.offset_ph": "例: 0x100",
   "desktop.dv.sel_lbl_html": "選択 <b>{len} B</b>",
   "desktop.dv.show_more_left": "さらに表示（残り {n} 件）…",
+  "desktop.dv.str_collapse": "折りたたむ",
+  "desktop.dv.str_expand_all": "すべて展開（{size}）",
   "desktop.dv.table_mode": "テーブル表示",
   "desktop.dv.text_mode": "テキスト表示",
   "desktop.dv.wrap": "折り返し"

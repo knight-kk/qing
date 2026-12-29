@@ -3,6 +3,7 @@
   "desktop.flow.deleted_from_file": "已从文件标签删除 {n} 条（原文件未改动）",
   "desktop.flow.none_selected": "未选中任何会话",
   "desktop.flow.status_code": "状态 {code}",
+  "desktop.flow.status_completed": "已完成",
   "desktop.flow.status_err": "错误 {code}",
   "desktop.flow.status_failed": "请求失败",
   "desktop.flow.status_ok": "成功 {code}",

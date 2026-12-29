@@ -11,6 +11,9 @@
   "desktop.flow.status_code": {
     "desc": "其他状态码提示"
   },
+  "desktop.flow.status_completed": {
+    "desc": "会话总览状态：已完成"
+  },
   "desktop.flow.status_err": {
     "desc": "4xx/5xx 错误状态提示"
   },

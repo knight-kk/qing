@@ -1,6 +1,8 @@
 {
   "desktop.dv.big_json_tree": "Large JSON body ({mb} MB); tree view collapsed by default",
+  "desktop.dv.big_xml_tree": "XML body is large ({mb} MB); tree view deferred to avoid blocking",
   "desktop.dv.build_json_tree": "Build JSON Tree",
+  "desktop.dv.build_xml_tree": "Build XML tree",
   "desktop.dv.collapse_sub": "Collapse Subtree",
   "desktop.dv.copied_decode_res": "Copied {title} result",
   "desktop.dv.copied_fmt_json": "Copied formatted JSON",
@@ -34,6 +36,8 @@
   "desktop.dv.offset_ph": "e.g. 0x100",
   "desktop.dv.sel_lbl_html": "Selection <b>{len} B</b>",
   "desktop.dv.show_more_left": "Show more ({n} remaining)…",
+  "desktop.dv.str_collapse": "Collapse",
+  "desktop.dv.str_expand_all": "Expand all ({size})",
   "desktop.dv.table_mode": "Table view",
   "desktop.dv.text_mode": "Text view",
   "desktop.dv.wrap": "Word wrap"

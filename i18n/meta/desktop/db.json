@@ -41,6 +41,12 @@
       "web"
     ]
   },
+  "desktop.db.force_view_text": {
+    "desc": "二进制占位/原始体强制以文本方式查看按钮",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.db.full_body_unavail": {
     "desc": "Group 2D: 完整正文不可用（{msg}），已显示当前缓存内容",
     "platforms": [

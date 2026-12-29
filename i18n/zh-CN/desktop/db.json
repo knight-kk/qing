@@ -6,6 +6,7 @@
   "desktop.db.empty_paren": "（空）",
   "desktop.db.fold_collapse": "折叠",
   "desktop.db.fold_expand": "展开",
+  "desktop.db.force_view_text": "仍以文本查看",
   "desktop.db.full_body_unavail": "完整正文不可用（{msg}），已显示当前缓存内容",
   "desktop.db.invalid_utf8": "不是有效 UTF-8",
   "desktop.db.line_more": "…（该行共 {size}，点击展开）",

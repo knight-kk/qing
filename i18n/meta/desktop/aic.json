@@ -44,6 +44,9 @@
   "desktop.aic.add_project": {
     "desc": "AI 侧栏添加本地项目目录按钮"
   },
+  "desktop.aic.ask_collapse_opts": {
+    "desc": "AI 提问卡片已回答或跳过后收起详细选项列表回到紧凑摘要的按钮文案"
+  },
   "desktop.aic.ask_custom_opt": {
     "desc": "其他（自定义输入）",
     "platforms": [
@@ -55,6 +58,12 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.ask_expand_all": {
+    "desc": "AI 提问卡片多题分步模式下切换为同屏全量展开的按钮文案"
+  },
+  "desktop.aic.ask_expand_opts": {
+    "desc": "AI 提问卡片已回答或跳过后展开查看全部选项与已选高亮的按钮文案"
   },
   "desktop.aic.ask_hint": {
     "desc": "直接提问，或先选几条会话",
@@ -103,6 +112,9 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.ask_step_view": {
+    "desc": "AI 提问卡片全量展开模式下切回单题分步向导的按钮文案"
   },
   "desktop.aic.ask_submit": {
     "desc": "提交答复",
@@ -368,6 +380,12 @@
       "web"
     ]
   },
+  "desktop.aic.img_conv_title": {
+    "desc": "首轮仅发送图片时的默认对话占位标题",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.img_max_n": {
     "desc": "单轮最多 {n} 张图片",
     "platforms": [
@@ -403,6 +421,12 @@
   },
   "desktop.aic.menu_pin": {
     "desc": "AI 侧栏右键菜单置顶"
+  },
+  "desktop.aic.menu_regen_title": {
+    "desc": "AI 侧栏对话右键菜单重新生成标题按钮",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.aic.menu_remove_proj": {
     "desc": "AI 侧栏项目右键菜单移除项目"
@@ -773,6 +797,18 @@
       "web"
     ]
   },
+  "desktop.aic.regen_title_fail": {
+    "desc": "AI 重新生成对话标题失败时的轻提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.regenerating_title": {
+    "desc": "AI 正在重新生成对话标题的轻提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.remove_proj_cfm": {
     "desc": "移除项目确认弹窗文案"
   },
@@ -937,6 +973,12 @@
   },
   "desktop.aic.timed_out": {
     "desc": "超时",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.title_regenerated": {
+    "desc": "AI 重新生成对话标题成功后的轻提示",
     "platforms": [
       "web"
     ]

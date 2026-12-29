@@ -1,6 +1,8 @@
 {
   "desktop.dv.big_json_tree": "JSON 正文较大（{mb} MB），为避免切页阻塞已默认折叠树形视图",
+  "desktop.dv.big_xml_tree": "XML 正文较大（{mb} MB），为避免切页阻塞已默认折叠树形视图",
   "desktop.dv.build_json_tree": "构建 JSON 树",
+  "desktop.dv.build_xml_tree": "构建 XML 树",
   "desktop.dv.collapse_sub": "折叠此子树",
   "desktop.dv.copied_decode_res": "已复制 {title}结果",
   "desktop.dv.copied_fmt_json": "已复制格式化 JSON",
@@ -34,6 +36,8 @@
   "desktop.dv.offset_ph": "如 0x100",
   "desktop.dv.sel_lbl_html": "选区 <b>{len} B</b>",
   "desktop.dv.show_more_left": "显示更多（剩余 {n} 项）…",
+  "desktop.dv.str_collapse": "收起",
+  "desktop.dv.str_expand_all": "展开全部（{size}）",
   "desktop.dv.table_mode": "表格模式",
   "desktop.dv.text_mode": "文本模式",
   "desktop.dv.wrap": "自动折行"
