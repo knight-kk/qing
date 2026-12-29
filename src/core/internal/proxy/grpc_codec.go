@@ -25,6 +25,8 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
+
+	"qing/core/internal/i18n"
 )
 
 const (
@@ -188,22 +190,21 @@ func DecodeGRPCFramesWithOptions(raw []byte, contentType, grpcEncoding string, s
 			break
 		}
 		if offset+5 > len(data) {
-			res.Warning = fmt.Sprintf("尾部剩余 %d 字节不足 5 字节 gRPC 帧头（可能被截断）", len(data)-offset)
+			res.Warning = i18n.TActive(i18n.KeyCoreGrpcWarnTailShort, "n", len(data)-offset)
 			break
 		}
 		flag := data[offset]
 		msgLen := int(binary.BigEndian.Uint32(data[offset+1 : offset+5]))
 		offset += 5
 		if msgLen < 0 || offset+msgLen > len(data) {
-			res.Warning = fmt.Sprintf("第 %d 帧声明长度 %d 字节，但实际仅剩 %d 字节（响应可能被截断）",
-				idx+1, msgLen, len(data)-offset)
+			res.Warning = i18n.TActive(i18n.KeyCoreGrpcWarnFrameShort, "idx", idx+1, "declared", msgLen, "remain", len(data)-offset)
 			if offset < len(data) {
 				payload := data[offset:]
 				res.Frames = append(res.Frames, GRPCFrame{
 					Index:   idx,
 					RawSize: len(payload),
 					Payload: payload,
-					Error:   "帧不完整（已截断）",
+					Error:   i18n.TActive(i18n.KeyCoreGrpcErrFrameTruncated),
 				})
 			}
 			break
@@ -263,7 +264,7 @@ func DecodeGRPCFramesWithOptions(raw []byte, contentType, grpcEncoding string, s
 			}
 			dec, derr := DecodeBodyBytes(payload, enc, capBytes)
 			if derr != nil {
-				frame.Error = fmt.Sprintf("grpc-encoding(%s) 解压失败: %v", enc, derr)
+				frame.Error = i18n.TActive(i18n.KeyCoreGrpcErrDecompress, "enc", enc, "err", derr)
 				if errors.Is(derr, ErrBodyTooLarge) && remain < int64(MaxGRPCFrameDecodedBytes) {
 					res.Warning = fmt.Sprintf("cumulative decompression limit (%d bytes) exceeded", MaxGRPCDecodedTotalBytes)
 					res.Frames = append(res.Frames, frame)
@@ -287,7 +288,7 @@ func DecodeGRPCFramesWithOptions(raw []byte, contentType, grpcEncoding string, s
 				if wv, werr := DecodeProtobufWire(decodedPayload, 0); werr == nil {
 					frame.Wire = wv
 				} else {
-					frame.Error = fmt.Sprintf("wire format 解析失败: %v", werr)
+					frame.Error = i18n.TActive(i18n.KeyCoreGrpcErrWireParse, "err", werr)
 				}
 			}
 		}

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"syscall"
+
+	"qing/core/internal/i18n"
 )
 
 const (
@@ -310,13 +312,10 @@ func noteUpstreamNetworkHint(f *Flow, err error) {
 		if targetLabel == "" {
 			targetLabel = "198.18.x.x"
 		}
-		appendFlowNote(f, fmt.Sprintf(
-			"目标解析为 %s（疑似本机第三方 TUN/VPN 虚拟网卡 Fake-IP），连接被拦截或异常中断；可在「设置 → 代理与网络 → 透明抓包 → 出站绕过第三方 TUN」中开启绕过，或检查本机代理分流规则",
-			targetLabel,
-		))
+		appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteTunFakeIp, "ip", targetLabel))
 		return
 	}
 	if strings.Contains(msg, "did not properly respond") {
-		appendFlowNote(f, "上游连接超时（疑似经过本机 TUN/VPN 虚拟网卡或链路中断，请求未到达目标服务端）")
+		appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteTunTimeout))
 	}
 }

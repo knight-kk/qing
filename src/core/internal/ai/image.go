@@ -87,21 +87,46 @@ func withImagePlaceholder(text string) string {
 	return text + " " + imagePlaceholder
 }
 
-// WireMessages 按「**只有最后一条 user 消息保留图片**」的规则把消息转成线上形状。
-// 这是「只发该轮」唯一的落点 —— 历史里的 base64 不会重复上行。
+// WireMessages 按「只保留当前活跃回合内的图片（上限 MaxImagesPerTurn）」把消息转成线上形状。
+// 这样同一回合内用户附图与工具读取的抓包图都能完整送达模型，而历史已结束回合自动退化为 `[图片]` 占位。
 func WireMessages(msgs []Message) []map[string]any {
-	lastUser := -1
+	activeStart := 0
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == RoleUser {
-			lastUser = i
+		if msgs[i].Role == RoleAssistant && len(msgs[i].ToolCalls) == 0 {
+			activeStart = i + 1
 			break
+		}
+	}
+	keepIdx := map[int]bool{}
+	remaining := MaxImagesPerTurn
+	for i := len(msgs) - 1; i >= activeStart && remaining > 0; i-- {
+		if msgs[i].Role == RoleUser && len(msgs[i].Images) > 0 {
+			keepIdx[i] = true
+			remaining -= len(msgs[i].Images)
 		}
 	}
 	out := make([]map[string]any, 0, len(msgs))
 	for i, m := range msgs {
-		out = append(out, messageToWire(m, i == lastUser))
+		out = append(out, messageToWire(m, keepIdx[i]))
 	}
 	return out
+}
+
+// HasWireImages 判断当前消息序列发往上游时是否包含活跃的原生图片块。
+func HasWireImages(msgs []Message) bool {
+	activeStart := 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == RoleAssistant && len(msgs[i].ToolCalls) == 0 {
+			activeStart = i + 1
+			break
+		}
+	}
+	for i := activeStart; i < len(msgs); i++ {
+		if msgs[i].Role == RoleUser && len(msgs[i].Images) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // StripImages 把消息里的图片 base64 清掉（存回会话历史前调用），

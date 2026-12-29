@@ -98,9 +98,9 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		return
 	}
 	if gw := s.GatewayL4DecisionForClient(hostOnly, opt.localApp, pkg); gw.Block {
-		reason := "网关屏蔽（L4）" // i18n-ignore: internal gateway block reason
+		reason := i18n.TActive(i18n.KeyCoreFlowGwL4BlockPlain)
 		if gw.EntryName != "" {
-			reason = "网关屏蔽（L4）：" + gw.EntryName // i18n-ignore: internal gateway block reason
+			reason = i18n.TActive(i18n.KeyCoreFlowGwL4BlockNamed, "name", gw.EntryName)
 		}
 		if gw.ShowInList {
 			s.publishGateBlock(gateBlock{
@@ -144,13 +144,13 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	empty := []byte{}
 	if s.applyRequestRules(f, r, &empty) {
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：网关（L7）"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlockedGwL7)
 		http.Error(w, "blocked by qing: gateway", http.StatusForbidden)
 		s.publish(f)
 		return
 	}
 	if !s.awaitRequestBreakpoint(f, r, &empty, true) {
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		// 中止 = 断开连接（模拟网络中断）。**不设 StatusCode** —— 服务端没回任何东西，
 		// 列表里状态码留空、由前端显示灰色「—」（不能落 statusClass(0) 的绿色）。
 		s.publish(f)
@@ -173,7 +173,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	targetURL, uerr := url.Parse(f.URL)
 	if uerr != nil || targetURL.Host == "" {
 		f.StatusCode = http.StatusBadGateway
-		f.Error = "目标 URL 无效：" + f.URL
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrInvalidTargetUrl, "url", f.URL)
 		http.Error(w, "bad gateway: invalid target url", http.StatusBadGateway)
 		s.publish(f)
 		return
@@ -189,7 +189,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	if blocked, why := s.ShouldBlockHost(urlHost); blocked {
 		diagLog("GATE-BLOCK", "h2ws host=%s reason=%s", urlHost, why)
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：" + why
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", why)
 		f.markInterceptor("gate", "", "", HitDirRequest)
 		w.Header().Set("X-Qing-Blocked", why)
 		http.Error(w, "blocked by qing: "+why, http.StatusForbidden)
@@ -207,8 +207,8 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		if rule.IsFile {
 			diagLog("MAP-LOCAL", "file-on-h2ws->404 host=%s path=%s", urlHost, urlPath)
 			f.StatusCode = http.StatusNotFound
-			f.StatusText = "本地文件映射无法用于 WebSocket"
-			f.AddNote("命中本地文件映射，但 WebSocket 升级无法用文件响应；已回 404（h1 路径同样不会升级）")
+			f.StatusText = i18n.TActive(i18n.KeyCoreFlowStatusMapLocalWs)
+			f.AddNote(i18n.TActive(i18n.KeyCoreFlowNoteMapLocalWs))
 			w.Header().Set("X-Qing-Map-Local", "websocket-unsupported")
 			http.Error(w, "local file mapping cannot serve a websocket upgrade", http.StatusNotFound)
 			s.publish(f)
@@ -266,7 +266,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	}
 	if err != nil {
 		f.StatusCode = http.StatusBadGateway
-		f.Error = "上游拨号失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrUpstreamDial, "err", err.Error())
 		http.Error(w, "bad gateway: upstream dial failed", http.StatusBadGateway)
 		s.publish(f)
 		return
@@ -288,7 +288,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		_ = tc.SetDeadline(time.Now().Add(10 * time.Second))
 		if herr := tc.Handshake(); herr != nil {
 			f.StatusCode = http.StatusBadGateway
-			f.Error = "上游 TLS 握手失败：" + herr.Error()
+			f.Error = i18n.TActive(i18n.KeyCoreFlowErrUpstreamTls, "err", herr.Error())
 			http.Error(w, "bad gateway: upstream TLS handshake failed", http.StatusBadGateway)
 			s.publish(f)
 			return
@@ -322,7 +322,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	_ = upstream.SetDeadline(time.Now().Add(10 * time.Second))
 	if _, werr := upstream.Write(reqBuf.Bytes()); werr != nil {
 		f.StatusCode = http.StatusBadGateway
-		f.Error = "上游写握手请求失败：" + werr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrUpstreamWsWrite, "err", werr.Error())
 		http.Error(w, "bad gateway: upstream write failed", http.StatusBadGateway)
 		s.publish(f)
 		return
@@ -332,7 +332,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 	resp, rerr := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
 	if rerr != nil {
 		f.StatusCode = http.StatusBadGateway
-		f.Error = "上游读握手应答失败：" + rerr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrUpstreamWsRead, "err", rerr.Error())
 		http.Error(w, "bad gateway: upstream websocket handshake failed", http.StatusBadGateway)
 		s.publish(f)
 		return
@@ -362,7 +362,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		// 上游拒绝：状态码原样回给浏览器（401/403/404 对排查很重要），并留一条会话。
 		f.StatusCode = resp.StatusCode
 		f.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
-		f.Error = "上游 WebSocket 握手失败：" + resp.Status
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrUpstreamWsStatus, "status", resp.Status)
 		f.RespEndMs = time.Now().UnixMilli()
 		for k, vs := range resp.Header {
 			if h2wsSkipHeader(strings.ToLower(k)) || strings.EqualFold(k, "Content-Length") ||

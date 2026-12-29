@@ -103,9 +103,10 @@ func (r *Rule) directSendUpstreamOn() bool {
 	return r == nil || r.DirectSendUpstream == nil || *r.DirectSendUpstream
 }
 
-// SetRulesE 先将重写规则原子落盘，落盘成功后再更新内存与匹配缓存。
+// SetRulesE 先兜底收敛互斥文件夹不变量并原子落盘，落盘成功后再更新内存与匹配缓存。
 // 这样磁盘写入失败时内存与磁盘保持一致，不会出现界面报错但规则已在内存生效的分裂状态。
 func (s *Server) SetRulesE(rules []*Rule) error {
+	enforceRuleSliceMutex(s.RewriteConfig().MutexFolders, rules)
 	if err := s.persistRulesE(rules); err != nil {
 		return err
 	}
@@ -121,12 +122,35 @@ func (s *Server) SetRulesE(rules []*Rule) error {
 
 // SetRules 全量替换重写规则（兼容无需检查持久化结果的内部调用与单测）。
 func (s *Server) SetRules(rules []*Rule) {
+	enforceRuleSliceMutex(s.RewriteConfig().MutexFolders, rules)
 	s.mu.Lock()
 	s.rules = rules
 	s.mu.Unlock()
 	s.rebuildRulesCache()
 
 	_ = s.persistRulesE(rules)
+}
+
+func enforceRuleSliceMutex(mutexFolders []string, rules []*Rule) {
+	if len(mutexFolders) == 0 || len(rules) == 0 {
+		return
+	}
+	EnforceMutexSlots(
+		mutexFolders,
+		len(rules),
+		func(i int) string {
+			if rules[i] == nil {
+				return ""
+			}
+			return rules[i].Folder
+		},
+		func(i int) bool { return rules[i] != nil && rules[i].Enabled },
+		func(i int, on bool) {
+			if rules[i] != nil {
+				rules[i].Enabled = on
+			}
+		},
+	)
 }
 
 // Rules 返回**全部**重写规则的快照（含被停用的、以及总开关关闭时的全部规则）。
@@ -183,6 +207,7 @@ func (s *Server) LoadRules() []*Rule {
 	if rules == nil {
 		return nil
 	}
+	enforceRuleSliceMutex(s.RewriteConfig().MutexFolders, rules)
 	// 直接装载内存态，不再触发落盘（避免启动时无意义写盘）。
 	// 快照统一由 rebuildRulesCache 建（同时考虑重写总开关）。
 	s.mu.Lock()

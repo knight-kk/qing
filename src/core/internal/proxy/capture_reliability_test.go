@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 func TestCaptureReliability_ForwardReaderSetsGetBody(t *testing.T) {
@@ -278,7 +280,8 @@ func TestCaptureReliability_InsecureUpstreamRecordsCertWarning(t *testing.T) {
 	if matched.TLS == nil || matched.TLS.CertWarning == "" {
 		t.Fatalf("放行自签证书时应在 Flow.TLS.CertWarning 记录告警，实际 TLS=%+v", matched.TLS)
 	}
-	if !strings.Contains(strings.Join(matched.Notes, "\n"), "上游证书不受信任（已放行）") {
+	wantCertNote := i18n.TActive(i18n.KeyCoreNoteUpCertUntrusted, "warn", matched.TLS.CertWarning)
+	if !strings.Contains(strings.Join(matched.Notes, "\n"), wantCertNote) {
 		t.Fatalf("Flow.Notes 应含证书放行提示，实际 %v", matched.Notes)
 	}
 }

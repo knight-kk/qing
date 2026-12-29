@@ -20,6 +20,8 @@ import (
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/text/encoding/htmlindex"
+	xunicode "golang.org/x/text/encoding/unicode"
 )
 
 // ---- chunked 解码兜底 ----
@@ -392,7 +394,14 @@ func needsRawBody(text string, raw []byte) bool {
 // ——二进制会被转义成 `\xNN`、压缩会被解压（却仍带着原来的 Content-Encoding 头）。
 // 判据见 needsRawBody，纯文本请求体（绝大多数）零额外开销。
 func setReqBody(f *Flow, raw []byte, contentEncoding string) {
-	text := decodeContent(raw, contentEncoding)
+	ct := ""
+	if f != nil {
+		ct = f.ReqContentType
+		if ct == "" {
+			ct = headerValue(f.ReqHeaders, "Content-Type")
+		}
+	}
+	text := decodeContentWithCT(raw, contentEncoding, ct)
 	f.ReqBody = text
 	if len(raw) == 0 || !needsRawBody(text, raw) {
 		return
@@ -408,7 +417,7 @@ func setReqBody(f *Flow, raw []byte, contentEncoding string) {
 // ApplyRawBodies 把**原始字节**按抓包路径的同一套规则写进 Flow 的展示字段。
 //
 // 供 HAR / .flow 导入复用：导入回来的会话必须与抓回来的长得一样 ——
-// 展示文本走 decodeContent，二进制/压缩体额外保留原始字节（重放要用），
+// 展示文本走 decodeContentWithCT，二进制/压缩体额外保留原始字节（重放要用），
 // 图片响应补 RespBodyBase64（界面图片预览依赖它，RespBody 走 JSON 会被 U+FFFD 破坏）。
 func (f *Flow) ApplyRawBodies(reqRaw, respRaw []byte, reqEnc, respEnc string) {
 	if reqRaw != nil {
@@ -418,7 +427,11 @@ func (f *Flow) ApplyRawBodies(reqRaw, respRaw []byte, reqEnc, respEnc string) {
 		f.ReqSize = len(reqRaw)
 	}
 	if respRaw != nil {
-		text := decodeContent(respRaw, respEnc)
+		respCT := f.RespContentType
+		if respCT == "" {
+			respCT = headerValue(f.RespHeaders, "Content-Type")
+		}
+		text := decodeContentWithCT(respRaw, respEnc, respCT)
 		f.RespBody = text
 		f.RespBodySize = len(respRaw)
 		f.RespBodyKept = int64(len(respRaw))
@@ -488,14 +501,20 @@ func (rb *reqBodyCapture) recordReqTrailers(f *Flow, r *http.Request) {
 // 为什么需要：大多数站点对 JSON/HTML 启用 gzip/br 压缩，代理捕获到的是压缩后的
 // 二进制字节，直接当字符串展示就是乱码。这里做解压后再转文本（仅供展示，转发仍用原始字节）。
 func decodeContent(raw []byte, contentEncoding string) string {
+	return decodeContentWithCT(raw, contentEncoding, "")
+}
+
+// decodeContentWithCT 在 decodeContent 基础上感知 Content-Type 声明的非 UTF-8 charset（如 GBK/GB18030/UTF-16），
+// 确保传统中文/多语言接口在内存展示与检索链路中不退化为 \xNN 转义。
+func decodeContentWithCT(raw []byte, contentEncoding, contentType string) string {
 	if len(raw) == 0 {
 		return ""
 	}
 	if b, err := DecodeBodyBytes(raw, contentEncoding, 8*1024*1024); err == nil {
-		return printable(b)
+		return printableWithCT(b, contentType)
 	}
-	// 未声明压缩或解压失败：原样返回，但做可打印性兜底
-	return printable(raw)
+	// 未声明压缩或解压失败：原样返回，但做字符集与可打印性兜底
+	return printableWithCT(raw, contentType)
 }
 
 // ErrNoContentEncoding 表示响应没有声明 Content-Encoding（无需解码，不是错误态）。
@@ -808,11 +827,123 @@ func DecodeReaderPrefix(r io.Reader, contentEncoding string, maxBytes int64) ([]
 	return b, false, nil
 }
 
-// printable 把字节转为可展示字符串：合法 UTF-8 直接用；否则用可见替代，避免乱码方块。
+// ExtractCharset 从 Content-Type 头中提取规范化后的 charset 标签（小写，无引号）。
+func ExtractCharset(contentType string) string {
+	s := contentType
+	for {
+		idx := strings.IndexByte(s, ';')
+		if idx < 0 {
+			return ""
+		}
+		s = strings.TrimSpace(s[idx+1:])
+		if len(s) >= 7 && strings.EqualFold(s[:7], "charset") {
+			rest := strings.TrimSpace(s[7:])
+			if strings.HasPrefix(rest, "=") {
+				val := strings.TrimSpace(rest[1:])
+				if semi := strings.IndexByte(val, ';'); semi >= 0 {
+					val = strings.TrimSpace(val[:semi])
+				}
+				val = strings.Trim(val, `"'`)
+				return strings.ToLower(strings.TrimSpace(val))
+			}
+		}
+	}
+}
+
+// looksReadableDecodedUTF8 校验解码后的 UTF-8 字节是否为可读文本（排除误标 charset 的二进制流）。
+func looksReadableDecodedUTF8(out []byte) bool {
+	if len(out) == 0 {
+		return true
+	}
+	if !utf8.Valid(out) {
+		return false
+	}
+	if bytes.IndexByte(out, 0) >= 0 {
+		return false
+	}
+	scan := len(out)
+	if scan > 512 {
+		scan = 512
+	}
+	bad := 0
+	for i := 0; i < scan; i++ {
+		c := out[i]
+		if c < 7 || (c > 14 && c < 32) {
+			bad++
+		}
+	}
+	if scan > 0 && bad*100/scan > 10 {
+		return false
+	}
+	// 限制解码产生的替换符 U+FFFD 比例，允许末尾截断导致最多 1 个替换符。
+	runes, repl := 0, 0
+	for i := 0; i < len(out) && runes < 4096; {
+		r, sz := utf8.DecodeRune(out[i:])
+		runes++
+		if r == utf8.RuneError && sz == 3 {
+			repl++
+		}
+		i += sz
+	}
+	if repl > 1 && runes > 0 && repl*200 > runes {
+		return false
+	}
+	return true
+}
+
+// DecodeCharsetToUTF8 按 Content-Type 显式声明的非 UTF-8 charset（或 UTF-16 BOM）将字节解码为 UTF-8。
+// 若未声明非 UTF-8 charset 或解码结果明显属于二进制，则返回 ("", false)。
+func DecodeCharsetToUTF8(b []byte, contentType string) (string, bool) {
+	if len(b) == 0 {
+		return "", false
+	}
+	// UTF-8 BOM 优先级最高（遵循 WHATWG Encoding 规范）。
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return "", false
+	}
+	cs := ExtractCharset(contentType)
+	if cs == "" || cs == "utf-8" || cs == "utf8" {
+		if len(b) >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF)) {
+			enc := xunicode.UTF16(xunicode.LittleEndian, xunicode.ExpectBOM)
+			out, err := enc.NewDecoder().Bytes(b)
+			if err == nil && looksReadableDecodedUTF8(out) {
+				return string(out), true
+			}
+		}
+		return "", false
+	}
+	enc, err := htmlindex.Get(cs)
+	if err != nil || enc == nil {
+		return "", false
+	}
+	out, err := enc.NewDecoder().Bytes(b)
+	if err != nil || !looksReadableDecodedUTF8(out) {
+		return "", false
+	}
+	return strings.TrimPrefix(string(out), "\ufeff"), true
+}
+
+// printable 把字节转为可展示字符串：合法 UTF-8（含截断后退回完整字符边界）直接用；否则安全转义。
 func printable(b []byte) string {
-	if isValidUTF8(b) {
-		// 正常 UTF-8（中文等）直接返回；先校验再转换避免二进制内容白拷贝一次。
-		return string(b)
+	return printableWithCT(b, "")
+}
+
+func printableWithCT(b []byte, contentType string) string {
+	if len(b) == 0 {
+		return ""
+	}
+	// 显式声明非 UTF-8 字符集（如 GBK/GB18030/Big5/Shift_JIS/UTF-16）时优先按声明编码解码。
+	if cs := ExtractCharset(contentType); cs != "" && cs != "utf-8" && cs != "utf8" {
+		if s, ok := DecodeCharsetToUTF8(b, contentType); ok {
+			return s
+		}
+	}
+	if trimmed := TrimUTF8Boundary(b); isValidUTF8(trimmed) {
+		// 正常 UTF-8（中文等）直接返回；退回最多 3 字节残缺尾避免 512KB 截断把整段正文误转成 \xNN。
+		return string(trimmed)
+	}
+	if s, ok := DecodeCharsetToUTF8(b, ""); ok {
+		return s
 	}
 	// 非文本内容：安全转义控制字符，保留可读部分
 	return escapeBinary(b)

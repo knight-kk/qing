@@ -12,9 +12,14 @@ package proxy
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // rawFrame 独立实现的帧编码器（仅测试用）。故意不复用 wsEncodeFrame ——
@@ -438,5 +443,127 @@ func TestWS_CleanEOFDoesNotReportParseStopped(t *testing.T) {
 	}
 	if sess.open {
 		t.Fatal("读端结束后会话应标记为已关闭")
+	}
+}
+
+type wsSeqReader struct {
+	data []byte
+	err  error
+}
+
+func (r *wsSeqReader) Read(p []byte) (int, error) {
+	if len(r.data) > 0 {
+		n := copy(p, r.data)
+		r.data = r.data[n:]
+		return n, nil
+	}
+	return 0, r.err
+}
+
+type wsBlockingServerRW struct {
+	closed chan struct{}
+	buf    bytes.Buffer
+}
+
+func (rw *wsBlockingServerRW) Read(p []byte) (int, error) {
+	<-rw.closed
+	return 0, net.ErrClosed
+}
+
+func (rw *wsBlockingServerRW) Write(p []byte) (int, error) {
+	return rw.buf.Write(p)
+}
+
+func (rw *wsBlockingServerRW) Close() error {
+	select {
+	case <-rw.closed:
+	default:
+		close(rw.closed)
+	}
+	return nil
+}
+
+func TestWS_BoundaryResetDoesNotReportParseStopped(t *testing.T) {
+	in := rawFrame(wsOpText, true, false, []byte("hello"), true)
+	sess := newWSSession()
+	var out bytes.Buffer
+	(&wsRelay{sess: sess, dir: "up", maskOut: true, dst: &wsSink{w: &out}}).
+		run(&wsSeqReader{data: in, err: errors.New("connection reset by peer")})
+
+	if sess.parseStopped() || sess.parseStopReason() != wsStopNone {
+		t.Fatalf("空闲帧边界断连不应产生解析提示，实际 reason=%d", sess.parseStopReason())
+	}
+	if !bytes.Equal(out.Bytes(), in) {
+		t.Fatal("断连前的正常帧未原样转发")
+	}
+}
+
+func TestWS_ProxyTeardownCloseDoesNotEmitNote(t *testing.T) {
+	s := newTestServer(512 * 1024)
+	srv := &wsBlockingServerRW{closed: make(chan struct{})}
+	var clientOut bytes.Buffer
+	clientIn := bytes.NewReader(rawFrame(wsOpText, true, false, []byte("ping-biz"), true))
+	f := &Flow{ID: "f-ws-teardown"}
+	sess := newWSSession()
+
+	s.relayWS(&clientOut, clientIn, srv, f, sess, time.Now(), "Switching Protocols", "accept", nil)
+
+	if sess.parseStopped() || sess.parseStopReason() != wsStopNone {
+		t.Fatalf("代理收尾主动关对端连接不应记为解析终止，实际 reason=%d", sess.parseStopReason())
+	}
+	if len(f.Notes) != 0 {
+		t.Fatalf("正常收尾不应写入 Flow.Notes，实际：%v", f.Notes)
+	}
+}
+
+func TestWS_TruncatedFrameReportsTruncatedNote(t *testing.T) {
+	// 声明 10 字节载荷，实际只发 4 字节后断开
+	raw := []byte{0x81, 0x0A, 'a', 'b', 'c', 'd'}
+	sess := newWSSession()
+	var out bytes.Buffer
+	(&wsRelay{sess: sess, dir: "down", dst: &wsSink{w: &out}}).
+		run(bytes.NewReader(raw))
+
+	if !bytes.Equal(out.Bytes(), raw) {
+		t.Fatalf("残帧已读字节必须完整补发：got %x want %x", out.Bytes(), raw)
+	}
+	if sess.parseStopReason() != wsStopTruncated {
+		t.Fatalf("残帧中断应记为 wsStopTruncated，实际 %d", sess.parseStopReason())
+	}
+	f := &Flow{ID: "f-ws-trunc"}
+	f.noteWSParseStopped(sess.parseStopReason())
+	want := i18n.TActive(i18n.KeyCoreWsFrameTruncated)
+	if len(f.Notes) != 1 || f.Notes[0] != want {
+		t.Fatalf("残帧提示不符：got %v want [%q]", f.Notes, want)
+	}
+}
+
+func TestWS_InvalidFrameHeaderFallsBackToPassthrough(t *testing.T) {
+	// 64 位扩展长度最高位为 1（违反 RFC 6455 §5.2），后接原始数据继续透传
+	raw := append([]byte{0x82, 0x7F, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}, []byte("raw-tail-bytes")...)
+	sess := newWSSession()
+	var out bytes.Buffer
+	var total int64
+	(&wsRelay{
+		sess:  sess,
+		dir:   "down",
+		dst:   &wsSink{w: &out},
+		bytes: func(n int64) { total += n },
+	}).run(&wsSeqReader{data: raw, err: io.EOF})
+
+	if !bytes.Equal(out.Bytes(), raw) {
+		t.Fatalf("降级透传后字节必须逐字节一致：got %x want %x", out.Bytes(), raw)
+	}
+	if total != int64(len(raw)) {
+		t.Fatalf("降级透传字节未计入统计：got %d want %d", total, len(raw))
+	}
+	if sess.parseStopReason() != wsStopPassthrough {
+		t.Fatalf("非法帧头降级应记为 wsStopPassthrough，实际 %d", sess.parseStopReason())
+	}
+	f := &Flow{ID: "f-ws-pass"}
+	f.noteWSParseStopped(sess.parseStopReason())
+	want := i18n.TActive(i18n.KeyCoreWsPassthrough)
+	if len(f.Notes) != 1 || f.Notes[0] != want {
+		t.Fatalf("透传提示不符：got %v want [%q]", f.Notes, want)
 	}
 }

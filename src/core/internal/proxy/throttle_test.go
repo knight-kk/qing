@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
+	"qing/core/internal/i18n"
 	"qing/core/internal/testutil"
 )
 
@@ -564,25 +565,26 @@ func (w *throttleProbeWriter) Write(p []byte) (int, error) {
 func TestThrottleDrop_Labels(t *testing.T) {
 	off := &Flow{}
 	markThrottleDrop(off, &ThrottleProfile{ID: "p1", Name: "我的离线", Mode: ThrottleOffline}, true)
-	if off.Error != "网络限制：离线（无响应，客户端已放弃）" {
+	wantOffline := i18n.TActive(i18n.KeyCoreThrottleModeOffline)
+	if off.Error != i18n.TActive(i18n.KeyCoreThrottleErrHung, "mode", wantOffline) {
 		t.Fatalf("离线文案不对：%q", off.Error)
 	}
-	if len(off.Notes) != 1 || !strings.Contains(off.Notes[0], "我的离线") || !strings.Contains(off.Notes[0], "离线") {
+	if len(off.Notes) != 1 || !strings.Contains(off.Notes[0], "我的离线") || !strings.Contains(off.Notes[0], wantOffline) {
 		t.Fatalf("备注应写清规则名与模式，实际 %v", off.Notes)
 	}
 
 	all := &Flow{}
 	markThrottleDrop(all, &ThrottleProfile{ID: "p2", Mode: ThrottleCustom, Loss: 1}, false)
-	if all.Error != "网络限制：丢包（已断开连接）" {
+	if all.Error != i18n.TActive(i18n.KeyCoreThrottleErrLossDrop) {
 		t.Fatalf("自定义 100%% 文案不对：%q", all.Error)
 	}
-	if len(all.Notes) != 1 || !strings.Contains(all.Notes[0], "丢包 100%") {
+	if len(all.Notes) != 1 || !strings.Contains(all.Notes[0], i18n.TActive(i18n.KeyCoreThrottleModeLossPct, "pct", "100")) {
 		t.Fatalf("自定义 100%% 的备注应写清比例，实际 %v", all.Notes)
 	}
 
 	od := &Flow{}
 	markThrottleDrop(od, &ThrottleProfile{ID: "p4", Name: "离线断开", Mode: ThrottleOfflineDrop}, false)
-	if od.Error != "网络限制：离线（已断开连接）" {
+	if od.Error != i18n.TActive(i18n.KeyCoreThrottleErrOfflineDrop) {
 		t.Fatalf("离线（断开）文案不对：%q", od.Error)
 	}
 	if len(od.Notes) != 1 || !strings.Contains(od.Notes[0], "离线断开") {
@@ -591,10 +593,10 @@ func TestThrottleDrop_Labels(t *testing.T) {
 
 	part := &Flow{}
 	markThrottleDrop(part, &ThrottleProfile{ID: "p3", Name: "弱网规则", Mode: ThrottleBad}, false)
-	if part.Error != "网络限制：丢包（已断开连接）" {
+	if part.Error != i18n.TActive(i18n.KeyCoreThrottleErrLossDrop) {
 		t.Fatalf("部分丢包文案不对：%q", part.Error)
 	}
-	if len(part.Notes) != 1 || !strings.Contains(part.Notes[0], "弱网规则") || !strings.Contains(part.Notes[0], "丢包 10%") {
+	if len(part.Notes) != 1 || !strings.Contains(part.Notes[0], "弱网规则") || !strings.Contains(part.Notes[0], i18n.TActive(i18n.KeyCoreThrottleModeLossPct, "pct", "10")) {
 		t.Fatalf("备注应写清规则名与丢包比例，实际 %v", part.Notes)
 	}
 	// f 为 nil 时不得 panic（单测会直接调用 throttleBeforeRequest(nil)）

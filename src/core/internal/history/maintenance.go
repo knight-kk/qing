@@ -186,6 +186,7 @@ func (s *Store) MoveTo(newDir string) error {
 	s.metaMu.Lock()
 	s.metaCache = nil
 	s.metaMu.Unlock()
+	s.clearBatchCache()
 	return nil
 }
 
@@ -210,6 +211,7 @@ func (s *Store) SwitchTo(newDir string) error {
 	s.metaMu.Lock()
 	s.metaCache = nil
 	s.metaMu.Unlock()
+	s.clearBatchCache()
 	return nil
 }
 

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"qing/core/internal/i18n"
 	"qing/core/internal/socks5"
 )
 
@@ -441,7 +442,7 @@ func (s *udpSession) connect() {
 				s.relay.s.markUpstreamHealthy()
 			}
 		} else if degraded {
-			note = "UDP 二级代理不可达，已自动回退直连（冷却恢复中）"
+			note = i18n.TActive(i18n.KeyCoreUdpNoteDegradedDirect)
 		}
 	}
 	// socks5h 的语义在 openUpstreamUDP 里处理（remoteDNS 时把域名交给上游解析）；
@@ -471,11 +472,11 @@ func (s *udpSession) connect() {
 		if note == "" && s.relay.s.UpstreamProxyEnabled() && strings.TrimSpace(s.relay.s.UpstreamProxy()) != "" {
 			switch {
 			case upAttempted && upErr != nil:
-				note = "UDP 上游 SOCKS5 中继失败（" + upErr.Error() + "），已直连"
+				note = i18n.TActive(i18n.KeyCoreUdpNoteSocks5Fallback, "err", upErr.Error())
 			case !upAttempted:
-				note = "UDP 按二级代理规则/本地目标直连"
+				note = i18n.TActive(i18n.KeyCoreUdpNoteRuleDirect)
 			case conn != nil:
-				note = "UDP 未走二级代理（上游 " + s.relay.s.UpstreamProxy() + " 不支持 UDP），已直连"
+				note = i18n.TActive(i18n.KeyCoreUdpNoteUnsupportedDirect, "proxy", s.relay.s.UpstreamProxy())
 			}
 		}
 	}
@@ -490,9 +491,9 @@ func (s *udpSession) connect() {
 		s.pendingBytes = 0
 		s.mu.Unlock()
 		if f != nil {
-			msg := "UDP 会话建立失败"
+			msg := i18n.TActive(i18n.KeyCoreUdpErrConnectFail)
 			if upErr != nil {
-				msg += "：" + upErr.Error()
+				msg = i18n.TActive(i18n.KeyCoreUdpErrConnectFailDetail, "err", upErr.Error())
 			}
 			s.relay.s.mu.Lock()
 			f.Error = msg
@@ -737,7 +738,7 @@ func (r *udpRelay) recordQUIC(host string, port int, payload []byte) {
 			Host:       host,
 			Path:       "/",
 			URL:        "https://" + target + "/",
-			StatusText: "QUIC 已阻断（强制回落 TCP）",
+			StatusText: i18n.TActive(i18n.KeyCoreUdpStatusQuicBlocked),
 			Time:       time.Now(),
 			Protocol:   "QUIC",
 			ProxyProto: r.proxyProto,
@@ -746,7 +747,7 @@ func (r *udpRelay) recordQUIC(host string, port int, payload []byte) {
 			ReqStartMs: time.Now().UnixMilli(),
 		}
 		f.setClientWithLocalApp(clientAddr, "", r.localApp)
-		f.Notes = append(f.Notes, "已阻断 HTTP3/QUIC，客户端将回落 TCP 以便完整抓包")
+		f.Notes = append(f.Notes, i18n.TActive(i18n.KeyCoreUdpNoteQuicBlocked))
 		r.s.publishStarted(f)
 		sess = &udpSession{
 			relay:      r,

@@ -27,6 +27,9 @@ type Tool struct {
 	MutatingFromArgs func(args json.RawMessage) bool
 	// Run 执行工具。返回的字符串会作为工具结果喂回模型（会被 ToolOutputLimit 截断）。
 	Run func(ctx context.Context, args json.RawMessage) (string, error)
+	// RunWithImages 用于工具同时返回文本摘要与解码图片（如抓包图片读取）；
+	// Runner 会在同步所有 tool 消息之后追加多模态 user 消息把图片传给视觉模型。
+	RunWithImages func(ctx context.Context, args json.RawMessage) (string, []ImageRef, error)
 	// Scope 返回「始终允许」的匹配键（默认用工具名）。它应当包含本次调用的目标
 	// （例如文件路径 / 命令首词），这样「始终允许」只对同一工具 + 同一目标生效。
 	Scope func(args json.RawMessage) string

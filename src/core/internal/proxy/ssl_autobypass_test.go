@@ -23,6 +23,7 @@ import (
 	"golang.org/x/net/http2"
 
 	"qing/core/internal/certmgr"
+	"qing/core/internal/i18n"
 )
 
 func TestSSLProxying_AutoBypassEnabledDefaultAndOverride(t *testing.T) {
@@ -520,7 +521,7 @@ func TestAutoBypass_TargetPrePeekDirectBypass(t *testing.T) {
 	<-done
 
 	f := waitTunnelFlow(t, ch, func(f *Flow) bool {
-		return f.StatusText == "未解密（自动绕行）"
+		return f.StatusText == i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
 	})
 	if f.Error != "" {
 		t.Fatalf("自动绕行隧道不应标红错误，实际 Error=%q", f.Error)
@@ -611,7 +612,7 @@ func TestAutoBypass_E2E_UntrustedClientFailThenBypass(t *testing.T) {
 	}
 
 	bypassFlow := waitTunnelFlow(t, ch, func(f *Flow) bool {
-		return f.StatusText == "未解密（自动绕行）"
+		return f.StatusText == i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
 	})
 	if bypassFlow.Error != "" {
 		t.Fatalf("自动绕行隧道不应标红错误，实际 Error=%q", bypassFlow.Error)
@@ -869,7 +870,7 @@ func TestBlindTunnel_LargeStream256KAndTCPNoDelay(t *testing.T) {
 	go func() {
 		defer close(tunnelDone)
 		s.blindTunnelWithPrefix(wrappedClient, upLn.Addr().String(), "bigfile.test", nil, "", false, tunnelOpt{
-			bypassStatus: "未解密（自动绕行）",
+			bypassStatus: i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass),
 		})
 	}()
 
@@ -897,7 +898,7 @@ func TestBlindTunnel_LargeStream256KAndTCPNoDelay(t *testing.T) {
 
 	// 验证最终关闭更新后的 Flow 上下行计数准确无误
 	f := waitTunnelFlow(t, ch, func(f *Flow) bool {
-		return f.StatusText == "未解密（自动绕行）" && f.ReqSize == payloadSize && f.RespSize == payloadSize
+		return f.StatusText == i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass) && f.ReqSize == payloadSize && f.RespSize == payloadSize
 	})
 	if f.TotalSize != 2*payloadSize {
 		t.Fatalf("TotalSize = %d, want %d", f.TotalSize, 2*payloadSize)

@@ -29,6 +29,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // ---------------------------------------------------------------------------
@@ -144,7 +146,7 @@ func (s *Server) ShouldBlockHostExForClient(host, appName, appPkg string) (block
 	}
 	for _, p := range block {
 		if hostPatternMatch(p, host) {
-			return true, "命中网关屏蔽（L4）：" + p, true
+			return true, i18n.TActive(i18n.KeyCoreFlowGwL4BlockHit, "pattern", p), true
 		}
 	}
 	if len(allow) > 0 {
@@ -155,7 +157,7 @@ func (s *Server) ShouldBlockHostExForClient(host, appName, appPkg string) (block
 		}
 		// 走到这里说明「allow 非空但没命中」——正常情况下 ① 已经按绕行放行了，
 		// 这条兜底只对「迁移尚未发生、只有老名单」的机器生效。
-		return true, "不在网关仅允许（L4）名单内", false
+		return true, i18n.TActive(i18n.KeyCoreFlowGwL4NotAllowed), false
 	}
 	return false, "", false
 }
@@ -194,6 +196,7 @@ type gateBlock struct {
 	Protocol   string
 	ProxyProto string
 	Reason     string
+	AllowOnly  bool
 }
 
 // publishGateBlock 记录一条「被网关拦下」的会话并上屏，返回该会话。
@@ -214,16 +217,16 @@ func (s *Server) publishGateBlock(g gateBlock) *Flow {
 		Source:     "qing",
 		// 用 Error 而不是 Notes：Notes 的语义是「转发完好、只是记录/改写打了折扣」，
 		// 而被拦是**没有转发**，属于失败 —— 用 Error 界面上才是红点，详情里也有原因。
-		Error:      "被拦截：" + g.Reason,
+		Error:      i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", g.Reason),
 		ReqStartMs: now.UnixMilli(),
 		ReqEndMs:   now.UnixMilli(), // 被拦即终止，没有响应阶段
 	}
 	f.Interceptors = []string{"gate"}
 	// ：把「命中哪一类网关行为」写进会话，详情「总览」显示用。
 	// L4 只有屏蔽 / 仅允许两种可能（「仅允许」未命中也走这条，见 ShouldBlockHostEx）。
-	f.GatewayAction = "屏蔽（L4）"
-	if strings.Contains(g.Reason, "仅允许") {
-		f.GatewayAction = "仅允许（L4）"
+	f.GatewayAction = i18n.TActive(i18n.KeyCoreFlowGwActBlockL4)
+	if g.AllowOnly || g.Reason == i18n.TActive(i18n.KeyCoreFlowGwL4NotAllowed) {
+		f.GatewayAction = i18n.TActive(i18n.KeyCoreFlowGwActAllowL4)
 	}
 	if g.ClientAddr != "" {
 		f.setClientWithLocalApp(g.ClientAddr, g.Package, g.LocalApp)

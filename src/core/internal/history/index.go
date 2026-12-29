@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"qing/core/internal/proxy"
-	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -241,6 +240,33 @@ func (s *Store) invalidateListCache(batchID string) {
 		}
 	}
 	s.listCacheMu.Unlock()
+	s.invalidateBatchCache(batchID)
+}
+
+func (s *Store) invalidateBatchCache(batchID string) {
+	s.batchCacheMu.Lock()
+	for i, e := range s.batchCache {
+		if e.batchID == batchID {
+			s.batchCache = append(s.batchCache[:i], s.batchCache[i+1:]...)
+			break
+		}
+	}
+	s.batchCacheMu.Unlock()
+}
+
+func (s *Store) clearBatchCache() {
+	s.batchCacheMu.Lock()
+	s.batchCache = nil
+	s.batchCacheMu.Unlock()
+}
+
+func batchCacheSig(dir string) (string, bool) {
+	bSz, bMod, bOk, ndSz, ndMod, mSz, mMod := batchIndexSig(dir)
+	if !bOk && ndSz == 0 {
+		return "", false
+	}
+	return fmt.Sprintf("%d:%d|%d:%d|%d:%d",
+		bSz, bMod.UnixNano(), ndSz, ndMod.UnixNano(), mSz, mMod.UnixNano()), true
 }
 
 func (s *Store) invalidateMetaCache(batchID string) {
@@ -719,6 +745,69 @@ func (s *Store) loadBatchMetaLocked(batchID string) (*Batch, error) {
 func (s *Store) Batch(batchID string) (*Batch, error) {
 	defer s.readLock(batchID)()
 	return s.loadBatchLocked(batchID)
+}
+
+// BatchCached 返回批次的只读共享索引快照（最多缓存 2 批，按底层索引文件指纹与写路径双失效），
+// 避免历史搜索分块续拉每块重复读取并反序列化 10MB+ batch.json。调用方禁止修改返回对象及其切片。
+func (s *Store) BatchCached(batchID string) (*Batch, error) {
+	dir := filepath.Join(s.Dir(), "batches", safeID(batchID))
+	sig, ok := batchCacheSig(dir)
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	s.batchCacheMu.Lock()
+	for _, e := range s.batchCache {
+		if e.batchID == batchID && e.sig == sig {
+			e.touchedAt = timeNow()
+			b := e.batch
+			s.batchCacheMu.Unlock()
+			return b, nil
+		}
+	}
+	s.batchCacheMu.Unlock()
+
+	unlock := s.readLock(batchID)
+	dir = s.batchDir(batchID)
+	sig, ok = batchCacheSig(dir)
+	if !ok {
+		unlock()
+		return nil, os.ErrNotExist
+	}
+	b, err := s.loadBatchLocked(batchID)
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	entry := &batchCacheEntry{
+		batchID:   batchID,
+		sig:       sig,
+		batch:     b,
+		touchedAt: timeNow(),
+	}
+	s.batchCacheMu.Lock()
+	replaced := false
+	for i, e := range s.batchCache {
+		if e.batchID == batchID {
+			s.batchCache[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		if len(s.batchCache) >= listCacheLimit {
+			oldest := 0
+			for i := 1; i < len(s.batchCache); i++ {
+				if s.batchCache[i].touchedAt.Before(s.batchCache[oldest].touchedAt) {
+					oldest = i
+				}
+			}
+			s.batchCache = append(s.batchCache[:oldest], s.batchCache[oldest+1:]...)
+		}
+		s.batchCache = append(s.batchCache, entry)
+	}
+	s.batchCacheMu.Unlock()
+	return b, nil
 }
 
 // extractFlowIDRaw 快速提取单行 JSON 顶层的 "id" 字符串值，避免对数万行逐条触发反射 json.Unmarshal。
@@ -1227,51 +1316,53 @@ func (s *Store) DraftBodyPath(batchID, flowID string) (string, bool) {
 	return "", false
 }
 
-// FlowLite 读取历史会话的轻元数据：优先直接复用批次索引里的 ArchiveSummary
-// （已包含完整请求/响应头与基础元信息），避免点开历史会话看头/Cookie 时整份读盘反序列化 flow.json；
-// 仅在缺失索引摘要、旧版缺头批次或存在断点快照时回退读取 flow.json。
+// FlowLite 读取历史会话的轻元数据：优先直接无锁读取单条 flow.json（atomicWrite 原子落盘，
+// 亚毫秒级且绝不阻塞 s.mu），避免每次点开会话都在独占锁下整份重读反序列化 10MB+ batch.json。
+// 仅当 flow.json 缺失（旧数据/已删单文件）时回退复用 BatchCached 的索引摘要。
 func (s *Store) FlowLite(batchID, flowID string) (*proxy.Flow, error) {
-	defer s.readLock(batchID)()
-	if b, err := s.loadBatchLocked(batchID); err == nil && b != nil {
-		for _, sum := range b.Flows {
-			if sum == nil || sum.ID != flowID {
-				continue
-			}
-			hasBreakpoint := sum.BreakpointDraftDirty || slices.Contains(sum.Interceptors, "breakpoint")
-			hasHeaderInfo := len(sum.ReqHeaders) > 0 || len(sum.RespHeaders) > 0 || (sum.ReqHeadersSize == 0 && sum.RespHeadersSize == 0)
-			if !hasBreakpoint && hasHeaderInfo {
-				cp := *sum
-				cp.ReqHeaders = append([][2]string(nil), sum.ReqHeaders...)
-				cp.RespHeaders = append([][2]string(nil), sum.RespHeaders...)
-				cp.ReqTrailers = append([][2]string(nil), sum.ReqTrailers...)
-				cp.RespTrailers = append([][2]string(nil), sum.RespTrailers...)
-				cp.Interceptors = append([]string(nil), sum.Interceptors...)
-				cp.Notes = append([]string(nil), sum.Notes...)
-				if len(sum.ScriptLogs) > 0 {
-					sl := make([]proxy.FlowScriptLog, len(sum.ScriptLogs))
-					for i, e := range sum.ScriptLogs {
-						if len(e.Logs) > 0 {
-							e.Logs = append([]string(nil), e.Logs...)
-						}
-						sl[i] = e
-					}
-					cp.ScriptLogs = sl
-				}
-				fdir := s.flowDir(batchID, flowID)
-				if st, serr := os.Stat(filepath.Join(fdir, "resp.bin")); serr == nil {
-					cp.RespBodyFile = filepath.Join(fdir, "resp.bin")
-					cp.RespBodyFileSize = st.Size()
-				}
-				if st, serr := os.Stat(filepath.Join(fdir, "req.bin")); serr == nil {
-					cp.ReqBodyFile = filepath.Join(fdir, "req.bin")
-					cp.ReqBodyFileSize = st.Size()
-				}
-				return &cp, nil
-			}
-			break
-		}
+	if f, err := s.FlowNoLock(batchID, flowID); err == nil {
+		return f, nil
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
-	return s.flowLocked(batchID, flowID)
+	b, err := s.BatchCached(batchID)
+	if err != nil {
+		return nil, err
+	}
+	dir := s.Dir()
+	fdir := filepath.Join(dir, "batches", safeID(batchID), "flows", safeID(flowID))
+	for _, sum := range b.Flows {
+		if sum == nil || sum.ID != flowID {
+			continue
+		}
+		cp := *sum
+		cp.ReqHeaders = append([][2]string(nil), sum.ReqHeaders...)
+		cp.RespHeaders = append([][2]string(nil), sum.RespHeaders...)
+		cp.ReqTrailers = append([][2]string(nil), sum.ReqTrailers...)
+		cp.RespTrailers = append([][2]string(nil), sum.RespTrailers...)
+		cp.Interceptors = append([]string(nil), sum.Interceptors...)
+		cp.Notes = append([]string(nil), sum.Notes...)
+		if len(sum.ScriptLogs) > 0 {
+			sl := make([]proxy.FlowScriptLog, len(sum.ScriptLogs))
+			for i, e := range sum.ScriptLogs {
+				if len(e.Logs) > 0 {
+					e.Logs = append([]string(nil), e.Logs...)
+				}
+				sl[i] = e
+			}
+			cp.ScriptLogs = sl
+		}
+		if st, serr := os.Stat(filepath.Join(fdir, "resp.bin")); serr == nil {
+			cp.RespBodyFile = filepath.Join(fdir, "resp.bin")
+			cp.RespBodyFileSize = st.Size()
+		}
+		if st, serr := os.Stat(filepath.Join(fdir, "req.bin")); serr == nil {
+			cp.ReqBodyFile = filepath.Join(fdir, "req.bin")
+			cp.ReqBodyFileSize = st.Size()
+		}
+		return &cp, nil
+	}
+	return nil, os.ErrNotExist
 }
 
 // WSLogPath 返回某会话归档的 ws 消息日志路径（ws.json 的 FileOff/FileLen 指向它）。

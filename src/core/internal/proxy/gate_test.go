@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // ===========================================================================
@@ -101,7 +103,7 @@ func TestGate_BlockedPlainHTTPNeverReachesUpstream(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status=%d，期望 403（body=%q）", resp.StatusCode, body)
 	}
-	if !strings.Contains(string(body), "网关屏蔽（L4）") {
+	if !strings.Contains(string(body), i18n.TActive(i18n.KeyCoreFlowGwL4BlockHit, "pattern", "ads.example.com")) {
 		t.Errorf("403 正文应说明原因，实际 %q", body)
 	}
 	if n := atomic.LoadInt32(&hit); n != 0 {

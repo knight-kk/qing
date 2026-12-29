@@ -5,6 +5,8 @@ import (
 	"crypto/x509"
 	"sync"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // upstreamTLSCache 缓存「上游（真实服务器）的 TLS 细节」，键是 SNI/host。
@@ -195,7 +197,7 @@ func applyUpstreamTLSInfo(f *Flow, hostOnly string) {
 		}
 	}
 	if f.TLS != nil && f.TLS.CertWarning != "" {
-		appendFlowNote(f, "上游证书不受信任（已放行）："+f.TLS.CertWarning)
+		appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpCertUntrusted, "warn", f.TLS.CertWarning))
 	}
 }
 

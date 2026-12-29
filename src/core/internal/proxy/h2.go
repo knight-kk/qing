@@ -244,7 +244,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 请求体：与其它路径同一套「边转发边捕获」（未知长度时走 bodyCaptureReader 旁听）
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
-		f.Error = "读取请求体失败：" + rberr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -269,7 +269,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 中止 = **断开连接**（模拟网络中断）。h2 下 panic(http.ErrAbortHandler)
 	// 让标准库只发 RST_STREAM，不拆整条复用连接（同 gatewayResponseAction 的做法）。
 	if !s.awaitRequestBreakpoint(f, r, &reqBody, rb.cap == nil) {
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
@@ -301,7 +301,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
-		f.Error = "构造出站请求失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBuildOutReq, "err", err.Error())
 		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
@@ -321,7 +321,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	if blocked, why := s.ShouldBlockHostForClient(f.Host, f.AppName, f.AppPackage); blocked {
 		diagLog("GATE-BLOCK", "h2 host=%s reason=%s", f.Host, why)
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：" + why
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", why)
 		f.markInterceptor("gate", "", "", HitDirRequest) // 标记「网关」，让「拦截器 = 网关」这条搜索条件能命中
 		w.Header().Set("X-Qing-Blocked", why)
 		http.Error(w, "blocked by qing: "+why, http.StatusForbidden)
@@ -475,7 +475,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// h2 客户端腿拿不到 101（没有 Upgrade 机制）。真出现就明确报错，不要静默乱写 ——
 	// Go 的 h2 ResponseWriter 也不允许写 101。
 	if resp.StatusCode == http.StatusSwitchingProtocols {
-		f.Error = "h2 客户端腿不支持 101 协议升级（RFC 8441 扩展 CONNECT 未实现）"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrH2NoUpgrade)
 		s.finish(f, w, 502, "WebSocket Upgrade over h2 is not supported", nil, start)
 		return
 	}
@@ -534,7 +534,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	if needRespBody {
 		raw, trunc := readBodyCapped(resp.Body, respLimit)
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(raw, enc)
+		f.RespBody = decodeContentWithCT(raw, enc, respCT)
 		f.captureImageBody(respCT, enc, raw)
 		f.RespBodyKept = int64(len(raw))
 		origRaw = raw
@@ -548,7 +548,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		rr := s.bufferUnknownRespBody(resp)
 		if rr.Complete {
 			enc := contentEncodingOf(resp.Header)
-			f.RespBody = decodeContent(rr.Body, enc)
+			f.RespBody = decodeContentWithCT(rr.Body, enc, respCT)
 			f.captureImageBody(respCT, enc, rr.Body)
 			origRaw = rr.Body
 			if isBinProto {
@@ -734,7 +734,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 			captured = captured[:s.maxBodyCapture]
 		}
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(captured, enc)
+		f.RespBody = decodeContentWithCT(captured, enc, ct)
 		f.captureImageBody(ct, enc, captured)
 		f.RespBodyKept = int64(len(captured))
 		// 判据同明文路径：读到的比留下的多才算截断（块对齐时旧判据会漏标）。

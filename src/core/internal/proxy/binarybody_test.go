@@ -6,9 +6,11 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/andybalholm/brotli"
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 // TestIsBinaryAPIContentType 钉住 A18的判定面：
@@ -225,5 +227,67 @@ func TestDecodeBodyBytes(t *testing.T) {
 	}
 	if _, err := DecodeBodyBytes([]byte("not-gzip"), "gzip", 1024); err == nil {
 		t.Fatalf("损坏的压缩体必须返回错误")
+	}
+}
+
+func TestPrintable_UTF8TruncationBoundary(t *testing.T) {
+	// 3 字节中文在末尾被截断 1~2 字节时，应仅裁掉不完整尾部而不是整段转 \xNN
+	cn := []byte(`{"msg":"极兔速递签收成功，状态正常"}`)
+	cut1 := cn[:len(cn)-4] // 切在多字节中文中间
+	got1 := printable(cut1)
+	if strings.Contains(got1, `\x`) || !strings.Contains(got1, "极兔速递") {
+		t.Fatalf("中文 UTF-8 截断不应退化为 \\xNN，got=%q", got1)
+	}
+
+	// 4 字节 emoji 被截断到只剩 2 字节时同样不应整段转义
+	emoji := []byte("hello🚀")
+	gotEmoji := printable(emoji[:len(emoji)-2])
+	if gotEmoji != "hello" {
+		t.Fatalf("4 字节 UTF-8 截断应保留完整前缀 \"hello\"，got=%q", gotEmoji)
+	}
+
+	// 真二进制（含 NUL 字节）仍应转义，避免误放行
+	bin := []byte{0x89, 'P', 'N', 'G', 0x00, 0x01, 0x02}
+	gotBin := printable(bin)
+	if !strings.Contains(gotBin, `\x00`) {
+		t.Fatalf("真二进制应保留 \\xNN 转义，got=%q", gotBin)
+	}
+}
+
+func TestDecodeContentWithCT_Charsets(t *testing.T) {
+	src := `{"company":"极兔速递","status":"已签收"}`
+
+	gbkBytes, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(src))
+	if err != nil {
+		t.Fatalf("encode gbk: %v", err)
+	}
+	if got := decodeContentWithCT(gbkBytes, "", "application/json; charset=gbk"); got != src {
+		t.Fatalf("gbk 解码失败：got=%q want=%q", got, src)
+	}
+
+	gb18030Bytes, err := simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(src))
+	if err != nil {
+		t.Fatalf("encode gb18030: %v", err)
+	}
+	if got := decodeContentWithCT(gb18030Bytes, "", "text/plain; charset=gb18030"); got != src {
+		t.Fatalf("gb18030 解码失败：got=%q want=%q", got, src)
+	}
+
+	// UTF-16LE（带 BOM）
+	utf16BOM := []byte{0xFF, 0xFE, '{', 0, '"', 0, 'a', 0, '"', 0, ':', 0, '1', 0, '}', 0}
+	if got := decodeContentWithCT(utf16BOM, "", "application/json; charset=utf-16le"); got != `{"a":1}` {
+		t.Fatalf("utf-16le 解码失败：got=%q", got)
+	}
+
+	// ISO-8859-1 拉丁文本
+	latin1 := []byte("caf\xe9")
+	if got := decodeContentWithCT(latin1, "", "text/plain; charset=iso-8859-1"); got != "café" {
+		t.Fatalf("iso-8859-1 解码失败：got=%q", got)
+	}
+
+	// 伪装为 charset=gbk 的真二进制（PNG 含 NUL）不应被误解为正常文本
+	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+	if _, ok := DecodeCharsetToUTF8(png, "text/plain; charset=gbk"); ok {
+		t.Fatalf("含 NUL 的 PNG 字节不应被 DecodeCharsetToUTF8 放行")
 	}
 }

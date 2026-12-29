@@ -298,3 +298,107 @@ func TestStage1RealScaleBench(t *testing.T) {
 	_ = p1Cold
 	_ = p1WarmDisk
 }
+
+func TestFlowLitePrefersFlowJSONWithoutBatchLockOrParse(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	orig := &proxy.Flow{
+		ID:          "f-1342",
+		Method:      "POST",
+		URL:         "https://example.com/v1/verify",
+		Host:        "example.com",
+		Path:        "/v1/verify",
+		StatusCode:  200,
+		ReqHeaders:  [][2]string{{"Content-Type", "application/json"}},
+		RespHeaders: [][2]string{{"Content-Type", "application/json"}},
+		RespBody:    `{"ok":true}`,
+	}
+	b, _, err := s.Save(SaveInput{
+		AppRunID:  "run-direct",
+		StartedAt: 1000,
+		Reason:    "manual",
+		Flows:     []FlowInput{{Flow: orig}},
+	})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	// 损坏 batch.json 并持有 s.mu 独占锁：验证 FlowLite 直读单条 flow.json，不解析 batch.json 也不等 s.mu。
+	batchPath := filepath.Join(dir, "batches", b.ID, "batch.json")
+	origBatchRaw, err := os.ReadFile(batchPath)
+	if err != nil {
+		t.Fatalf("read batch.json: %v", err)
+	}
+	if err := os.WriteFile(batchPath, []byte("{corrupt"), 0o644); err != nil {
+		t.Fatalf("corrupt batch.json: %v", err)
+	}
+	s.mu.Lock()
+	done := make(chan struct{})
+	var got *proxy.Flow
+	var getErr error
+	go func() {
+		defer close(done)
+		got, getErr = s.FlowLite(b.ID, orig.ID)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		s.mu.Unlock()
+		t.Fatal("FlowLite 被 s.mu 独占锁阻塞")
+	}
+	s.mu.Unlock()
+	if getErr != nil || got == nil || got.ID != orig.ID || len(got.RespHeaders) != 1 || got.RespBody != orig.RespBody {
+		t.Fatalf("FlowLite 直读 flow.json 失败: got=%+v err=%v", got, getErr)
+	}
+
+	// 恢复 batch.json 并删除 flow.json：验证仍可回退走 BatchCached 索引摘要。
+	if err := os.WriteFile(batchPath, origBatchRaw, 0o644); err != nil {
+		t.Fatalf("restore batch.json: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "batches", b.ID, "flows", orig.ID, "flow.json")); err != nil {
+		t.Fatalf("remove flow.json: %v", err)
+	}
+	fb, err := s.FlowLite(b.ID, orig.ID)
+	if err != nil || fb == nil || fb.ID != orig.ID || len(fb.ReqHeaders) != 1 {
+		t.Fatalf("FlowLite 缺失 flow.json 回退失败: got=%+v err=%v", fb, err)
+	}
+}
+
+func TestBatchCachedHitAndInvalidateOnWrite(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	_, _, err := s.Save(SaveInput{
+		AppRunID:  "run-cache",
+		StartedAt: 1000,
+		Reason:    "auto",
+		Flows: []FlowInput{{Flow: &proxy.Flow{
+			ID: "f-1", Method: "GET", URL: "https://cache.test/1", Host: "cache.test", Path: "/1", StatusCode: 200,
+		}}},
+	})
+	if err != nil {
+		t.Fatalf("Save 1: %v", err)
+	}
+	b1, err := s.BatchCached("run-cache")
+	if err != nil || len(b1.Flows) != 1 {
+		t.Fatalf("BatchCached 1: %+v err=%v", b1, err)
+	}
+	b2, err := s.BatchCached("run-cache")
+	if err != nil || b1 != b2 {
+		t.Fatalf("BatchCached 未命中同一只读快照: b1=%p b2=%p err=%v", b1, b2, err)
+	}
+	// 追加保存后缓存应立即失效并可见新条数。
+	if _, _, err := s.Save(SaveInput{
+		AppRunID:  "run-cache",
+		StartedAt: 1000,
+		Reason:    "auto",
+		Flows: []FlowInput{
+			{Flow: &proxy.Flow{ID: "f-1", Method: "GET", URL: "https://cache.test/1", Host: "cache.test", Path: "/1", StatusCode: 200}},
+			{Flow: &proxy.Flow{ID: "f-2", Method: "GET", URL: "https://cache.test/2", Host: "cache.test", Path: "/2", StatusCode: 200}},
+		},
+	}); err != nil {
+		t.Fatalf("Save 2: %v", err)
+	}
+	b3, err := s.BatchCached("run-cache")
+	if err != nil || len(b3.Flows) != 2 || b3 == b1 {
+		t.Fatalf("Save 后 BatchCached 未失效: len=%d same=%v err=%v", len(b3.Flows), b3 == b1, err)
+	}
+}

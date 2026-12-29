@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // 二级代理健康状态枚举（与前端顶栏纸飞机四态图标一一对应）。
@@ -431,16 +433,10 @@ func noteLoopbackUpstreamResetHint(f *Flow, proxyURL string, err error) {
 		client = f.ClientAddr
 	}
 	if client != "" && !isLocalClientIP(client) {
-		appendFlowNote(f, fmt.Sprintf(
-			"该请求经由本机二级代理（%s）转发时连接中断，疑似被二级代理规则断开；若远程设备无需走二级代理，可在「二级代理」窗口勾选「绕行远程设备」",
-			proxyURL,
-		))
+		appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpLoopbackRemoteReset, "proxy", proxyURL))
 		return
 	}
-	appendFlowNote(f, fmt.Sprintf(
-		"该请求经由本机二级代理（%s）转发时连接中断，疑似被二级代理分流或拦截规则断开，请检查本机二级代理规则",
-		proxyURL,
-	))
+	appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpLoopbackLocalReset, "proxy", proxyURL))
 }
 
 // shouldBypassDirectProtoForUpstream 判断目标请求按当前二级代理配置是否需要绕开直连专用协议（如 H3/h2c），
@@ -742,7 +738,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 				resp2, err2 := tr.RoundTrip(retryReq)
 				if err2 == nil {
 					if f != nil {
-						appendFlowNote(f, "上游旧连接已断开，已自动重建连接重试")
+						appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpStaleRetry))
 					}
 					return resp2, nil
 				}
@@ -758,7 +754,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 	proxyURL, _, dialFailed, dialErr, degradedDirect := att.snapshot()
 
 	if degradedDirect && f != nil {
-		appendFlowNote(f, "二级代理不可达，已自动回退直连（冷却恢复中）")
+		appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpDegradedDirect))
 	}
 
 	if err == nil {
@@ -798,7 +794,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 		}
 		resp2, err2 := tr.RoundTrip(retryReq)
 		if f != nil {
-			appendFlowNote(f, fmt.Sprintf("二级代理(%s)不可达（%s），已自动回退直连", proxyURL, shortUpstreamErr(cause)))
+			appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpFallbackDirect, "proxy", proxyURL, "err", shortUpstreamErr(cause)))
 		}
 		if err2 != nil {
 			noteUpstreamTimeoutHint(f, err2)
@@ -817,7 +813,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 					s.markUpstreamHealthy()
 				}
 				if f != nil {
-					appendFlowNote(f, "上游旧连接已断开，已自动重建连接重试")
+					appendFlowNote(f, i18n.TActive(i18n.KeyCoreNoteUpStaleRetry))
 				}
 				return resp2, nil
 			}

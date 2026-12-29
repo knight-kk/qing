@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 const (
@@ -313,10 +315,10 @@ func extractAutoBypassParent(host string) string {
 
 func summarizeAutoBypassReason(err error, immediate bool) string {
 	if !immediate {
-		return "连续 3 次握手/首包被客户端中断（疑似证书固定）"
+		return i18n.TActive(i18n.KeyCoreTunnelAbReasonStrikes)
 	}
 	if err == nil {
-		return "证书被客户端拒认"
+		return i18n.TActive(i18n.KeyCoreTunnelAbReasonCertReject)
 	}
 	msg := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(msg)
@@ -338,7 +340,7 @@ func summarizeAutoBypassReason(err error, immediate bool) string {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF),
 		strings.Contains(lower, "connection reset"), strings.Contains(lower, "forcibly closed"),
 		strings.Contains(lower, "broken pipe"):
-		return "TLS 握手后客户端立即断开（疑似拒认证书）"
+		return i18n.TActive(i18n.KeyCoreTunnelAbReasonCloseAfterHs)
 	default:
 		if len(msg) > 120 {
 			msg = msg[:120]
@@ -475,7 +477,7 @@ func (st *autoBypassStore) recordParentPromotionLocked(devID, h string, now time
 		rec := &autoBypassRecord{
 			deviceID:  devID,
 			host:      wildcard,
-			reason:    "同父域多子域拒认证书，已自动联动绕行",
+			reason:    i18n.TActive(i18n.KeyCoreTunnelAbReasonParentWildcard),
 			trigger:   AutoBypassTriggerParentWildcard,
 			firstAt:   nowMs,
 			expiresAt: now.Add(autoBypassTTL).UnixMilli(),

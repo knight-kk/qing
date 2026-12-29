@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 func TestResolveVarsAndBuiltins(t *testing.T) {
@@ -261,6 +263,19 @@ func TestIsLikelyBinaryAndTrailers(t *testing.T) {
 	if !isLikelyBinary("font/woff2", []byte("wOF2\x00\x01")) {
 		t.Fatal("font/woff2 应判为二进制")
 	}
+	if isLikelyBinary("application/octet-stream", []byte(`{"msg":"中文接口误标为二进制流"}`)) {
+		t.Fatal("application/octet-stream 承载 UTF-8 JSON 不应判为二进制")
+	}
+	if !isLikelyBinary("application/octet-stream", []byte{0x89, 0x50, 0x4e, 0x47, 0x00, 0x01}) {
+		t.Fatal("application/octet-stream 承载真二进制应判为二进制")
+	}
+	gbkSample, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte("中文GBK响应内容"))
+	if err != nil {
+		t.Fatalf("encode gbk: %v", err)
+	}
+	if isLikelyBinary("text/plain; charset=gbk", gbkSample) {
+		t.Fatal("声明 charset=gbk 的可读文本不应判为二进制")
+	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Trailer", "X-Checksum")
@@ -321,5 +336,53 @@ func TestExportCurl_UrlencodeLongFlags(t *testing.T) {
 	shortCmd := ExportCurl(item, CurlExportOptions{LongFlags: false, Shell: "bash"}, nil, 9000)
 	if !strings.Contains(shortCmd, "-d 'a=hello+world&b=1%2F2'") {
 		t.Fatalf("期望短参数输出 -d 'a=hello+world&b=1%%2F2'，实际: %s", shortCmd)
+	}
+}
+
+func TestClientSend_CharsetGBKAndOctetStreamText(t *testing.T) {
+	wantGBK := `{"name":"极兔速递","ok":true}`
+	gbkPayload, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(wantGBK))
+	if err != nil {
+		t.Fatalf("encode gbk: %v", err)
+	}
+	wantOctet := `{"mode":"octet-json","msg":"正常JSON"}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gbk":
+			w.Header().Set("Content-Type", "application/json; charset=gbk")
+			_, _ = w.Write(gbkPayload)
+		case "/octet":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write([]byte(wantOctet))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient(NewStore(t.TempDir()), nil)
+	send := func(id, path string) *SendResult {
+		item := APIItem{
+			ID:       id,
+			Type:     "api",
+			Name:     id,
+			Method:   "GET",
+			URL:      URLSpec{Base: srv.URL + path},
+			Settings: DefaultRequestSettings(),
+		}
+		item.Settings.Proxy.Type = "none"
+		item.Settings.AutoSave = false
+		return client.Send(context.Background(), id, item)
+	}
+
+	resGBK := send("gbk-1", "/gbk")
+	if resGBK.Error != "" || resGBK.IsBinary || resGBK.Body != wantGBK {
+		t.Fatalf("GBK 响应异常: err=%q isBin=%v body=%q", resGBK.Error, resGBK.IsBinary, resGBK.Body)
+	}
+
+	resOctet := send("octet-1", "/octet")
+	if resOctet.Error != "" || resOctet.IsBinary || resOctet.Body != wantOctet {
+		t.Fatalf("octet-stream JSON 响应异常: err=%q isBin=%v body=%q", resOctet.Error, resOctet.IsBinary, resOctet.Body)
 	}
 }

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"golang.org/x/net/http2"
+
+	"qing/core/internal/i18n"
 )
 
 type h2cAttemptCtxKey struct{}
@@ -188,7 +190,7 @@ func (s *Server) serveH2CTunnel(clientConn net.Conn, target string, pre []byte, 
 			clientAddr = ra.String()
 		}
 		s.publishNoRequestTunnelOpt(clientAddr, target, "",
-			"h2c 隧道已建立，但客户端未发送 HTTP/2 请求", opt)
+			i18n.TActive(i18n.KeyCoreTunnelErrH2cNoReq), opt)
 	}
 }
 

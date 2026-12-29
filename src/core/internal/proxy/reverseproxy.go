@@ -427,7 +427,7 @@ func (s *Server) serveReverseProxyHTTP(w http.ResponseWriter, req *http.Request,
 		if int64(len(preview)) > limit {
 			preview = preview[:limit]
 		}
-		f.ReqBody = decodeContent(preview, req.Header.Get("Content-Encoding"))
+		f.ReqBody = decodeContentWithCT(preview, req.Header.Get("Content-Encoding"), req.Header.Get("Content-Type"))
 		f.ReqBodyRawB64 = base64.StdEncoding.EncodeToString(bodyBytes)
 		f.ReqBodyKept = int64(len(preview))
 		f.ReqBodySize = len(bodyBytes)
@@ -546,7 +546,7 @@ func (s *Server) serveReverseProxyHTTP(w http.ResponseWriter, req *http.Request,
 	}
 
 	if len(captured) > 0 {
-		f.RespBody = decodeContent(captured, contentEncodingOf(resp.Header))
+		f.RespBody = decodeContentWithCT(captured, contentEncodingOf(resp.Header), resp.Header.Get("Content-Type"))
 		f.RespBodyKept = int64(len(captured))
 	}
 	f.RespSize = int(total)
@@ -714,7 +714,7 @@ func (s *Server) handleReverseProxyRawConn(client net.Conn, rule ReverseProxyRul
 	resp.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	_ = resp.Write(client)
 	if len(bodyBytes) > 0 {
-		f.RespBody = decodeContent(bodyBytes, contentEncodingOf(resp.Header))
+		f.RespBody = decodeContentWithCT(bodyBytes, contentEncodingOf(resp.Header), resp.Header.Get("Content-Type"))
 		f.RespBodyKept = int64(len(bodyBytes))
 		f.RespSize = len(bodyBytes)
 	}

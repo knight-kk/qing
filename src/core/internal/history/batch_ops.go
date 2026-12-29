@@ -89,6 +89,7 @@ func (s *Store) saveBatchWithTopDeltaLocked(b *Batch, isNew bool) error {
 			s.putMetaCache(b.ID, b, bSz, bMod, ndSz, ndMod, mSz, mMod)
 		}
 	}
+	s.invalidateListCache(b.ID)
 	s.statsAt = time.Time{}
 	return nil
 }

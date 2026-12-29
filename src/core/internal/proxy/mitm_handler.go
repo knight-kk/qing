@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 
-	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
+	"qing/core/internal/i18n"
 	"strconv"
 	"strings"
 	"time"
@@ -150,7 +150,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	if rberr != nil {
 		// 修：这条分支原先只回 502 就 return，**漏了 s.publish** ——
 		// 会话从列表里静默消失，用户只能看到「没抓到」。同函数的网关拦截分支会正常上屏。
-		f.Error = "读取请求体失败：" + rberr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		// 读体失败时 body 可能只被读走一部分（io.ReadAll 中途返回），同样要排空，
 		// 否则残余字节会污染隧道读循环里的下一条请求。此处 rb 为 nil，直接关原始 body。
 		if req.Body != nil {
@@ -184,7 +184,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	if !s.awaitRequestBreakpoint(f, req, &reqBody, rb.cap == nil) {
 		// 修：这条分支原先漏了 s.publish —— 用户在断点里点「中止」后，
 		// 会话只会从列表里静默消失（看起来像「没抓到」）。
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		s.publish(f)
 		// （复核 GAP-3）：**先关连接，再收尾**。
 		// 旧顺序是 drain → Close，而 drain 内部会 io.Copy 到 EOF 排空请求体 ——
@@ -227,7 +227,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		// 修：这条分支原先只回 502 就 return，**漏了 s.publish**（同 handlePlainTunnelRequest
 		// proxy.go:2608-2614 的写法）。构造出站请求失败多见于断点改出了非法 URL，
 		// 不 publish 的话用户改错了也看不到任何反馈。
-		f.Error = "构造出站请求失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBuildOutReq, "err", err.Error())
 		// P2-g：同断点中止分支 —— 流式请求体还没读走，转发前就返回了，必须先排空。
 		rb.drain()
 		s.writeError(conn, 502, "Bad Request")
@@ -245,7 +245,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	if blocked, why := s.ShouldBlockHostForClient(hostHeader, f.AppName, f.AppPackage); blocked {
 		diagLog("GATE-BLOCK", "mitm host=%s reason=%s", hostHeader, why)
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：" + why
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", why)
 		f.markInterceptor("gate", "", "", HitDirRequest) // 标记「网关」，让「拦截器 = 网关」这条搜索条件能命中
 		s.writeError(conn, 403, "Blocked by qing: "+why)
 		s.publish(f)
@@ -419,7 +419,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 			return
 		}
 		_ = resp.Body.Close()
-		f.Error = "101 响应不提供双向通道（Transport 层）"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrWsNoDuplex)
 		s.writeError(conn, 502, "WebSocket Upgrade Failed")
 		f.DurationMs = time.Since(start).Milliseconds()
 		s.publish(f)
@@ -504,7 +504,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		respTrunc = trunc
 		// 解码为明文后交给规则引擎（规则在可读文本上匹配替换）
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(all, enc)
+		f.RespBody = decodeContentWithCT(all, enc, respCT)
 		f.captureImageBody(respCT, enc, all)
 		f.RespBodyKept = int64(len(all))
 		origRaw = all
@@ -519,7 +519,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		r := s.bufferUnknownRespBody(resp)
 		if r.Complete {
 			enc := contentEncodingOf(resp.Header)
-			f.RespBody = decodeContent(r.Body, enc)
+			f.RespBody = decodeContentWithCT(r.Body, enc, respCT)
 			f.captureImageBody(respCT, enc, r.Body)
 			origRaw = r.Body
 			if isBinProto {
@@ -785,7 +785,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 			captured = captured[:s.maxBodyCapture]
 		}
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(captured, enc)
+		f.RespBody = decodeContentWithCT(captured, enc, resp.Header.Get("Content-Type"))
 		f.captureImageBody(resp.Header.Get("Content-Type"), enc, captured)
 		f.RespBodyKept = int64(len(captured))
 		// 判据同明文路径：读到的比留下的多才算截断（块对齐时旧判据会漏标）。

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 func newTestBpServer(rule *Breakpoint) *Server {
@@ -321,7 +323,7 @@ func TestBreakpointResponseClientFirstSemantics(t *testing.T) {
 	if <-doneAb {
 		t.Fatal("abort should return false")
 	}
-	if fAb.StatusCode != 0 || fAb.RespBody != "" || fAb.Error != "断点中止" {
+	if fAb.StatusCode != 0 || fAb.RespBody != "" || fAb.Error != i18n.TActive(i18n.KeyCoreFlowErrBpAborted) {
 		t.Fatalf("abort main view should clear response, got status=%d body=%q err=%q", fAb.StatusCode, fAb.RespBody, fAb.Error)
 	}
 	if fAb.RespOrig == nil || fAb.RespOrig.Body != "upstream-before-abort" {

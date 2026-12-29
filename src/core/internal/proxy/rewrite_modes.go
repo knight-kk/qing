@@ -1094,7 +1094,7 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 				// 绝不把文件路径文本作为请求正文发出。
 				raw, err := readRewriteBodyFile(r.BodyValue)
 				if err != nil {
-					f.AddNote("文件替换请求体未应用：" + err.Error())
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteRwReqFileFail, "err", err.Error()))
 				} else {
 					*body = raw
 					f.ReqBody = string(raw)
@@ -1104,7 +1104,7 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 				// 渲染失败不替换原请求体，只记备注。
 				out, err := renderDynamicResponse(r.BodyValue, f)
 				if err != nil {
-					f.AddNote("动态请求未应用：" + err.Error())
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteRwReqDynFail, "err", err.Error()))
 				} else {
 					*body = []byte(out)
 					f.ReqBody = out

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
+	"qing/core/internal/i18n"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,9 +78,9 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if gwL4 := s.GatewayL4DecisionForClient(r.Host, localApp, pkg); gwL4.Hit {
 		if gwL4.Block {
-			reason := "网关屏蔽（L4）" // i18n-ignore: internal gateway block reason
+			reason := i18n.TActive(i18n.KeyCoreFlowGwL4BlockPlain)
 			if gwL4.EntryName != "" {
-				reason = "网关屏蔽（L4）：" + gwL4.EntryName // i18n-ignore: internal gateway block reason
+				reason = i18n.TActive(i18n.KeyCoreFlowGwL4BlockNamed, "name", gwL4.EntryName)
 			}
 			diagLog("GATEWAY-L4", "http block host=%s app=%q pkg=%q entry=%q", r.Host, localApp, pkg, gwL4.EntryName)
 			if gwL4.ShowInList {
@@ -154,7 +154,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
-		f.Error = "读取请求体失败：" + rberr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -184,7 +184,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// panic(http.ErrAbortHandler) 是标准库给的手段：h1 关连接、h2 发 RST_STREAM，
 	// 且不往日志里打堆栈（与 gatewayInboundOnWriter 的做法一致）。
 	if !s.awaitRequestBreakpoint(f, r, &reqBody, rb.cap == nil) {
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
@@ -213,7 +213,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 是否改成 chunked 必须在构造请求时定 —— 由上面的 forwardReqTrailers 负责。
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
-		f.Error = "构造出站请求失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBuildOutReq, "err", err.Error())
 		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
@@ -386,9 +386,9 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			f.Error = herr.Error()
 		} else if !rwOK {
-			f.Error = "101 响应不提供双向通道（Transport 层）"
+			f.Error = i18n.TActive(i18n.KeyCoreFlowErrWsNoDuplex)
 		} else {
-			f.Error = "ResponseWriter 不支持 Hijack"
+			f.Error = i18n.TActive(i18n.KeyCoreFlowErrNoHijack)
 		}
 		_ = resp.Body.Close()
 		s.finish(f, w, 502, "WebSocket Upgrade Failed", nil, start)
@@ -453,7 +453,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	if needRespBody {
 		raw, trunc := readBodyCapped(resp.Body, respLimit)
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(raw, enc)
+		f.RespBody = decodeContentWithCT(raw, enc, respCT)
 		f.captureImageBody(respCT, enc, raw)
 		f.RespBodyKept = int64(len(raw))
 		origRaw = raw
@@ -467,7 +467,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		rr := s.bufferUnknownRespBody(resp)
 		if rr.Complete {
 			enc := contentEncodingOf(resp.Header)
-			f.RespBody = decodeContent(rr.Body, enc)
+			f.RespBody = decodeContentWithCT(rr.Body, enc, respCT)
 			f.captureImageBody(respCT, enc, rr.Body)
 			f.RespBodyKept = int64(len(rr.Body))
 			origRaw = rr.Body
@@ -684,7 +684,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 			captured = captured[:s.maxBodyCapture]
 		}
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(captured, enc)
+		f.RespBody = decodeContentWithCT(captured, enc, ct)
 		f.captureImageBody(ct, enc, captured)
 		f.RespBodyKept = int64(len(captured))
 		// 截断判据必须是「读到的比留下的多」，不能是「追加时溢出」——

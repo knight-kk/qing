@@ -492,3 +492,80 @@ func TestAgentEmitsCallingAndCompactingPhase(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateQuestionEnablesCustomByDefault(t *testing.T) {
+	pq := &PendingQuestion{
+		Questions: []QuestionItem{
+			{Title: "单选", Type: "single", Options: []QuestionOption{{Label: "A"}}},
+			{Title: "多选", Type: "multiple", Options: []QuestionOption{{Label: "B"}}},
+			{Title: "文本", Type: "text"},
+		},
+	}
+	if err := ValidateQuestion(pq); err != nil {
+		t.Fatalf("ValidateQuestion: %v", err)
+	}
+	if !pq.Questions[0].AllowCustom || !pq.Questions[1].AllowCustom {
+		t.Fatalf("单选与多选题应默认开启 AllowCustom: %+v", pq.Questions)
+	}
+	if pq.Questions[2].AllowCustom {
+		t.Fatalf("纯文本题不应开启 AllowCustom: %+v", pq.Questions[2])
+	}
+}
+
+func TestAgentToolWithImagesAndPureTextFallback(t *testing.T) {
+	var mu sync.Mutex
+	var reqBodies []string
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		reqBodies = append(reqBodies, string(raw))
+		n := calls
+		calls++
+		mu.Unlock()
+		switch n {
+		case 0:
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, sseToolCall("tc_img", "read_flow_image", `{"flowId":"f1"}`))
+		case 1:
+			// 模拟纯文本模型拒绝 image_url 多模态输入
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"unknown variant image_url, expected text"}}`)
+		default:
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, sseText("已按纯文本完成分析"))
+		}
+	}))
+	defer srv.Close()
+
+	reg := NewRegistry()
+	reg.Add(Tool{
+		Name:        "read_flow_image",
+		Description: "read image",
+		RunWithImages: func(context.Context, json.RawMessage) (string, []ImageRef, error) {
+			return "已读取图片 1x1", []ImageRef{imgRef()}, nil
+		},
+	})
+
+	col := &collector{}
+	r := NewRunner(NewClientWith(srv.Client()), reg)
+	r.Profile = Profile{BaseURL: srv.URL, Model: "text-only"}
+	r.Emit = col.add
+
+	out, err := r.Run(context.Background(), InitialMessages("sys", "", "查看抓包图"))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(reqBodies) != 3 {
+		t.Fatalf("期望 3 次上游请求（首次调用工具、二次带图拒收、三次纯文本重试），实际=%d", len(reqBodies))
+	}
+	if !strings.Contains(reqBodies[1], `"type":"image_url"`) || !strings.Contains(reqBodies[1], tinyPNG) {
+		t.Fatalf("第 2 次请求应注入工具读取的 image_url:\n%s", reqBodies[1])
+	}
+	if strings.Contains(reqBodies[2], `"type":"image_url"`) || !strings.Contains(reqBodies[2], "[图片]") {
+		t.Fatalf("第 3 次降级重试应剥离 image_url 并保留 [图片] 占位:\n%s", reqBodies[2])
+	}
+	if len(out) == 0 || out[len(out)-1].Content != "已按纯文本完成分析" {
+		t.Fatalf("最终回复不符: %+v", out)
+	}
+}

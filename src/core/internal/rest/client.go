@@ -482,11 +482,14 @@ func (c *Client) Send(ctx context.Context, reqID string, rawItem APIItem) *SendR
 		}
 		res.Metrics.RespBodyUnzipBytes = int64(len(decoded))
 		res.Size = int64(len(decoded))
-		if isLikelyBinary(mimeType, decoded) {
+		fullCT := resp.Header.Get("Content-Type")
+		if isLikelyBinary(fullCT, decoded) {
 			res.IsBinary = true
 			res.BodyBase64 = base64.StdEncoding.EncodeToString(decoded)
+		} else if csText, ok := proxy.DecodeCharsetToUTF8(decoded, fullCT); ok {
+			res.Body = csText
 		} else {
-			res.Body = string(decoded)
+			res.Body = string(proxy.TrimUTF8Boundary(decoded))
 		}
 	}
 	if len(resp.Trailer) > 0 {
@@ -975,7 +978,11 @@ func isLikelyBinary(mimeType string, data []byte) bool {
 	if len(data) == 0 {
 		return false
 	}
-	mt := strings.ToLower(mimeType)
+	fullCT := strings.TrimSpace(mimeType)
+	mt := strings.ToLower(fullCT)
+	if semi := strings.IndexByte(mt, ';'); semi >= 0 {
+		mt = strings.TrimSpace(mt[:semi])
+	}
 	// SVG 属于 XML 文本，保留源码文本供矢量预览与文本查看
 	if mt == "image/svg+xml" {
 		return false
@@ -984,24 +991,36 @@ func isLikelyBinary(mimeType string, data []byte) bool {
 		strings.HasPrefix(mt, "video/") || strings.HasPrefix(mt, "font/") ||
 		strings.Contains(mt, "font-woff") || strings.Contains(mt, "font-ttf") ||
 		strings.Contains(mt, "font-otf") || mt == "application/vnd.ms-fontobject" ||
-		mt == "application/pdf" || mt == "application/octet-stream" || mt == "application/zip" {
+		mt == "application/pdf" || mt == "application/zip" {
 		return true
 	}
 	if strings.HasPrefix(mt, "text/") || strings.Contains(mt, "json") ||
 		strings.Contains(mt, "xml") || strings.Contains(mt, "javascript") {
 		return false
 	}
-	if !utf8.Valid(data) {
+	// application/octet-stream 与空类型按实际字节内容嗅探，避免误杀装有合法文本/JSON 的响应。
+	if _, ok := proxy.DecodeCharsetToUTF8(data, fullCT); ok {
+		return false
+	}
+	trimmed := proxy.TrimUTF8Boundary(data)
+	if !utf8.Valid(trimmed) {
 		return true
 	}
-	checkLen := len(data)
+	checkLen := len(trimmed)
 	if checkLen > 512 {
 		checkLen = 512
 	}
-	for _, b := range data[:checkLen] {
+	bad := 0
+	for _, b := range trimmed[:checkLen] {
 		if b == 0 {
 			return true
 		}
+		if b < 7 || (b > 14 && b < 32) {
+			bad++
+		}
+	}
+	if checkLen > 0 && bad*100/checkLen > 10 {
+		return true
 	}
 	return false
 }

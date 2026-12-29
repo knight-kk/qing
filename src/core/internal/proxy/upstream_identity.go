@@ -44,6 +44,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"qing/core/internal/i18n"
 )
 
 // upstreamInsecureCtxKey 标记「本次请求的上游 TLS 跳过域名校验（仍校验链）」。
@@ -180,7 +182,7 @@ func applyUpstreamIdentity(f *Flow, host, sni, origURLHost string) (dialTarget s
 	u.Host = urlHost
 	f.URL = u.String()
 	if insecure {
-		f.Notes = append(f.Notes, "IP 目标且客户端未发送 SNI：已跳过上游证书域名校验（证书链仍校验）")
+		f.Notes = append(f.Notes, i18n.TActive(i18n.KeyCoreNoteUpIpNoSni))
 	}
 	return dialTarget, insecure
 }

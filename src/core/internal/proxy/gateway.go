@@ -117,6 +117,8 @@ type GatewayConfig struct {
 	// Folders 是文件夹名列表（含空文件夹）。与重写同理由：文件夹要能独立于规则存在，
 	// 否则用户把规则全移走后文件夹会凭空消失。
 	Folders []string `json:"folders"`
+	// MutexFolders 记录开启互斥单选模式的文件夹路径列表（直属子项单选）。
+	MutexFolders []string `json:"mutexFolders,omitempty"`
 	// Collapsed 记录文件夹的折叠状态（键 = 文件夹名）。
 	Collapsed map[string]bool `json:"collapsed,omitempty"`
 	Entries   []GatewayEntry  `json:"gateways"`
@@ -165,6 +167,7 @@ func normalizeGatewayConfig(c *GatewayConfig) {
 		return
 	}
 	c.Folders = EnsureFolderAncestors(c.Folders)
+	c.MutexFolders = NormalizeMutexFolders(c.MutexFolders, c.Folders)
 	if c.Entries == nil {
 		c.Entries = []GatewayEntry{}
 	}
@@ -173,6 +176,13 @@ func normalizeGatewayConfig(c *GatewayConfig) {
 			c.Entries[i].Folder = NormalizeFolderPath(c.Entries[i].Folder)
 		}
 	}
+	EnforceMutexSlots(
+		c.MutexFolders,
+		len(c.Entries),
+		func(i int) string { return c.Entries[i].Folder },
+		func(i int) bool { return c.Entries[i].Enabled },
+		func(i int, on bool) { c.Entries[i].Enabled = on },
+	)
 }
 
 func (s *Server) SetGatewayConfig(c *GatewayConfig) {

@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // throttleDecision 是「这个请求还能不能继续发往上游」的三态结论。
@@ -213,28 +215,28 @@ func markThrottleDrop(f *Flow, p *ThrottleProfile, hung bool) {
 		return
 	}
 	loss := p.LossRate()
-	modeText := "丢包"
+	modeText := i18n.TActive(i18n.KeyCoreThrottleModeLoss)
 	switch {
 	case p.Mode == ThrottleOffline:
-		modeText = "离线"
+		modeText = i18n.TActive(i18n.KeyCoreThrottleModeOffline)
 	case p.Mode == ThrottleOfflineDrop:
-		modeText = "离线（断开）"
+		modeText = i18n.TActive(i18n.KeyCoreThrottleModeOfflineDrop)
 	case loss >= 1:
-		modeText = "丢包 100%"
+		modeText = i18n.TActive(i18n.KeyCoreThrottleModeLossPct, "pct", "100")
 	case loss > 0:
-		modeText = "丢包 " + strconv.FormatFloat(loss*100, 'f', -1, 64) + "%"
+		modeText = i18n.TActive(i18n.KeyCoreThrottleModeLossPct, "pct", strconv.FormatFloat(loss*100, 'f', -1, 64))
 	}
 	if hung {
-		f.Error = "网络限制：" + modeText + "（无响应，客户端已放弃）"
-		f.AddNote("网络限制：" + throttleRuleLabel(p) + " · " + modeText + "（无响应）")
+		f.Error = i18n.TActive(i18n.KeyCoreThrottleErrHung, "mode", modeText)
+		f.AddNote(i18n.TActive(i18n.KeyCoreThrottleNoteHung, "rule", throttleRuleLabel(p), "mode", modeText))
 		return
 	}
 	if p.Mode == ThrottleOfflineDrop {
-		f.Error = "网络限制：离线（已断开连接）"
+		f.Error = i18n.TActive(i18n.KeyCoreThrottleErrOfflineDrop)
 	} else {
-		f.Error = "网络限制：丢包（已断开连接）"
+		f.Error = i18n.TActive(i18n.KeyCoreThrottleErrLossDrop)
 	}
-	f.AddNote("网络限制：" + throttleRuleLabel(p) + " · " + modeText + "（已断开连接）")
+	f.AddNote(i18n.TActive(i18n.KeyCoreThrottleNoteDrop, "rule", throttleRuleLabel(p), "mode", modeText))
 }
 
 // throttleRuleLabel 取规则的可读名字，供详情备注定位「是哪一条」。
@@ -248,7 +250,7 @@ func throttleRuleLabel(p *ThrottleProfile) string {
 	if id := strings.TrimSpace(p.ID); id != "" {
 		return id
 	}
-	return "未命名规则"
+	return i18n.TActive(i18n.KeyCoreThrottleUnnamedRule)
 }
 
 // throttleBeforeResponse 在响应写回客户端之前调用：等「响应延迟」。

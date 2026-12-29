@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"qing/core/internal/atomicfile"
+	"qing/core/internal/i18n"
 )
 
 // breakpointTimeout 是断点挂起超时的**默认值**（60s），超过即自动放行。
@@ -616,7 +617,7 @@ func (s *Server) awaitRequestBreakpoint(f *Flow, req *http.Request, body *[]byte
 	}
 	ruleName := interceptorNameFallback(b.Name, b.Filter, b.URLPattern)
 	if !editable {
-		f.AddNote("请求体超过断点整读上限（64MB）或长度未知，本次未拦截；正文已原样转发")
+		f.AddNote(i18n.TActive(i18n.KeyCoreNoteBpReqBodyLimit))
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusBypassed, BpNoteBodyLimit)
 		return true
 	}
@@ -625,7 +626,7 @@ func (s *Server) awaitRequestBreakpoint(f *Flow, req *http.Request, body *[]byte
 	pb := newPendingBodies(*body, req.Header.Get("Content-Encoding"), req.Header.Get("Content-Type"), nil, "", "")
 	// 内存护栏：所有挂起项的总字节不得超过 256MB（同时挂起多条大上传时保护进程）
 	if s.pendingBytesTotal()+pb.bytes > breakpointPendingBytesCap {
-		f.AddNote("当前挂起的断点已占用过多内存，本次未拦截；正文已原样转发")
+		f.AddNote(i18n.TActive(i18n.KeyCoreNoteBpReqMemLimit))
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusBypassed, BpNoteMemLimit)
 		return true
 	}
@@ -690,7 +691,7 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 	if body != nil {
 		pb = newPendingBodies(nil, "", "", *body, resp.Header.Get("Content-Encoding"), resp.Header.Get("Content-Type"))
 		if s.pendingBytesTotal()+pb.bytes > breakpointPendingBytesCap {
-			f.AddNote("当前挂起的断点已占用过多内存，本次响应体不可编辑；正文已原样转发")
+			f.AddNote(i18n.TActive(i18n.KeyCoreNoteBpRespMemLimit))
 			baseNote = joinBpNotes(BpNoteHeadersOnly, BpNoteMemLimit)
 			pb = nil
 		}
@@ -753,7 +754,7 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 		f.RespOrig = origSnap
 		f.RespDraft = nil
 		f.BreakpointDraftDirty = false
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		f.RespRev++
 		s.mu.Unlock()
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusAborted, baseNote)

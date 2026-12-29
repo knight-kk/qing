@@ -24,6 +24,7 @@ import (
 	"golang.org/x/net/http2"
 
 	"qing/core/internal/certmgr"
+	"qing/core/internal/i18n"
 )
 
 type fakeH2Writer struct {
@@ -412,8 +413,9 @@ func TestH2WebSocket_BreakpointAbort(t *testing.T) {
 	if w.code != 0 {
 		t.Fatalf("断点中止不应回任何状态码（模拟网络中断），实际写了 %d", w.code)
 	}
-	f := waitFlowMatch(t, s, func(f *Flow) bool { return strings.Contains(f.Error, "断点中止") })
-	if !strings.Contains(f.Error, "断点中止") {
+	wantAbort := i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
+	f := waitFlowMatch(t, s, func(f *Flow) bool { return strings.Contains(f.Error, wantAbort) })
+	if !strings.Contains(f.Error, wantAbort) {
 		t.Fatalf("会话没有记录断点中止：%q", f.Error)
 	}
 	// 状态码必须留空 —— 服务端没回任何东西，前端据此显示灰色「—」

@@ -24,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // 事件类型（SSE 的 data.type）。
@@ -113,9 +115,11 @@ type Runner struct {
 	textMode  bool
 	apprSeq   int64
 	// 上下文过长时的「压缩后重试」状态（每轮最多恢复一次）。
-	compactRetries int
-	forceBudget    int
-	suspended      bool
+	compactRetries    int
+	forceBudget       int
+	suspended         bool
+	imageFallbackUsed bool
+	pendingStepImages []ImageRef
 }
 
 type pendingApproval struct {
@@ -233,6 +237,8 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 	skipCallingPhase := false
 	r.mu.Lock()
 	r.suspended = false
+	r.imageFallbackUsed = false
+	r.pendingStepImages = nil
 	r.mu.Unlock()
 	for step := 0; step < r.MaxSteps; step++ {
 		useText := r.isTextMode()
@@ -284,6 +290,14 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 				r.emit(Event{Type: EvCompact, Message: "模型报上下文过长，已进一步压缩并重试一次"})
 				skipCallingPhase = true
 				step-- // 这次不算一步
+				continue
+			}
+			// 含活跃图片且上游不支持视觉多模态 → 剥离图片降级纯文本重试一次。
+			if HasWireImages(req.Messages) && !r.isImageFallbackUsed() && looksLikeImageUnsupported(err) {
+				r.setImageFallbackUsed(true)
+				msgs = StripImages(msgs)
+				r.emit(Event{Type: EvDelta, Content: "\n[" + i18n.TActive(i18n.KeyCoreAiVisionFallbackText) + "]\n"})
+				step--
 				continue
 			}
 			// ② 原生协议失败且疑似「模型不支持工具」→ 自动降级文本协议重试一次。
@@ -344,6 +358,17 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 				r.emit(Event{Type: EvDone})
 				return msgs, nil
 			}
+		}
+		if stepImgs := r.takeStepImages(); len(stepImgs) > 0 {
+			if len(stepImgs) > MaxImagesPerTurn {
+				stepImgs = stepImgs[len(stepImgs)-MaxImagesPerTurn:]
+			}
+			// 在全部 tool 消息之后追加合成多模态 user 消息，兼容 OpenAI 兼容协议对 image_url 角色的约束。
+			msgs = append(msgs, Message{
+				Role:    RoleUser,
+				Content: "（以上工具读取的抓包解码图片如下，请结合图像内容继续分析）", // i18n-ignore
+				Images:  stepImgs,
+			})
 		}
 	}
 	r.emit(Event{Type: EvDone, Message: fmt.Sprintf("已达到最大工具步数 %d，停止。", r.MaxSteps)})
@@ -408,7 +433,16 @@ func (r *Runner) execTool(ctx context.Context, tc ToolCall) string {
 	}
 
 	started := time.Now()
-	out, err := t.Run(ctx, args)
+	var (
+		out     string
+		outImgs []ImageRef
+		err     error
+	)
+	if t.RunWithImages != nil {
+		out, outImgs, err = t.RunWithImages(ctx, args)
+	} else {
+		out, err = t.Run(ctx, args)
+	}
 	elapsed := time.Since(started).Milliseconds()
 	if errors.Is(err, ErrSuspendTurn) {
 		r.mu.Lock()
@@ -420,6 +454,11 @@ func (r *Runner) execTool(ctx context.Context, tc ToolCall) string {
 		res := "执行出错：" + err.Error()
 		r.emit(Event{Type: EvToolEnd, Tool: name, Result: res, DurationMs: elapsed, Failed: true})
 		return res
+	}
+	if len(outImgs) > 0 {
+		r.mu.Lock()
+		r.pendingStepImages = append(r.pendingStepImages, outImgs...)
+		r.mu.Unlock()
 	}
 	res := out
 	if r.Outputs != nil {
@@ -611,6 +650,48 @@ func (r *Runner) setTextMode(v bool) {
 	r.mu.Lock()
 	r.textMode = v
 	r.mu.Unlock()
+}
+
+func (r *Runner) isImageFallbackUsed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.imageFallbackUsed
+}
+
+func (r *Runner) setImageFallbackUsed(v bool) {
+	r.mu.Lock()
+	r.imageFallbackUsed = v
+	r.mu.Unlock()
+}
+
+func (r *Runner) takeStepImages() []ImageRef {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.pendingStepImages) == 0 {
+		return nil
+	}
+	out := append([]ImageRef(nil), r.pendingStepImages...)
+	r.pendingStepImages = nil
+	return out
+}
+
+// looksLikeImageUnsupported 判断上游报错是否因纯文本模型不支持 image_url 多模态消息。
+func looksLikeImageUnsupported(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"image_url", "does not support image", "not support image",
+		"image input", "multimodal", "vision", "unknown variant",
+		"invalid content type", "expected a string", "cannot read image",
+		"unsupported media", "不支持图片", "不支持图像", "不支持视觉", "多模态", // i18n-ignore
+	} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runner) emit(e Event) {

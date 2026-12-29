@@ -79,6 +79,8 @@ func ValidateQuestion(q *PendingQuestion) error {
 		}
 		switch typ {
 		case "single", "multiple":
+			// 单选与多选题默认始终支持自定义回答，无需模型额外传参。
+			item.AllowCustom = true
 			if len(item.Options) == 0 {
 				return fmt.Errorf("第 %d 题为 %s 题型，至少需要 1 个选项", i+1, typ)
 			}

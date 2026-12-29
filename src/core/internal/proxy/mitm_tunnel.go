@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 
-	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
+	"qing/core/internal/i18n"
 	"strconv"
 	"strings"
 	"sync"
@@ -124,7 +124,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
 	rb, _, rberr := s.prepareReqBody(f, req, s.reqCaptureLimit(f))
 	if rberr != nil {
-		f.Error = "读取请求体失败：" + rberr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		if req.Body != nil {
 			_ = req.Body.Close()
 		}
@@ -155,7 +155,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	// 请求断点：命中则挂起等用户查看/修改/放行（同 handlePlainHTTP）
 	// 中止 = **断开连接**（模拟网络中断）。这条链自己拿着 clientConn，直接 Close。
 	if !s.awaitRequestBreakpoint(f, req, &reqBody, rb.cap == nil) {
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		s.publish(f)
 		_ = clientConn.Close()
 		return
@@ -187,7 +187,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 
 	outReq, err := http.NewRequest(req.Method, targetURL, rb.forwardReader(reqBody))
 	if err != nil {
-		f.Error = "构造出站请求失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBuildOutReq, "err", err.Error())
 		rb.drain()
 		s.writeError(clientConn, 502, "Bad Request")
 		s.publish(f)
@@ -202,7 +202,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	if blocked, why := s.ShouldBlockHostForClient(f.Host, f.AppName, f.AppPackage); blocked {
 		diagLog("GATE-BLOCK", "tunnel host=%s reason=%s", f.Host, why)
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：" + why
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", why)
 		f.markInterceptor("gate", "", "", HitDirRequest) // 标记「网关」，让「拦截器 = 网关」这条搜索条件能命中
 		s.writeError(clientConn, 403, "Blocked by qing: "+why)
 		s.publish(f)
@@ -336,7 +336,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		serverRW, rwOK := resp.Body.(io.ReadWriter)
 		if !rwOK {
 			_ = resp.Body.Close()
-			f.Error = "101 响应不提供双向通道（Transport 层）"
+			f.Error = i18n.TActive(i18n.KeyCoreFlowErrWsNoDuplex)
 			s.writeError(clientConn, 502, "WebSocket Upgrade Failed")
 			f.DurationMs = time.Since(start).Milliseconds()
 			s.publish(f)
@@ -393,7 +393,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		if needRespBody {
 			raw, trunc := readBodyCapped(resp.Body, respLimit)
 			enc := contentEncodingOf(resp.Header)
-			f.RespBody = decodeContent(raw, enc)
+			f.RespBody = decodeContentWithCT(raw, enc, respCT)
 			f.captureImageBody(respCT, enc, raw)
 			f.RespBodyKept = int64(len(raw))
 			origRaw = raw
@@ -411,7 +411,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			rr := s.bufferUnknownRespBody(resp)
 			if rr.Complete {
 				enc := contentEncodingOf(resp.Header)
-				f.RespBody = decodeContent(rr.Body, enc)
+				f.RespBody = decodeContentWithCT(rr.Body, enc, respCT)
 				f.captureImageBody(respCT, enc, rr.Body)
 				f.RespBodyKept = int64(len(rr.Body))
 				origRaw = rr.Body
@@ -674,7 +674,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			if int64(len(captured)) > s.maxBodyCapture {
 				captured = captured[:s.maxBodyCapture]
 			}
-			f.RespBody = decodeContent(captured, enc)
+			f.RespBody = decodeContentWithCT(captured, enc, ct)
 			f.captureImageBody(ct, enc, captured)
 			f.RespBodyKept = int64(len(captured))
 			if seen > int64(len(captured)) {
@@ -982,7 +982,7 @@ func (c *countingConn) Write(p []byte) (int, error) {
 // ⚠ 绕行没有 HTTP 内容：只有 CONNECT 元信息。StatusCode 用 0，
 // 前端靠 Tunnel 字段显示「未解密」而不是拿 0 当错误。
 func (s *Server) openBypassFlow(clientAddr, host, sni string, proto ...string) *Flow {
-	return s.openBypassFlowWithStatus(clientAddr, host, sni, "未解密（绕行）", proto...)
+	return s.openBypassFlowWithStatus(clientAddr, host, sni, i18n.TActive(i18n.KeyCoreTunnelStatusBypass), proto...)
 }
 
 // openBypassFlowWithStatus 允许绕行分支自定义状态文案（例如自动绕行与手动配置绕行区分展示），
@@ -1000,7 +1000,7 @@ func (s *Server) openBypassFlowWithStatusOpt(clientAddr, host, sni, statusText s
 		return nil
 	}
 	if statusText == "" {
-		statusText = "未解密（绕行）"
+		statusText = i18n.TActive(i18n.KeyCoreTunnelStatusBypass)
 	}
 	return s.openTunnelFlowOpt(clientAddr, host, sni, statusText, "", opt)
 }
@@ -1093,11 +1093,11 @@ func (s *Server) openTunnelFlowOpt(clientAddr, host, sni, statusText, errMsg str
 // publishNoRequestTunnel 在「TLS 建连成功但客户端没发 HTTP 请求」时补一条隧道行。
 // 这样「到了 qing、但没内容」的连接也有行 + 原因，不再完全不可见。
 func (s *Server) publishNoRequestTunnel(clientAddr, host, sni, reason string, proto ...string) {
-	s.openTunnelFlow(clientAddr, host, sni, "未发出 HTTP 请求", reason, proto...)
+	s.openTunnelFlow(clientAddr, host, sni, i18n.TActive(i18n.KeyCoreTunnelStatusNoHttpReq), reason, proto...)
 }
 
 func (s *Server) publishNoRequestTunnelOpt(clientAddr, host, sni, reason string, opt tunnelOpt) {
-	s.openTunnelFlowOpt(clientAddr, host, sni, "未发出 HTTP 请求", reason, opt)
+	s.openTunnelFlowOpt(clientAddr, host, sni, i18n.TActive(i18n.KeyCoreTunnelStatusNoHttpReq), reason, opt)
 }
 
 // closeBypassFlow 在绕行隧道结束时回填字节与时长。
@@ -1158,7 +1158,7 @@ func (s *Server) blindTunnelWithPrefix(clientConn net.Conn, host, sni string, pr
 		if ra := clientConn.RemoteAddr(); ra != nil {
 			clientAddr = ra.String()
 		}
-		s.openFailFlowOpt(clientAddr, host, sni, "上游拨号失败："+err.Error(), opt)
+		s.openFailFlowOpt(clientAddr, host, sni, i18n.TActive(i18n.KeyCoreFlowErrUpstreamDial, "err", err.Error()), opt)
 		NoteUncaptured("UPSTREAM-DIAL-FAIL", "host=%s err=%v", host, err)
 		return
 	}
@@ -1180,7 +1180,7 @@ func (s *Server) blindTunnelWithPrefix(clientConn net.Conn, host, sni string, pr
 	case opt.bypassStatus != "":
 		bypassFlow = s.openBypassFlowWithStatusOpt(clientAddr, host, sni, opt.bypassStatus, opt)
 	default:
-		bypassFlow = s.openBypassFlowWithStatusOpt(clientAddr, host, sni, "未解密（绕行）", opt)
+		bypassFlow = s.openBypassFlowWithStatusOpt(clientAddr, host, sni, i18n.TActive(i18n.KeyCoreTunnelStatusBypass), opt)
 	}
 	if bypassFlow == nil && !silent {
 		// 没有会话行（SSLSilentBypass 静音）⇒ 用户在列表里看不到这条，计入徽标。

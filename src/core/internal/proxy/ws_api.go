@@ -19,6 +19,14 @@ func (f *Flow) SnapshotWS(after int) (msgs []wsMessage, open bool, total, droppe
 	return f.WS.snapshot(after)
 }
 
+// SubscribeWS 订阅 ws 会话的新增消息与状态变更（供 /api/flow/{id}/live 推送使用）。
+func (f *Flow) SubscribeWS() (<-chan struct{}, func()) {
+	if f == nil || f.WS == nil {
+		return nil, func() {}
+	}
+	return f.WS.subscribe()
+}
+
 // WSMessageBySeq 取一条 ws 消息的完整记录（全文端点 /api/flow/{id}/wsmsg 用）。
 func (f *Flow) WSMessageBySeq(seq int) (wsMessage, bool) {
 	if f == nil || f.WS == nil {
@@ -105,6 +113,7 @@ func (f *Flow) SetWSHold(c WSHoldConfig) error {
 	s.mu.Lock()
 	s.holdOn, s.holdUp, s.holdDown = c.On, c.Up, c.Down
 	s.holdPat, s.holdRE, s.holdTimeout = c.Pattern, re, to
+	s.notifyLocked()
 	s.mu.Unlock()
 	return nil
 }

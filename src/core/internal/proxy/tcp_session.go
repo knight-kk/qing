@@ -42,6 +42,34 @@ type tcpSession struct {
 	port       int
 	appProto   string
 	appSummary string
+	subs       map[chan struct{}]struct{}
+}
+
+func (t *tcpSession) subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	t.mu.Lock()
+	if t.subs == nil {
+		t.subs = make(map[chan struct{}]struct{})
+	}
+	t.subs[ch] = struct{}{}
+	t.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			t.mu.Lock()
+			delete(t.subs, ch)
+			t.mu.Unlock()
+		})
+	}
+}
+
+func (t *tcpSession) notifyLocked() {
+	for ch := range t.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func newTCPSession(port int) *tcpSession {
@@ -121,6 +149,7 @@ func (t *tcpSession) Append(dir string, data []byte) (protoName, summary string,
 	} else {
 		t.chunks = append(t.chunks, ch)
 	}
+	t.notifyLocked()
 	return protoName, summary, detected
 }
 
@@ -130,6 +159,7 @@ func (t *tcpSession) Close() {
 	}
 	t.mu.Lock()
 	t.open = false
+	t.notifyLocked()
 	t.mu.Unlock()
 }
 
@@ -169,6 +199,14 @@ func (t *tcpSession) snapshot(after int) (chunks []TCPChunk, open bool, total, d
 		}
 	}
 	return out, open, total, dropped, appProto, appSummary
+}
+
+// SubscribeTCP 订阅原始 TCP 会话的新增数据块与关闭通知（供 /api/flow/{id}/live 推送使用）。
+func (f *Flow) SubscribeTCP() (<-chan struct{}, func()) {
+	if f == nil || f.TCP == nil {
+		return nil, func() {}
+	}
+	return f.TCP.subscribe()
 }
 
 // SnapshotTCP 增量导出原始 TCP 会话的消息块（供 uisrv `/api/flow/{id}/tcp?after=N` 调用）。

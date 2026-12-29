@@ -34,6 +34,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"qing/core/internal/i18n"
 )
 
 // InlineProto 表示直接内联保存的 .proto 源码（便于免落盘导入或快速调试）。
@@ -1154,14 +1156,14 @@ func (r *ProtoRegistry) DecodePayload(raw []byte, contentType, grpcEncoding, hos
 			fr.SchemaMatched = true
 			fr.JSON = jv
 		} else {
-			fr.Error = fmt.Sprintf("按 %s 解码失败: %v", md.FullName(), err)
+			fr.Error = i18n.TActive(i18n.KeyCoreGrpcErrSchemaDecode, "msg", md.FullName(), "err", err)
 		}
 	}
 	if fr.JSON == nil {
 		if wv, werr := DecodeProtobufWire(raw, 0); werr == nil {
 			fr.Wire = wv
 		} else if fr.Error == "" {
-			fr.Error = fmt.Sprintf("wire format 解析失败: %v", werr)
+			fr.Error = i18n.TActive(i18n.KeyCoreGrpcErrWireParse, "err", werr)
 		}
 	}
 	res.Frames = []GRPCFrame{fr}

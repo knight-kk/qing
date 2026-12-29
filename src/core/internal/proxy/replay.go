@@ -318,7 +318,7 @@ func (s *Server) Replay(spec ReplaySpec) (*Flow, error) {
 			return nil, fmt.Errorf("请求体落盘文件回卷失败：%w", serr)
 		}
 		if read > 0 {
-			f.ReqBody = decodeContent(head[:read], headerValue(spec.Headers, "Content-Encoding"))
+			f.ReqBody = decodeContentWithCT(head[:read], headerValue(spec.Headers, "Content-Encoding"), headerValue(spec.Headers, "Content-Type"))
 			f.ReqBodyKept = int64(read)
 		}
 		f.ReqTruncated = bodySize > f.ReqBodyKept
@@ -440,7 +440,7 @@ func (s *Server) Replay(spec ReplaySpec) (*Flow, error) {
 	f.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
 	f.RespHeaders = headersToSlice(resp.Header)
 	f.RespContentType = ct
-	f.RespBody = decodeContent(captured, resp.Header.Get("Content-Encoding"))
+	f.RespBody = decodeContentWithCT(captured, resp.Header.Get("Content-Encoding"), ct)
 	f.captureImageBody(ct, resp.Header.Get("Content-Encoding"), captured)
 	f.RespTrailers = headersToSlice(realTrailers(resp.Trailer))
 	f.RespTruncated = total > int64(len(captured))

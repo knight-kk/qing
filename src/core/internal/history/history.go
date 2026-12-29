@@ -102,8 +102,19 @@ type Store struct {
 	// listCache 缓存最近打开批次的瘦身列表行（最多 2 批），供分块分页接口零解析快速切片。
 	listCacheMu sync.Mutex
 	listCache   []*listPageCacheEntry
+	// batchCache 缓存最近打开批次的完整只读索引快照（最多 2 批，按文件指纹与写路径双失效），
+	// 供历史搜索分块续拉复用，避免每块重读反序列化 10MB+ batch.json。
+	batchCacheMu sync.Mutex
+	batchCache   []*batchCacheEntry
 	// indexFileMu 保护单文件批次总清单 batches_index.json 的读写，锁序始终位于 s.mu 之后。
 	indexFileMu sync.Mutex
+}
+
+type batchCacheEntry struct {
+	batchID   string
+	sig       string
+	batch     *Batch
+	touchedAt time.Time
 }
 
 // activeBatchState 记录当前活跃批次在内存中的镜像与索引映射，减少自动保存读盘开销。
@@ -158,6 +169,9 @@ func (s *Store) ReloadIndex() {
 	s.listCacheMu.Lock()
 	s.listCache = nil
 	s.listCacheMu.Unlock()
+	s.batchCacheMu.Lock()
+	s.batchCache = nil
+	s.batchCacheMu.Unlock()
 	s.activeBatch = nil
 	s.statsAt = time.Time{}
 	// 删除旧总索引文件，下次 ListLite 会按磁盘真实批次目录重新汇总。

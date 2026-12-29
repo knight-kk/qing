@@ -133,3 +133,30 @@ func TestStreamChatWithImages(t *testing.T) {
 		t.Fatalf("第二段应是 image_url: %+v", parts[1])
 	}
 }
+
+func TestWireMessagesActiveTurnWindow(t *testing.T) {
+	msgs := []Message{
+		{Role: RoleSystem, Content: "sys"},
+		{Role: RoleUser, Content: "上轮图", Images: []ImageRef{imgRef()}},
+		{Role: RoleAssistant, Content: "上轮答复"},
+		{Role: RoleUser, Content: "本轮首问", Images: []ImageRef{imgRef()}},
+		{Role: RoleAssistant, Content: "", ToolCalls: []ToolCall{{ID: "t1", Type: "function", Function: ToolCallFunction{Name: "read_flow_image", Arguments: "{}"}}}},
+		{Role: RoleTool, ToolCallID: "t1", Name: "read_flow_image", Content: "ok"},
+		{Role: RoleUser, Content: "工具读图", Images: []ImageRef{imgRef()}},
+	}
+	wire := WireMessages(msgs)
+	if !HasWireImages(msgs) {
+		t.Fatal("当前活跃回合包含图片，HasWireImages 应为 true")
+	}
+	// 上一已完成回合的图片退化为 [图片]
+	if prev, ok := wire[1]["content"].(string); !ok || !strings.Contains(prev, "[图片]") {
+		t.Fatalf("已完成回合的历史图片应退化为占位: %+v", wire[1])
+	}
+	// 本轮首问与工具读图均位于当前活跃回合内，均保留多模态 parts
+	if _, ok := wire[3]["content"].([]any); !ok {
+		t.Fatalf("本轮首问图片应保留 parts: %+v", wire[3])
+	}
+	if _, ok := wire[6]["content"].([]any); !ok {
+		t.Fatalf("本轮工具读图应保留 parts: %+v", wire[6])
+	}
+}

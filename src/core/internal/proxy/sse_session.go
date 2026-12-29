@@ -56,6 +56,34 @@ type sseSession struct {
 	curBytes     int
 	lastID       string
 	bomTrimed    bool
+	subs         map[chan struct{}]struct{}
+}
+
+func (s *sseSession) subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	if s.subs == nil {
+		s.subs = make(map[chan struct{}]struct{})
+	}
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.subs, ch)
+			s.mu.Unlock()
+		})
+	}
+}
+
+func (s *sseSession) notifyLocked() {
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func isSSEContentType(ct string) bool {
@@ -117,6 +145,7 @@ func (s *sseSession) Close() {
 	}
 	s.dispatchLocked()
 	s.open = false
+	s.notifyLocked()
 }
 
 func (s *sseSession) processLineLocked(line string) {
@@ -212,6 +241,7 @@ func (s *sseSession) dispatchLocked() {
 	s.curRetry = 0
 	s.curComm = s.curComm[:0]
 	s.curBytes = 0
+	s.notifyLocked()
 }
 
 func sseEventMemBytes(ev *SSEEvent) int {
@@ -299,6 +329,14 @@ func (f *Flow) finishSSE(ss *sseSession, liveFeed bool, decodedBody string) {
 	if f != nil {
 		f.SSECount = ss.Total()
 	}
+}
+
+// SubscribeSSE 订阅 SSE 会话的增量事件与关闭通知（供 /api/flow/{id}/live 推送使用）。
+func (f *Flow) SubscribeSSE() (<-chan struct{}, func()) {
+	if f == nil || f.SSE == nil {
+		return nil, func() {}
+	}
+	return f.SSE.subscribe()
 }
 
 // SnapshotSSE 增量导出 SSE 事件列表（供 uisrv `/api/flow/{id}/sse?after=N` 调用）。

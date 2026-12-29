@@ -32,6 +32,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"qing/core/internal/i18n"
 )
 
 // TunnelDecision 是「隧道建立前」的策略判定结果。
@@ -181,9 +183,9 @@ func (s *Server) TunnelPreflightWithLocalApp(host, clientAddr, pkg, localApp, pr
 	gw := s.GatewayL4DecisionForClient(host, localApp, pkg)
 	if gw.Block {
 		diagLog("GATEWAY-L4", "block host=%s app=%q pkg=%q entry=%q proto=%s", host, localApp, pkg, gw.EntryName, proxyProto)
-		reason := "网关屏蔽（L4）" // i18n-ignore: internal gateway block reason
+		reason := i18n.TActive(i18n.KeyCoreFlowGwL4BlockPlain)
 		if gw.EntryName != "" {
-			reason = "网关屏蔽（L4）：" + gw.EntryName // i18n-ignore: internal gateway block reason
+			reason = i18n.TActive(i18n.KeyCoreFlowGwL4BlockNamed, "name", gw.EntryName)
 		}
 		if gw.ShowInList {
 			s.publishGateBlock(gateBlock{
@@ -317,7 +319,7 @@ func (s *Server) serveTunnelWithLocalApp(clientConn net.Conn, host string, port 
 				target, entry.Host, entry.BypassCount, proxyProto)
 			preTaken = true
 			o := opt
-			o.bypassStatus = "未解密（自动绕行）"
+			o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
 			s.blindTunnel(clientConn, target, "", o)
 			return
 		}
@@ -360,7 +362,7 @@ func (s *Server) serveTunnelWithLocalApp(clientConn net.Conn, host string, port 
 			preTaken = true
 			o := opt
 			o.banner = banner
-			o.bypassStatus = "未解密（自动绕行）"
+			o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
 			s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
 			return
 		}
@@ -493,7 +495,7 @@ func (s *Server) prefixedMITM(clientConn net.Conn, target string, pre []byte, sn
 	}
 	leaf, err := s.certMgr.LeafCertWithUpstream(leafHost, upstream)
 	if err != nil {
-		reason := "MITM 失败：签发叶子证书失败（" + err.Error() + "）"
+		reason := i18n.TActive(i18n.KeyCoreTunnelErrLeafCert, "err", err.Error())
 		diagLog("BRANCH-3", "leaffail->blindTunnel host=%s sni=%q err=%v", target, sni, err)
 		s.blindTunnelWithPrefix(clientConn, target, sni, pre, reason, false, opt)
 		return
@@ -543,13 +545,13 @@ func (s *Server) prefixedMITM(clientConn net.Conn, target string, pre []byte, sn
 		var reason string
 		switch {
 		case certReject && added:
-			reason = "TLS 证书被客户端拒认，已加入临时绕行（后续重试将直通）"
+			reason = i18n.TActive(i18n.KeyCoreTunnelErrCertRejectBypass)
 		case certReject:
-			reason = "TLS 证书被客户端拒认"
+			reason = i18n.TActive(i18n.KeyCoreTunnelErrCertReject)
 		case strike && added:
-			reason = "TLS 握手反复被客户端中断，已加入临时绕行（疑似证书固定，后续重试将直通）"
+			reason = i18n.TActive(i18n.KeyCoreTunnelErrHandshakePinBypass)
 		default:
-			reason = "TLS 握手失败：" + herr.Error()
+			reason = i18n.TActive(i18n.KeyCoreTunnelErrHandshakeFail, "err", herr.Error())
 		}
 		if shouldLogTLSHandshakeFail(abClientIP, leafHost) {
 			diagLog("BRANCH-4", "handshake-fail->close host=%s sni=%q leaf=%q dev=%q certReject=%v strike=%v autoBypassAdded=%v err=%v",
@@ -657,12 +659,12 @@ func (s *Server) recordNoRequestAutoBypass(devID, clientIP, leafHost string, rea
 		}
 	}
 	if added && certReject {
-		return fmt.Sprintf("TLS 建连成功，但客户端未发送 %s 请求（证书被拒认，已加入临时绕行，后续重试将直通）", protoLabel)
+		return i18n.TActive(i18n.KeyCoreTunnelErrNoReqCertBypass, "proto", protoLabel)
 	}
 	if added && strike {
-		return fmt.Sprintf("TLS 建连成功，但客户端未发送 %s 请求（连续中断，已加入临时绕行，后续重试将直通）", protoLabel)
+		return i18n.TActive(i18n.KeyCoreTunnelErrNoReqStrikeBypass, "proto", protoLabel)
 	}
-	return fmt.Sprintf("TLS 建连成功，但客户端未发送 %s 请求（连接已断开，未自动绕行）", protoLabel)
+	return i18n.TActive(i18n.KeyCoreTunnelErrNoReqClosed, "proto", protoLabel)
 }
 
 // ---- 裸 TCP 透传 + 实时消息流 + bodyspool 无上限落盘（Phase 4 F2/F3）----
@@ -742,7 +744,7 @@ func (s *Server) rawTunnelWithPrefix(clientConn net.Conn, target string, prefix,
 		if ra := clientConn.RemoteAddr(); ra != nil {
 			clientAddr = ra.String()
 		}
-		s.openFailFlowOpt(clientAddr, target, "", "上游拨号失败："+err.Error(), opt)
+		s.openFailFlowOpt(clientAddr, target, "", i18n.TActive(i18n.KeyCoreFlowErrUpstreamDial, "err", err.Error()), opt)
 		NoteUncaptured("UPSTREAM-DIAL-FAIL", "host=%s err=%v proto=%s", target, err, opt.proxyProto)
 		return
 	}

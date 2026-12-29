@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -32,6 +33,9 @@ type wsFrame struct {
 	MaskKey   []byte
 }
 
+// errWSInvalidFrame 表示帧头违反基础长度约束（如 64 位扩展长度最高位为 1），无法继续按帧解析。
+var errWSInvalidFrame = errors.New("invalid websocket frame header")
+
 // wsReadFrameRaw 读一帧：返回原始帧字节（转发用）+ 解析结果（正文已解掩码）。
 //
 // T7：第二个返回值 consumed 是**本次已经从流里读走的字节** —— 即使解析失败也要返回。
@@ -42,7 +46,10 @@ func wsReadFrameRaw(r io.Reader) (frame *wsFrame, consumed []byte, err error) {
 	fail := func(e error) (*wsFrame, []byte, error) { return nil, got, e }
 
 	hdr := make([]byte, 2)
-	if _, e := io.ReadFull(r, hdr); e != nil {
+	if n, e := io.ReadFull(r, hdr); e != nil {
+		if n > 0 {
+			got = append(got, hdr[:n]...)
+		}
 		return fail(e)
 	}
 	got = append(got, hdr...)
@@ -60,20 +67,31 @@ func wsReadFrameRaw(r io.Reader) (frame *wsFrame, consumed []byte, err error) {
 	var ext []byte
 	if extLen > 0 {
 		ext = make([]byte, extLen)
-		if _, e := io.ReadFull(r, ext); e != nil {
+		if n, e := io.ReadFull(r, ext); e != nil {
+			if n > 0 {
+				got = append(got, ext[:n]...)
+			}
 			return fail(e)
 		}
 		got = append(got, ext...)
 		if extLen == 2 {
 			length = int64(binary.BigEndian.Uint16(ext))
 		} else {
-			length = int64(binary.BigEndian.Uint64(ext))
+			u64 := binary.BigEndian.Uint64(ext)
+			// RFC 6455 §5.2 规定 64 位长度最高位必须为 0；否则转 int64 为负值，无法分配载荷缓冲。
+			if u64 > math.MaxInt64 {
+				return fail(errWSInvalidFrame)
+			}
+			length = int64(u64)
 		}
 	}
 	var maskKey []byte
 	if masked {
 		maskKey = make([]byte, 4)
-		if _, e := io.ReadFull(r, maskKey); e != nil {
+		if n, e := io.ReadFull(r, maskKey); e != nil {
+			if n > 0 {
+				got = append(got, maskKey[:n]...)
+			}
 			return fail(e)
 		}
 		got = append(got, maskKey...)
@@ -212,11 +230,7 @@ func (r *wsRelay) run(src io.Reader) {
 	for {
 		fr, consumed, err := wsReadFrameRaw(src)
 		if err != nil {
-			// T7：解析不了（超大帧 / 帧格式异常 / 对端根本不是 ws）时**绝不能掐断连接**。
-			// 抓包工具的第一原则是「抓不到也不能把人家网断了」：把已经读走的字节
-			// 原样补发，然后退化为纯字节透传，连接继续可用。
-			// 原实现直接 return → 下游 clientW 不再有人写、调用方随即关闭连接，
-			// 表现为「ws 用着用着突然掉线」（大二进制帧场景尤其容易命中）。
+			// 解析失败或读出错时不能吞掉已读字节：先补发 consumed，再尝试透传剩余流，保证连接不断。
 			if len(consumed) > 0 && r.dst != nil {
 				if _, werr := r.dst.Write(consumed); werr != nil {
 					abort()
@@ -224,19 +238,24 @@ func (r *wsRelay) run(src io.Reader) {
 				}
 				r.count(len(consumed))
 			}
+			var passthroughBytes int64
 			if r.dst != nil {
-				_, _ = io.Copy(r.dst, src)
+				passthroughBytes, _ = io.Copy(r.dst, src)
+				if passthroughBytes > 0 {
+					r.count(int(passthroughBytes))
+				}
 			}
 			if r.sess != nil {
 				r.sess.setOpen(false)
-				// B6：留下「为什么不再记录消息」的痕迹。只 setOpen(false) 的话，
-				// 界面上表现为「消息突然不涨了」，无法区分「连接断了」与「只是不再记录」。
-				//
-				// ⚠️ （A17）顺带修掉一个既有瑕疵：**对端正常关闭时读到的也是 io.EOF**，
-				// 原实现把它和「帧格式坏了」一起记成"解析已停止"，于是**每条正常结束的 ws
-				// 会话都会挂一条本不该有的黄条提示**。干净结束不算降级，这里按 EOF 区分开。
-				if !errors.Is(err, io.EOF) {
-					r.sess.noteParseStopped()
+				// 仅在真正降级透传，或非代理主动收尾时的残帧中断下记录提示；
+				// 正常 EOF、代理主动关对端通道以及空闲帧边界的常规断连（如 TCP RST）保持静默。
+				if !r.sess.isClosing() {
+					switch {
+					case errors.Is(err, errWSInvalidFrame) || passthroughBytes > 0:
+						r.sess.noteParseStopped(wsStopPassthrough)
+					case len(consumed) > 0:
+						r.sess.noteParseStopped(wsStopTruncated)
+					}
 				}
 			}
 			return
@@ -284,7 +303,10 @@ func (r *wsRelay) run(src io.Reader) {
 				st.capture(r.sess, content)
 			}
 			if fr.Stream {
-				if err := r.streamFramePayload(fr, src, &st); err != nil {
+				if readErr, err := r.streamFramePayload(fr, src, &st); err != nil {
+					if readErr && r.sess != nil && !r.sess.isClosing() {
+						r.sess.noteParseStopped(wsStopTruncated)
+					}
 					// 读/转发中途失败：连接按原样收摊（同 run 头部错误路径的原则）
 					abort()
 					return
@@ -522,9 +544,9 @@ func (s *wsSession) setStreamedBody(seq int, st wsStreamState) {
 // ① 原样转发（先回头字节，再逐块转发掩码字节，逐字节不动）② 解掩码后旁路采集
 // （预览 + 消息日志）。掩码按**帧内偏移**续位（RFC 6455：mask key 每帧独立、从 0 起算；
 // 用消息级偏移会在分片场景解出乱码 —— 复核抓到的真 bug）。
-func (r *wsRelay) streamFramePayload(fr *wsFrame, src io.Reader, st *wsStreamState) error {
+func (r *wsRelay) streamFramePayload(fr *wsFrame, src io.Reader, st *wsStreamState) (readFailed bool, err error) {
 	if err := r.writeRaw(fr.Raw); err != nil {
-		return err
+		return false, err
 	}
 	remain := fr.StreamLen
 	var frameOff int64
@@ -540,7 +562,7 @@ func (r *wsRelay) streamFramePayload(fr *wsFrame, src io.Reader, st *wsStreamSta
 			// 先转发原始（掩码）字节，再就地解掩码用于采集 —— Write 拷走的是
 			// 当前字节内容，就地改写 buf 不影响已转发出去的字节。
 			if werr := r.writeRaw(chunk); werr != nil {
-				return werr
+				return false, werr
 			}
 			if fr.MaskKey != nil {
 				for i := range chunk {
@@ -552,10 +574,10 @@ func (r *wsRelay) streamFramePayload(fr *wsFrame, src io.Reader, st *wsStreamSta
 			remain -= int64(nn)
 		}
 		if err != nil {
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // wsAcceptKey 计算 Sec-WebSocket-Accept（RFC 6455 §4.2.2）。
@@ -721,6 +743,9 @@ func (s *Server) relayWS(clientW io.Writer, clientR io.Reader, serverRW io.ReadW
 	// relayWS 收尾迟迟不执行 → 列表字节数/时长一直是 0。
 	go func() {
 		<-upDone
+		if sess != nil {
+			sess.markClosing()
+		}
 		if c, ok := serverRW.(io.Closer); ok {
 			c.Close()
 		}
@@ -728,6 +753,9 @@ func (s *Server) relayWS(clientW io.Writer, clientR io.Reader, serverRW io.ReadW
 	down.run(serverRW)
 
 	// 4) 下行结束：关掉 serverRW 解除上行阻塞（粗暴但可靠；close 握手帧已尽力记录）
+	if sess != nil {
+		sess.markClosing()
+	}
 	if c, ok := serverRW.(io.Closer); ok {
 		c.Close()
 	}
@@ -754,9 +782,9 @@ func (s *Server) relayWS(clientW io.Writer, clientR io.Reader, serverRW io.ReadW
 	if sess != nil {
 		sess.closeLog()
 	}
-	// B6：两个泵都已结束，此处单线程读降级标记，安全地写进 Flow.Notes（界面据此提示）。
-	if sess != nil && sess.parseStopped() {
-		f.noteWSParseStopped()
+	// 两个泵均已结束，此处单线程读取终止原因，按真实语义写入会话提示。
+	if sess != nil {
+		f.noteWSParseStopped(sess.parseStopReason())
 	}
 	s.publish(cloneFlow(f))
 }

@@ -137,14 +137,24 @@ type wsHeld struct {
 	deadline int64 // UnixMilli
 }
 
+// wsStopReason 记录 WebSocket 帧解析终止的真实原因，供会话收尾按需生成提示。
+type wsStopReason uint8
+
+const (
+	wsStopNone        wsStopReason = iota // 正常关闭、代理收尾关连接或空闲帧边界断连
+	wsStopTruncated                       // 帧传输途中连接中断，最后一条消息可能不完整
+	wsStopPassthrough                     // 无法继续按帧解析，已降级为原始字节透传
+)
+
 // wsSession 一条 WebSocket 会话的消息集合（并发安全）。
 type wsSession struct {
-	mu       sync.Mutex
-	messages []wsMessage
-	open     bool
-	dropped  int  // 超出上限被丢弃的条数
-	parseOff bool // B6：帧解析已降级为字节透传，此后不再记录消息
-	nextSeq  int
+	mu         sync.Mutex
+	messages   []wsMessage
+	open       bool
+	dropped    int          // 超出上限被丢弃的条数
+	closing    bool         // 一侧结束后代理主动关另一侧通道，用于过滤收尾期的正常读错
+	stopReason wsStopReason // 帧解析终止原因，双向中继结束后由 relayWS 单线程读取
+	nextSeq    int
 	// log 是本会话的消息日志：
 	// 超过预览长度的正文完整追加进去，内存只留预览。nil = 落盘不可用（只留预览并如实标 Trunc）。
 	log *liveFile
@@ -168,6 +178,36 @@ type wsSession struct {
 	// opaqueUp/opaqueDown：该方向试过解压但失败（窗口跨消息延续）→ 之后一律原样转发。
 	opaqueUp   bool
 	opaqueDown bool
+
+	// subs 为 /api/flow/{id}/live 实时推送订阅者（惰性分配，空闲零开销）。
+	subs map[chan struct{}]struct{}
+}
+
+func (s *wsSession) subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	if s.subs == nil {
+		s.subs = make(map[chan struct{}]struct{})
+	}
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.subs, ch)
+			s.mu.Unlock()
+		})
+	}
+}
+
+func (s *wsSession) notifyLocked() {
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func newWSSession() *wsSession {
@@ -189,19 +229,41 @@ func (s *Server) newWSSessionFor(id string) *wsSession {
 // 区别是这里**可按会话配置**（? 见 SetWSHold），不重复 A24 的老毛病。
 const defaultWSHoldTimeout = 30 * time.Second
 
-// noteParseStopped 标记「帧解析已降级」（两个泵都会调，用锁串行）。
-func (s *wsSession) noteParseStopped() {
+// markClosing 标记代理正在主动关闭另一侧通道以收尾，避免另一侧把关闭错误误记为异常。
+func (s *wsSession) markClosing() {
 	s.mu.Lock()
-	s.parseOff = true
+	s.closing = true
 	s.mu.Unlock()
 }
 
-// parseStopped 读取降级标记。由 relayWS 在**两个泵都结束之后**单线程读取，
-// 因此不会与 wsPump 里的写入并发（-race 下也是干净的）。
-func (s *wsSession) parseStopped() bool {
+func (s *wsSession) isClosing() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.parseOff
+	return s.closing
+}
+
+// noteParseStopped 记录帧解析终止原因；若两侧触发不同原因，保留优先级更高的透传语义。
+func (s *wsSession) noteParseStopped(reason wsStopReason) {
+	if reason == wsStopNone {
+		return
+	}
+	s.mu.Lock()
+	if reason > s.stopReason {
+		s.stopReason = reason
+	}
+	s.mu.Unlock()
+}
+
+// parseStopReason 读取帧解析终止原因（由 relayWS 在双向中继结束后单线程读取）。
+func (s *wsSession) parseStopReason() wsStopReason {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopReason
+}
+
+// parseStopped 判断是否存在需要写入会话提醒的帧解析终止原因。
+func (s *wsSession) parseStopped() bool {
+	return s.parseStopReason() != wsStopNone
 }
 
 // add 追加一条消息并返回它的序号（挂起动作、编辑并发送都靠序号定位）。
@@ -226,6 +288,7 @@ func (s *wsSession) add(m wsMessage, full []byte) int {
 		s.messages = s.messages[:n]
 		s.dropped += over
 	}
+	s.notifyLocked()
 	return m.Seq
 }
 
@@ -302,6 +365,7 @@ func (s *wsSession) markHeld(seq int, v bool) {
 	defer s.mu.Unlock()
 	if m := s.findLocked(seq); m != nil {
 		m.Held = v
+		s.notifyLocked()
 	}
 }
 
@@ -310,6 +374,7 @@ func (s *wsSession) markDropped(seq int) {
 	defer s.mu.Unlock()
 	if m := s.findLocked(seq); m != nil {
 		m.Dropped = true
+		s.notifyLocked()
 	}
 }
 
@@ -327,11 +392,13 @@ func (s *wsSession) updateMessageBody(seq, opcode int, content []byte) {
 	m.Editable = true
 	m.Opaque = false
 	s.fillBodyLocked(m, content)
+	s.notifyLocked()
 }
 
 func (s *wsSession) setOpen(v bool) {
 	s.mu.Lock()
 	s.open = v
+	s.notifyLocked()
 	s.mu.Unlock()
 }
 
@@ -373,6 +440,7 @@ func (s *wsSession) registerHold(h *wsHeld) {
 	h.ID = s.nextHoldID
 	h.deadline = time.Now().Add(s.holdTimeoutOfLocked()).UnixMilli()
 	s.holds[h.ID] = h
+	s.notifyLocked()
 }
 
 func (s *wsSession) holdTimeoutOfLocked() time.Duration {
@@ -386,6 +454,7 @@ func (s *wsSession) unregisterHold(id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.holds, id)
+	s.notifyLocked()
 }
 
 // resolveHold 把界面的动作投递给正在等待的中继。返回 false 表示该挂起项已不存在
@@ -425,6 +494,7 @@ func (s *wsSession) markOpaque(dir string) {
 	} else {
 		s.opaqueDown = true
 	}
+	s.notifyLocked()
 }
 
 // closeLog 关闭消息日志的写句柄（会话结束）。登记项保留 ——

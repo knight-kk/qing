@@ -148,7 +148,7 @@ func (s *Server) gatewayL7Gate(f *Flow, req *http.Request, wait func()) gwGateRe
 		f.StatusText = http.StatusText(http.StatusForbidden)
 		// 用 Error 而不是 Notes：Notes 的语义是「转发完好、只是记录/改写打了折扣」，
 		// 而被拦是**没有转发**，属于失败 —— 用 Error 界面上才是红点，详情里也有原因。
-		f.Error = "被拦截：命中网关屏蔽（L7）：" + d.EntryName
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlockedGwL7Block, "name", d.EntryName)
 		f.Interceptors = []string{"gate"}
 		f.ReqEndMs = now.UnixMilli()
 		f.DurationMs = time.Since(f.Time).Milliseconds()
@@ -173,7 +173,7 @@ func (s *Server) gatewayL7Gate(f *Flow, req *http.Request, wait func()) gwGateRe
 		now := time.Now()
 		f.StatusCode = http.StatusForbidden
 		f.StatusText = http.StatusText(http.StatusForbidden)
-		f.Error = "被拦截：命中网关挂起（L7）：" + d.EntryName
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlockedGwL7Suspend, "name", d.EntryName)
 		f.Interceptors = []string{"gate"}
 		f.ReqEndMs = now.UnixMilli()
 		f.DurationMs = time.Since(f.Time).Milliseconds()
@@ -229,9 +229,9 @@ func (s *Server) markGatewayInbound(f *Flow, resp *http.Response, act gwRespActi
 		return
 	}
 	now := time.Now()
-	label := "屏蔽（入）"
+	label := i18n.TActive(i18n.KeyCoreFlowGwInBlock)
 	if act == gwRespSuspendIn {
-		label = "挂起（入）"
+		label = i18n.TActive(i18n.KeyCoreFlowGwInSuspend)
 	}
 	if resp != nil {
 		f.StatusCode = resp.StatusCode
@@ -244,14 +244,14 @@ func (s *Server) markGatewayInbound(f *Flow, resp *http.Response, act gwRespActi
 		if act == gwRespBlockIn && respAllowsBody(resp) &&
 			resp.ContentLength >= 0 && resp.ContentLength <= s.maxBodyCapture {
 			raw, trunc := readBodyCapped(resp.Body, s.maxBodyCapture)
-			f.RespBody = decodeContent(raw, resp.Header.Get("Content-Encoding"))
+			f.RespBody = decodeContentWithCT(raw, resp.Header.Get("Content-Encoding"), resp.Header.Get("Content-Type"))
 			f.captureImageBody(resp.Header.Get("Content-Type"), resp.Header.Get("Content-Encoding"), raw)
 			f.RespBodyKept = int64(len(raw))
 			f.RespBodySize = len(raw)
 			f.RespTruncated = trunc
 		}
 	}
-	f.Error = "被拦截：命中网关" + label + "（L7）：" + f.gwInRule
+	f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlockedGwL7Inbound, "label", label, "name", f.gwInRule)
 	f.Interceptors = []string{"gate"}
 	f.GatewayAction = f.gwInAction
 	f.GatewayRule = f.gwInRule
@@ -475,7 +475,7 @@ func applyReplaceResponse(f *Flow, resp *http.Response, body *[]byte, r *Rule) {
 		case bodyTypeFile:
 			raw, err := readRewriteBodyFile(r.BodyValue)
 			if err != nil {
-				f.AddNote("文件替换响应体未应用：" + err.Error())
+				f.AddNote(i18n.TActive(i18n.KeyCoreNoteRwRespFileFail, "err", err.Error()))
 			} else {
 				*body = raw
 				f.RespBody = string(raw)
@@ -483,7 +483,7 @@ func applyReplaceResponse(f *Flow, resp *http.Response, body *[]byte, r *Rule) {
 		case bodyTypeDynamic:
 			out, err := renderDynamicResponse(r.BodyValue, f)
 			if err != nil {
-				f.AddNote("动态响应未应用：" + err.Error())
+				f.AddNote(i18n.TActive(i18n.KeyCoreNoteRwRespDynFail, "err", err.Error()))
 			} else {
 				*body = []byte(out)
 				f.RespBody = out

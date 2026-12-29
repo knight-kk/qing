@@ -871,13 +871,13 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 			}
 			if out.Request.BodyChanged {
 				if !bodyComplete {
-					f.AddNote("脚本 " + filepath.Base(r.Script) + " 想改请求体，但请求体走了流式转发（长度未知或超过记录上限），正文修改未生效；其余修改已应用")
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteScriptReqBodyStream, "name", filepath.Base(r.Script)))
 				} else if nb, derr := base64.StdEncoding.DecodeString(out.Request.BodyB64); derr == nil {
 					res.Body = nb
 					f.ReqBody = decodeContent(nb, "")
 					req.ContentLength = int64(len(nb))
 				} else {
-					f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteScriptReqBadB64, "name", filepath.Base(r.Script)))
 				}
 			}
 		}
@@ -885,7 +885,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		if out.Mock && out.Response != nil {
 			mockBody, derr := base64.StdEncoding.DecodeString(out.Response.BodyB64)
 			if derr != nil {
-				f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 构造的 mock body 不是合法 base64，已置空")
+				f.AddNote(i18n.TActive(i18n.KeyCoreNoteScriptReqMockBadB64, "name", filepath.Base(r.Script)))
 				mockBody = nil
 			}
 			code := out.Response.StatusCode
@@ -1053,12 +1053,12 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 			}
 			if out.Response.BodyChanged {
 				if !bodyComplete {
-					f.AddNote("脚本 " + filepath.Base(r.Script) + " 想改响应体，但响应体走了流式转发（长度未知或超过记录上限），正文修改未生效；其余修改已应用")
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteScriptRespBodyStream, "name", filepath.Base(r.Script)))
 				} else if nb, derr := base64.StdEncoding.DecodeString(out.Response.BodyB64); derr == nil {
 					res.Body = nb
 					f.RespBody = decodeContent(nb, "")
 				} else {
-					f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
+					f.AddNote(i18n.TActive(i18n.KeyCoreNoteScriptRespBadB64, "name", filepath.Base(r.Script)))
 				}
 			}
 		}

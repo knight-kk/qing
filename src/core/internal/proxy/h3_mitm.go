@@ -18,11 +18,11 @@ import (
 	"errors"
 	"fmt"
 
-	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"qing/core/internal/i18n"
 	"strconv"
 	"strings"
 	"sync"
@@ -452,7 +452,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
-		f.Error = "读取请求体失败：" + rberr.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -472,7 +472,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	f.ReqEndMs = time.Now().UnixMilli()
 
 	if !s.awaitRequestBreakpoint(f, r, &reqBody, rb.cap == nil) {
-		f.Error = "断点中止"
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBpAborted)
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
@@ -493,7 +493,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
-		f.Error = "构造出站请求失败：" + err.Error()
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBuildOutReq, "err", err.Error())
 		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
@@ -506,7 +506,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	if blocked, why := s.ShouldBlockHostForClient(f.Host, f.AppName, f.AppPackage); blocked {
 		f.StatusCode = http.StatusForbidden
-		f.Error = "被拦截：" + why
+		f.Error = i18n.TActive(i18n.KeyCoreFlowErrBlocked, "reason", why)
 		f.markInterceptor("gate", "", "", HitDirRequest)
 		w.Header().Set("X-Qing-Blocked", why)
 		http.Error(w, "blocked by qing: "+why, http.StatusForbidden)
@@ -626,7 +626,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		respCT := resp.Header.Get("Content-Type")
 		isBinProto := isBinaryProtoContentType(respCT)
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(raw, enc)
+		f.RespBody = decodeContentWithCT(raw, enc, respCT)
 		f.captureImageBody(respCT, enc, raw)
 		f.RespBodyKept = int64(len(raw))
 		f.RespTruncated = trunc || f.RespTruncated
@@ -753,7 +753,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 			captured = captured[:s.maxBodyCapture]
 		}
 		enc := contentEncodingOf(resp.Header)
-		f.RespBody = decodeContent(captured, enc)
+		f.RespBody = decodeContentWithCT(captured, enc, ct)
 		f.captureImageBody(ct, enc, captured)
 		f.RespBodyKept = int64(len(captured))
 		if seen > int64(len(captured)) {

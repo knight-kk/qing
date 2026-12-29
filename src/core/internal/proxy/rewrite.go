@@ -27,8 +27,9 @@ import (
 
 // RewriteConfig 是重写规则的全局配置（对应 config 目录下的 rewrite.json）。
 type RewriteConfig struct {
-	Enabled bool     `json:"enabled"` // 「启用重写」总开关
-	Folders []string `json:"folders"` // 文件夹名列表（含空文件夹）
+	Enabled      bool     `json:"enabled"`                // 「启用重写」总开关
+	Folders      []string `json:"folders"`                // 文件夹名列表（含空文件夹）
+	MutexFolders []string `json:"mutexFolders,omitempty"` // 互斥文件夹名列表（直属子项单选）
 }
 
 // rewriteFilePath 返回重写配置的持久化路径（与 rules.json 同目录）。
@@ -51,23 +52,29 @@ func (s *Server) RewriteConfig() *RewriteConfig {
 		if cp.Folders == nil {
 			cp.Folders = []string{}
 		}
+		if cp.MutexFolders == nil {
+			cp.MutexFolders = []string{}
+		}
 		return &cp
 	}
-	return &RewriteConfig{Enabled: true, Folders: []string{}}
+	return &RewriteConfig{Enabled: true, Folders: []string{}, MutexFolders: []string{}}
 }
 
 // RewriteEnabled 返回重写总开关状态。未初始化时视为「开」（见文件头说明）。
 func (s *Server) RewriteEnabled() bool { return s.RewriteConfig().Enabled }
 
-// SetRewriteConfig 更新重写配置：内存态 + 落盘 + 重建规则快照。
-// 重建是必需的 —— 总开关一变，生效的规则集合就整体变了。
+// SetRewriteConfig 更新重写配置：内存态 + 落盘 + 互斥收敛 + 重建规则快照。
+// 重建是必需的 —— 总开关或互斥组一变，生效的规则集合可能整体变化。
 func (s *Server) SetRewriteConfig(c *RewriteConfig) {
 	if c == nil {
 		c = &RewriteConfig{Enabled: true}
 	}
 	c.Folders = EnsureFolderAncestors(c.Folders)
+	c.MutexFolders = NormalizeMutexFolders(c.MutexFolders, c.Folders)
 	s.rwStore.Store(c)
 	s.persistRewrite(c)
+	// 先释放任何锁再收敛与落盘规则，避免持锁写盘或与 rebuildRulesCache 形成锁重入。
+	s.enforceRewriteMutex(c.MutexFolders, true)
 	s.rebuildRulesCache()
 }
 
@@ -77,7 +84,7 @@ func (s *Server) LoadRewriteConfig() *RewriteConfig {
 	path := s.rewriteFilePath()
 	data, err := os.ReadFile(path)
 	if err != nil {
-		c := &RewriteConfig{Enabled: true, Folders: []string{}}
+		c := &RewriteConfig{Enabled: true, Folders: []string{}, MutexFolders: []string{}}
 		s.rwStore.Store(c)
 		return c
 	}
@@ -87,13 +94,51 @@ func (s *Server) LoadRewriteConfig() *RewriteConfig {
 		c = RewriteConfig{Enabled: true}
 	}
 	c.Folders = EnsureFolderAncestors(c.Folders)
+	c.MutexFolders = NormalizeMutexFolders(c.MutexFolders, c.Folders)
 	s.rwStore.Store(&c)
+	s.enforceRewriteMutex(c.MutexFolders, false)
 	// 载入后立即重建快照：否则配置里 enabled=false 的机器重启后，
 	// 快照仍是「全启用」状态，总开关形同失效。
 	// （无论本函数与 LoadRules 谁先调用，后一个都会用最新的总开关重算一次。）
 	s.rebuildRulesCache()
-	log.Printf("重写配置已载入：总开关=%v，文件夹 %d 个", c.Enabled, len(c.Folders))
+	log.Printf("重写配置已载入：总开关=%v，文件夹 %d 个，互斥组 %d 个", c.Enabled, len(c.Folders), len(c.MutexFolders))
 	return &c
+}
+
+// enforceRewriteMutex 兜底收敛重写规则中的互斥文件夹不变量。
+// persist=true 时若发生状态变更会同步原子落盘，避免内存与 rules.json 分裂。
+func (s *Server) enforceRewriteMutex(mutexFolders []string, persist bool) int {
+	if len(mutexFolders) == 0 {
+		return 0
+	}
+	s.mu.Lock()
+	disabled := EnforceMutexSlots(
+		mutexFolders,
+		len(s.rules),
+		func(i int) string {
+			if s.rules[i] == nil {
+				return ""
+			}
+			return s.rules[i].Folder
+		},
+		func(i int) bool { return s.rules[i] != nil && s.rules[i].Enabled },
+		func(i int, on bool) {
+			if s.rules[i] != nil {
+				s.rules[i].Enabled = on
+			}
+		},
+	)
+	var snap []*Rule
+	if disabled > 0 && persist {
+		snap = append([]*Rule(nil), s.rules...)
+	}
+	s.mu.Unlock()
+	if len(snap) > 0 {
+		if err := s.persistRulesE(snap); err != nil {
+			log.Printf("互斥收敛后规则落盘失败: %v", err) // i18n-ignore
+		}
+	}
+	return disabled
 }
 
 // persistRewrite 把重写配置原子写入磁盘。
