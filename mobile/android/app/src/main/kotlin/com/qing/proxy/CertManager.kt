@@ -36,10 +36,10 @@ import java.util.zip.ZipOutputStream
  */
 object CertManager {
 
-    private const val MODULE_ASSET_NAME = "qing-cert-magisk-v1.0.0.zip"
+    private const val MODULE_ASSET_NAME = "qing-cert-magisk-v1.1.0.zip"
     private const val LAST_FAILED_MODULE_ZIP = "qing-cert-module-last-failed.zip"
-    private const val MODULE_TARGET_VERSION = "v1.0.0"
-    private const val MODULE_TARGET_VERSION_CODE = 10000
+    private const val MODULE_TARGET_VERSION = "v1.1.0"
+    private const val MODULE_TARGET_VERSION_CODE = 10100
     private const val MODULE_HOTPATCH_MIN_VERSION_CODE = 10000
     private const val MODULE_TARGET_CAP_VERSION = 2
     private const val MODULE_DIR = "/data/adb/modules/qing-cert-magisk"
@@ -180,7 +180,7 @@ object CertManager {
 
         val hasRoot = checkRootAvailable()
         val rootFramework = if (hasRoot) detectRootFramework() else ""
-        val supportsModule = rootFramework == "magisk" || rootFramework == "ksu" || rootFramework == "apatch"
+        val rootFamily = rootFrameworkFamily(rootFramework)
 
         // 建立已知有效指纹映射表（本机独立 CA + 所有已保存 Qing 桌面端 CA，过滤通用外部代理）
         val qingDesktops = knownDesktops.filter { it.isQingDesktop }
@@ -208,6 +208,13 @@ object CertManager {
         } else {
             ModuleInspectResult()
         }
+        // 已知模块框架或检测到 /data/adb/modules 目录即视为具备模块安装能力，兼容未列举的 Root 管理器分支
+        val supportsModule = hasRoot && (
+            rootFamily == "magisk" ||
+                rootFamily == "ksu" ||
+                rootFamily == "apatch" ||
+                modInfo.modulesDirAvailable
+        )
         val directSystemCerts = QingPrefs.getDirectSystemCerts(ctx, modInfo.kernelBootId)
         val moduleShaToFile = HashMap<String, String>()
         for (mc in modInfo.certs) {
@@ -342,6 +349,7 @@ object CertManager {
         val kernelBootId: String = "",
         val capVersion: Int = 0,
         val hasLegacyLock: Boolean = false,
+        val modulesDirAvailable: Boolean = false,
     )
 
     /**
@@ -489,18 +497,63 @@ object CertManager {
         }
     }
 
+    /**
+     * 将细分 Root 管理器标识归并到 CLI 族（ksu / apatch / magisk / root），
+     * 供刷入命令顺序与权限能力判断复用，同时保留细分标识用于前端展示与诊断日志。
+     */
+    internal fun rootFrameworkFamily(framework: String): String {
+        return when (framework.trim().lowercase(Locale.US)) {
+            "finasu", "sukisu", "ksun", "ksu" -> "ksu"
+            "folkpatch", "apatch" -> "apatch"
+            "magisk" -> "magisk"
+            else -> "root"
+        }
+    }
+
     private fun detectRootFramework(): String {
         val out = runRootCommand(
             """
             SU_V=$(su -v 2>/dev/null || true)
+            detect_ksu_fork() {
+              # FinaSU 的 su -v 上报为 *:KernelSU，需先按专属目录/状态标记区分再归入通用 ksu
+              if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+                echo "finasu"; return 0
+              fi
+              KSUD_V=""
+              if [ -x /data/adb/ksu/bin/ksud ]; then KSUD_V=$(/data/adb/ksu/bin/ksud --version 2>/dev/null || true)
+              elif [ -x /data/adb/ksud ]; then KSUD_V=$(/data/adb/ksud --version 2>/dev/null || true)
+              elif command -v ksud >/dev/null 2>&1; then KSUD_V=$(ksud --version 2>/dev/null || true)
+              fi
+              case "${'$'}KSUD_V" in
+                *[Ff]ina[Ss][Uu]*) echo "finasu"; return 0 ;;
+                *[Ss]uki[Ss][Uu]*) echo "sukisu"; return 0 ;;
+                *KSUN*|*[Kk]ernel[Ss][Uu]-[Nn]ext*|*[Kk][Ss][Uu][Nn]ext*) echo "ksun"; return 0 ;;
+              esac
+              echo "ksu"
+            }
+            detect_apatch_fork() {
+              APD_V=""
+              if [ -x /data/adb/ap/bin/apd ]; then APD_V=$(/data/adb/ap/bin/apd --version 2>/dev/null || true)
+              elif [ -x /data/adb/apd ]; then APD_V=$(/data/adb/apd --version 2>/dev/null || true)
+              elif command -v apd >/dev/null 2>&1; then APD_V=$(apd --version 2>/dev/null || true)
+              fi
+              case "${'$'}APD_V" in
+                *[Ff]olk[Pp]atch*) echo "folkpatch"; return 0 ;;
+              esac
+              echo "apatch"
+            }
             case "${'$'}SU_V" in
-              *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*) echo "ksu"; exit 0 ;;
-              *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) echo "apatch"; exit 0 ;;
-              *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*) echo "magisk"; exit 0 ;;
+              *[Ff]ina[Ss][Uu]*) echo "finasu"; exit 0 ;;
+              *[Ss]uki[Ss][Uu]*) echo "sukisu"; exit 0 ;;
+              *KSUN*|*[Kk]ernel[Ss][Uu]-[Nn]ext*|*[Kk][Ss][Uu][Nn]ext*) echo "ksun"; exit 0 ;;
+              *[Kk]ernel[Ss][Uu]*|*KSU*|*MKSU*|*RKSU*) detect_ksu_fork; exit 0 ;;
+              *[Ff]olk[Pp]atch*) echo "folkpatch"; exit 0 ;;
+              *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) detect_apatch_fork; exit 0 ;;
+              *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*|*[Aa]lpha*) echo "magisk"; exit 0 ;;
             esac
-            if command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then echo "ksu"
-            elif command -v apd >/dev/null 2>&1 || [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then echo "apatch"
-            elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || [ -d /data/adb/magisk ]; then echo "magisk"
+            if command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then detect_ksu_fork
+            elif command -v apd >/dev/null 2>&1 || [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then detect_apatch_fork
+            elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || [ -x /system/bin/magisk ] || [ -x /data/adb/magisk/magisk ] || [ -d /data/adb/magisk ]; then echo "magisk"
             else echo "root"; fi
             """.trimIndent()
         ).second.trim()
@@ -516,6 +569,7 @@ object CertManager {
             STORE="$MODULE_STORE_DIR"
             LEGACY="$MODULE_LEGACY_CERTS_DIR"
             echo "KERNEL_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+            [ -d /data/adb/modules ] && echo "MODULES_DIR_AVAILABLE=1"
             if [ -d "${'$'}MOD" ]; then
               echo "MOD_PRESENT=1"
               if [ -f "${'$'}MOD/remove" ]; then echo "MOD_STATE=pending_remove"
@@ -572,6 +626,7 @@ object CertManager {
         var kernelBootId = ""
         var capVersion = 0
         var hasLegacyLock = false
+        var modulesDirAvailable = false
         var ctlChecked = false
         var inactiveCount = 0
         val inactiveNames = HashSet<String>()
@@ -612,6 +667,7 @@ object CertManager {
                 t.startsWith("versionCode=") -> verCode = t.removePrefix("versionCode=").toIntOrNull() ?: 0
                 t.startsWith("MOD_CAP_VER=") -> capVersion = t.removePrefix("MOD_CAP_VER=").toIntOrNull() ?: 0
                 t == "MOD_LEGACY_LOCK=1" -> hasLegacyLock = true
+                t == "MODULES_DIR_AVAILABLE=1" -> modulesDirAvailable = true
                 t.startsWith("CTL_inactive=") -> {
                     ctlChecked = true
                     inactiveCount = t.removePrefix("CTL_inactive=").trim().toIntOrNull() ?: 0
@@ -644,6 +700,7 @@ object CertManager {
             kernelBootId = kernelBootId,
             capVersion = capVersion,
             hasLegacyLock = hasLegacyLock,
+            modulesDirAvailable = modulesDirAvailable,
         )
     }
 
@@ -1505,7 +1562,8 @@ object CertManager {
             tmpZip.writeBytes(zipBytes)
             tmpZip.setReadable(true, false)
             val src = tmpZip.absolutePath
-            val installOrder = when (framework) {
+            val family = rootFrameworkFamily(framework)
+            val installOrder = when (family) {
                 "magisk" -> "try_magisk || try_ksu || try_apatch"
                 "ksu" -> "try_ksu || try_apatch || try_magisk"
                 "apatch" -> "try_apatch || try_ksu || try_magisk"
@@ -1520,6 +1578,8 @@ object CertManager {
                   if command -v magisk >/dev/null 2>&1; then USED_CLI=$(command -v magisk); "${'$'}USED_CLI" --install-module "${'$'}Z"; return ${'$'}?; fi
                   if [ -x /sbin/magisk ]; then USED_CLI="/sbin/magisk"; /sbin/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
                   if [ -x /debug_ramdisk/magisk ]; then USED_CLI="/debug_ramdisk/magisk"; /debug_ramdisk/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /system/bin/magisk ]; then USED_CLI="/system/bin/magisk"; /system/bin/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /data/adb/magisk/magisk ]; then USED_CLI="/data/adb/magisk/magisk"; /data/adb/magisk/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
                   return 127
                 }
                 try_ksu() {
@@ -1544,7 +1604,7 @@ object CertManager {
                   if [ "${'$'}RC" -ne 127 ]; then
                     if [ "${'$'}RC" -ne 0 ]; then
                       SU_V=$(su -v 2>/dev/null || echo "unknown")
-                      echo "[diag] framework=$framework cli=${'$'}{USED_CLI:-none} su=${'$'}{SU_V:-unknown}"
+                      echo "[diag] framework=$framework family=$family cli=${'$'}{USED_CLI:-none} su=${'$'}{SU_V:-unknown}"
                     fi
                     exit "${'$'}RC"
                   fi
@@ -1557,8 +1617,8 @@ object CertManager {
                 val clean = rawLine.trim()
                 if (clean.isEmpty() || clean == "__NO_CLI__" || clean.startsWith("[diag]")) return@runRootCommandStreaming
                 lineCount++
-                // 按真实输出行数渐进推进至 0.95，避免长时间停在固定百分比造成假死感。
-                val pct = (0.60 + 0.35 * (1.0 - Math.exp(-lineCount / 10.0))).coerceAtMost(0.95)
+                // 按真实输出行数渐进推进至 0.92，为失败后的通用直写回退留出进度空间。
+                val pct = (0.60 + 0.32 * (1.0 - Math.exp(-lineCount / 10.0))).coerceAtMost(0.92)
                 onProgress?.invoke("flash_module", pct, clean)
             }
             if (rc == 0) {
@@ -1570,10 +1630,47 @@ object CertManager {
                 return mapOf(
                     "ok" to true,
                     "needsReboot" to true,
+                    "installedVia" to "cli",
                     "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_flashed, MODULE_TARGET_VERSION, certFileName),
                     "detail" to out.trim(),
                 )
             }
+
+            // 原生 CLI 失败（如 FinaSU/第三方 su 触发 ksud UAPI mismatch、参数不兼容或缺少 CLI）时，
+            // 自动回退到通用直写安装：本模块为纯脚本模块（无 system/ 覆写文件），直接原子写入 /data/adb/modules/ 即可被各管理器开机加载。
+            onProgress?.invoke("flash_module", 0.93, "fallback -> /data/adb/modules")
+            val (fbOk, fbDetail) = installModuleDirectFallback(ctx, zipBytes, framework, certFileName)
+            if (fbOk) {
+                try {
+                    failedZipCache.delete()
+                } catch (_: Exception) {
+                }
+                onProgress?.invoke("done", 1.0, certFileName)
+                val combined = buildString {
+                    append("[fallback] direct module install succeeded (cli_rc=")
+                    append(rc)
+                    append(", framework=")
+                    append(framework.ifEmpty { "root" })
+                    append(")")
+                    if (fbDetail.isNotBlank()) {
+                        append('\n')
+                        append(fbDetail)
+                    }
+                    val cliTrim = out.trim()
+                    if (cliTrim.isNotEmpty()) {
+                        append("\n[cli_output]\n")
+                        append(cliTrim)
+                    }
+                }
+                return mapOf(
+                    "ok" to true,
+                    "needsReboot" to true,
+                    "installedVia" to "direct_fallback",
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_flashed, MODULE_TARGET_VERSION, certFileName),
+                    "detail" to combined,
+                )
+            }
+
             if (out.contains("__NO_CLI__")) {
                 val saved = saveToDownloads(ctx, zipBytes, "qing-cert-module.zip", "application/zip")
                 onProgress?.invoke("failed", 0.95, saved)
@@ -1584,7 +1681,7 @@ object CertManager {
                     "errorCode" to "module_no_cli",
                     "exitCode" to rc,
                     "savedPath" to saved,
-                    "errorDetail" to saved,
+                    "errorDetail" to if (fbDetail.isNotBlank()) "$saved\n[fallback] $fbDetail" else saved,
                     "error" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_saved_manual, saved),
                 )
             }
@@ -1595,8 +1692,13 @@ object CertManager {
             } catch (_: Exception) {
                 false
             }
-            val errDetail = out.trim()
-            val errCode = classifyModuleFlashError(rc, errDetail)
+            val cliDetail = out.trim()
+            val errDetail = if (fbDetail.isNotBlank()) {
+                "$cliDetail\n[fallback] $fbDetail"
+            } else {
+                cliDetail
+            }
+            val errCode = classifyModuleFlashError(rc, cliDetail)
             onProgress?.invoke("failed", 0.95, errDetail)
             return mapOf(
                 "ok" to false,
@@ -1609,6 +1711,261 @@ object CertManager {
         } finally {
             try {
                 tmpZip.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * 通用模块直写回退安装器：
+     * 在应用侧安全解压模块包（不依赖设备端 unzip），校验关键脚本与内置证书后，
+     * 通过 root shell 原子写入 /data/adb/modules/qing-cert-magisk 与 /data/adb/cacerts-store/certs，
+     * 并补齐 0755/0644 权限与 u:object_r:system_file:s0 SELinux 上下文，开机由任意支持 /data/adb/modules 的管理器自动加载。
+     */
+    private fun installModuleDirectFallback(
+        ctx: Context,
+        zipBytes: ByteArray,
+        framework: String,
+        certFileName: String,
+    ): Pair<Boolean, String> {
+        if (Build.VERSION.SDK_INT < 26) {
+            return Pair(false, "API ${Build.VERSION.SDK_INT} < 26")
+        }
+        val stageRoot = File(ctx.cacheDir, "qing-mod-fb-${System.currentTimeMillis()}")
+        val modStage = File(stageRoot, "module")
+        val certsStage = File(stageRoot, "certs")
+        try {
+            if (!modStage.mkdirs() || !certsStage.mkdirs()) {
+                return Pair(false, "failed to create local staging dir")
+            }
+            val modCanon = modStage.canonicalPath + File.separator
+            val certsCanon = certsStage.canonicalPath + File.separator
+            var unpackedFiles = 0
+            var unpackedCerts = 0
+
+            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zin ->
+                var entry = zin.nextEntry
+                while (entry != null) {
+                    val rawName = entry.name.replace('\\', '/').trimStart('/')
+                    if (rawName.isEmpty() || rawName.contains("..")) {
+                        return Pair(false, "unsafe zip entry: $rawName")
+                    }
+                    when {
+                        rawName == "META-INF" || rawName.startsWith("META-INF/") ||
+                            rawName == "system" || rawName.startsWith("system/") -> {
+                            // 跳过刷机包元数据与任何 system 覆写目录（本模块走 post-fs-data 无痕挂载）
+                        }
+                        rawName.startsWith("builtin-certs/") -> {
+                            if (!entry.isDirectory) {
+                                val baseName = rawName.substringAfterLast('/')
+                                if (CERT_FILE_REGEX.matches(baseName)) {
+                                    val bytes = zin.readBytes()
+                                    if (parsePemCert(bytes) != null) {
+                                        val dst = File(certsStage, baseName)
+                                        if (!dst.canonicalPath.startsWith(certsCanon)) {
+                                            return Pair(false, "unsafe cert path: $baseName")
+                                        }
+                                        dst.writeBytes(bytes)
+                                        unpackedCerts++
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val dst = File(modStage, rawName)
+                            val dstCanon = dst.canonicalPath
+                            if (dstCanon != modStage.canonicalPath && !dstCanon.startsWith(modCanon)) {
+                                return Pair(false, "unsafe module path: $rawName")
+                            }
+                            if (entry.isDirectory) {
+                                dst.mkdirs()
+                            } else {
+                                dst.parentFile?.mkdirs()
+                                dst.outputStream().use { fout -> zin.copyTo(fout) }
+                                unpackedFiles++
+                            }
+                        }
+                    }
+                    zin.closeEntry()
+                    entry = zin.nextEntry
+                }
+            }
+
+            val required = listOf(
+                "module.prop",
+                "post-fs-data.sh",
+                "service.sh",
+                "bin/ctl.sh",
+                "bin/lib.sh",
+                "bin/slot-placeholder.pem",
+            )
+            for (rel in required) {
+                val f = File(modStage, rel)
+                if (!f.isFile || f.length() <= 0L) {
+                    return Pair(false, "incomplete module archive: missing $rel")
+                }
+            }
+            if (certFileName.isNotBlank() && CERT_FILE_REGEX.matches(certFileName)) {
+                val cf = File(certsStage, certFileName)
+                if (!cf.isFile || cf.length() <= 0L) {
+                    return Pair(false, "builtin cert missing after unpack: $certFileName")
+                }
+            }
+            if (unpackedFiles <= 0) {
+                return Pair(false, "empty module archive")
+            }
+
+            // 放开暂存目录读/遍历权限，确保不同 SELinux 域的 su 进程均能读取
+            stageRoot.walkTopDown().forEach { f ->
+                f.setReadable(true, false)
+                if (f.isDirectory) f.setExecutable(true, false)
+            }
+
+            val allowCreateModulesDir = rootFrameworkFamily(framework) in setOf("magisk", "ksu", "apatch")
+            val safeCertName = if (CERT_FILE_REGEX.matches(certFileName)) certFileName else ""
+            val installScript = """
+                SRC_MOD="${'$'}1"
+                SRC_CERTS="${'$'}2"
+                ALLOW_CREATE="${if (allowCreateModulesDir) "1" else "0"}"
+                CERT_FILE="$safeCertName"
+                MODS_ROOT="/data/adb/modules"
+                TARGET="$MODULE_DIR"
+                UPDATE_DIR="/data/adb/modules_update/qing-cert-magisk"
+                DATA_DIR="/data/adb/cacerts-store"
+                CERTS_DIR="$MODULE_STORE_DIR"
+                STATE_DIR="$MODULE_STATE_DIR"
+                LEGACY_DIR="$MODULE_LEGACY_CERTS_DIR"
+
+                if [ ! -d /data/adb ]; then
+                  echo "FALLBACK_ERR: /data/adb missing"
+                  exit 20
+                fi
+                if [ ! -d "${'$'}MODS_ROOT" ]; then
+                  # 旧版 KernelSU 若使用 modules.img 且未挂载，不得盲目创建空目录覆盖挂载点
+                  if [ -f /data/adb/ksu/modules.img ]; then
+                    echo "FALLBACK_ERR: legacy modules.img not mounted"
+                    exit 21
+                  fi
+                  if [ "${'$'}ALLOW_CREATE" != "1" ]; then
+                    echo "FALLBACK_ERR: /data/adb/modules not present for generic root"
+                    exit 22
+                  fi
+                  mkdir -p "${'$'}MODS_ROOT" 2>/dev/null || { echo "FALLBACK_ERR: cannot mkdir /data/adb/modules"; exit 23; }
+                fi
+
+                STAGE="${'$'}MODS_ROOT/.qing-cert-magisk.staging-${'$'}${'$'}"
+                BACKUP="${'$'}MODS_ROOT/.qing-cert-magisk.prev-${'$'}${'$'}"
+                trap 'rm -rf "${'$'}STAGE"' EXIT
+
+                mkdir -p "${'$'}STAGE" || { echo "FALLBACK_ERR: /data/adb/modules not writable"; exit 24; }
+                cp -rf "${'$'}SRC_MOD"/. "${'$'}STAGE"/ || { echo "FALLBACK_ERR: copy module files failed"; exit 25; }
+                rm -rf "${'$'}STAGE/META-INF" "${'$'}STAGE/builtin-certs" "${'$'}STAGE/system" "${'$'}STAGE/disable" "${'$'}STAGE/remove" "${'$'}STAGE/update" 2>/dev/null || true
+
+                chmod 0755 "${'$'}STAGE" "${'$'}STAGE/bin" 2>/dev/null || true
+                for f in "${'$'}STAGE"/*; do
+                  [ -f "${'$'}f" ] && chmod 0644 "${'$'}f" 2>/dev/null || true
+                done
+                for s in post-fs-data.sh service.sh action.sh uninstall.sh; do
+                  if [ -f "${'$'}STAGE/${'$'}s" ]; then
+                    chmod 0755 "${'$'}STAGE/${'$'}s" || { echo "FALLBACK_ERR: chmod ${'$'}s failed"; exit 26; }
+                  fi
+                done
+                for f in "${'$'}STAGE/bin"/*; do
+                  [ -f "${'$'}f" ] && chmod 0755 "${'$'}f" 2>/dev/null || true
+                done
+                [ -f "${'$'}STAGE/bin/slot-placeholder.pem" ] && chmod 0644 "${'$'}STAGE/bin/slot-placeholder.pem" 2>/dev/null || true
+                chown -R 0:0 "${'$'}STAGE" 2>/dev/null || true
+                chcon -R u:object_r:system_file:s0 "${'$'}STAGE" 2>/dev/null || true
+
+                mkdir -p "${'$'}CERTS_DIR" "${'$'}STATE_DIR" || { echo "FALLBACK_ERR: cannot create cacerts-store"; exit 27; }
+                if [ -d "${'$'}LEGACY_DIR" ]; then
+                  for f in "${'$'}LEGACY_DIR"/*; do
+                    [ -f "${'$'}f" ] || continue
+                    head -c 64 "${'$'}f" 2>/dev/null | grep -q -- "-----BEGIN CERTIFICATE-----" || continue
+                    bn=${'$'}(basename "${'$'}f")
+                    [ -e "${'$'}CERTS_DIR/${'$'}bn" ] || cp -f "${'$'}f" "${'$'}CERTS_DIR/${'$'}bn" 2>/dev/null || true
+                  done
+                fi
+                for f in "${'$'}SRC_CERTS"/*; do
+                  [ -f "${'$'}f" ] || continue
+                  bn=${'$'}(basename "${'$'}f")
+                  cp -f "${'$'}f" "${'$'}CERTS_DIR/${'$'}bn" || { echo "FALLBACK_ERR: copy cert ${'$'}bn failed"; exit 28; }
+                done
+                chmod 0755 "${'$'}DATA_DIR" "${'$'}CERTS_DIR" "${'$'}STATE_DIR" 2>/dev/null || true
+                chmod 0644 "${'$'}CERTS_DIR"/* 2>/dev/null || true
+                chown -R 0:0 "${'$'}DATA_DIR" 2>/dev/null || true
+                chcon -R u:object_r:system_file:s0 "${'$'}DATA_DIR" 2>/dev/null || true
+
+                # 清理可能残留的待更新目录，避免重启后旧更新覆盖本次直写结果
+                rm -rf "${'$'}UPDATE_DIR" 2>/dev/null || true
+
+                if [ -e "${'$'}TARGET" ]; then
+                  rm -rf "${'$'}BACKUP" 2>/dev/null || true
+                  mv -f "${'$'}TARGET" "${'$'}BACKUP" || { echo "FALLBACK_ERR: backup old module failed"; exit 29; }
+                fi
+                if mv -f "${'$'}STAGE" "${'$'}TARGET"; then
+                  rm -rf "${'$'}BACKUP" 2>/dev/null || true
+                else
+                  if [ -e "${'$'}BACKUP" ]; then mv -f "${'$'}BACKUP" "${'$'}TARGET" 2>/dev/null || true; fi
+                  echo "FALLBACK_ERR: swap module dir failed"
+                  exit 30
+                fi
+                chcon -R u:object_r:system_file:s0 "${'$'}TARGET" 2>/dev/null || true
+
+                if [ ! -s "${'$'}TARGET/module.prop" ] || [ ! -x "${'$'}TARGET/post-fs-data.sh" ] || [ ! -x "${'$'}TARGET/bin/ctl.sh" ]; then
+                  echo "FALLBACK_ERR: post-install verify failed"
+                  exit 31
+                fi
+                if [ -n "${'$'}CERT_FILE" ] && [ ! -s "${'$'}CERTS_DIR/${'$'}CERT_FILE" ]; then
+                  echo "FALLBACK_ERR: installed cert missing (${'$'}CERT_FILE)"
+                  exit 32
+                fi
+                echo "__DIRECT_FALLBACK_OK__ files=$unpackedFiles certs=$unpackedCerts"
+            """.trimIndent()
+
+            val scriptFile = File(stageRoot, "install-fallback.sh")
+            scriptFile.writeText(installScript)
+            scriptFile.setReadable(true, false)
+            scriptFile.setExecutable(true, false)
+
+            // 先由当前 su 命名空间将暂存目录复制到 /data/local/tmp，再优先切入 pid=1 全局挂载命名空间执行
+            //（避免应用私有缓存路径在跨命名空间或特殊 SELinux 域下不可见，同时在 nsenter 被 seccomp 拦截时平稳回退）
+            val launcher = """
+                TMP_WORK="/data/local/tmp/.qing-fb-${'$'}${'$'}"
+                trap 'rm -rf "${'$'}TMP_WORK"' EXIT
+                mkdir -p "${'$'}TMP_WORK" || { echo "FALLBACK_ERR: cannot create tmp workdir"; exit 19; }
+                cp -rf "${stageRoot.absolutePath}"/. "${'$'}TMP_WORK"/ || { echo "FALLBACK_ERR: stage copy to tmp failed"; exit 19; }
+                chmod 0755 "${'$'}TMP_WORK/install-fallback.sh" 2>/dev/null || true
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
+                  done
+                fi
+                if [ -n "${'$'}NS_BIN" ] && ${'$'}NS_BIN -t 1 -m -- true 2>/dev/null; then
+                  ${'$'}NS_BIN -t 1 -m -- sh "${'$'}TMP_WORK/install-fallback.sh" "${'$'}TMP_WORK/module" "${'$'}TMP_WORK/certs"
+                else
+                  sh "${'$'}TMP_WORK/install-fallback.sh" "${'$'}TMP_WORK/module" "${'$'}TMP_WORK/certs"
+                fi
+            """.trimIndent()
+
+            val (fbRc, fbOut) = runRootCommand(launcher)
+            val trimmed = fbOut.trim()
+            return if (fbRc == 0 && trimmed.contains("__DIRECT_FALLBACK_OK__")) {
+                Pair(true, trimmed)
+            } else {
+                Pair(false, "exit=$fbRc ${trimmed.ifEmpty { "unknown error" }}")
+            }
+        } catch (e: Exception) {
+            return Pair(false, e.message ?: e.javaClass.simpleName)
+        } finally {
+            try {
+                stageRoot.deleteRecursively()
             } catch (_: Exception) {
             }
         }

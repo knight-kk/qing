@@ -525,13 +525,10 @@ class _MissingCertGuideDialogState extends State<_MissingCertGuideDialog>
   }
 
   String _frameworkLabel(AppLocalizations l10n, String fw) {
-    return switch (fw) {
-      'magisk' => 'Magisk',
-      'ksu' => 'KernelSU',
-      'apatch' => 'APatch',
-      'root' => 'Root',
-      _ => l10n.certNoRootDetected,
-    };
+    return formatRootFrameworkLabel(
+      fw,
+      fallbackNoRoot: l10n.certNoRootDetected,
+    );
   }
 
   @override

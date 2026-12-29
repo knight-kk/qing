@@ -510,13 +510,10 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
   }
 
   String _frameworkLabel(String fw) {
-    return switch (fw) {
-      'magisk' => 'Magisk',
-      'ksu' => 'KernelSU',
-      'apatch' => 'APatch',
-      'root' => 'Root',
-      _ => AppLocalizations.of(context)!.certNoRootDetected,
-    };
+    return formatRootFrameworkLabel(
+      fw,
+      fallbackNoRoot: AppLocalizations.of(context)!.certNoRootDetected,
+    );
   }
 
   @override
@@ -764,6 +761,9 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     final String moduleActionLabel = _cert.moduleInstalled
         ? l10n.certAppendToModuleBtn
         : l10n.certSwitchToModuleBtn;
+    final String envLabel = _cert.release.trim().isNotEmpty
+        ? 'Android ${_cert.release} · ${_frameworkLabel(_cert.rootFramework)}'
+        : _frameworkLabel(_cert.rootFramework);
     final bool canOfferModule =
         _cert.hasRoot &&
         (_cert.supportsModule || _cert.moduleInstalled) &&
@@ -842,6 +842,45 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: tone,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          key: const ValueKey('cert_installed_env_pill'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: isDark ? 0.55 : 0.78),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _cert.hasRoot
+                                    ? Icons.admin_panel_settings_outlined
+                                    : Icons.phone_android_rounded,
+                                size: 12.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 3),
+                              Flexible(
+                                child: Text(
+                                  envLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ],

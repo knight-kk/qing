@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qing_mobile/core/native_bridge.dart';
 import 'package:qing_mobile/l10n/generated/app_localizations.dart';
 import 'package:qing_mobile/pages/cert_page.dart';
 import 'package:qing_mobile/state/capture_controller.dart';
@@ -87,6 +88,8 @@ void main() {
 
     expect(find.text('本机独立证书已临时直装'), findsOneWidget);
     expect(find.text('本次开机可用'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_installed_env_pill')), findsOneWidget);
+    expect(find.text('Android 15 · KernelSU'), findsOneWidget);
     expect(find.text('非模块 Root 系统直装（重启失效 · SHA-256 已核验）'), findsOneWidget);
     expect(find.text('转为模块安装（永久）'), findsOneWidget);
     expect(find.text('移除直装证书'), findsOneWidget);
@@ -208,6 +211,108 @@ void main() {
     expect(find.text('加入证书模块（永久）'), findsNWidgets(2));
     expect(find.text('移除直装证书'), findsOneWidget);
     expect(find.text('移除系统证书'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Root 管理器细分标识格式化与 supportsModule 缺省推断覆盖全系列分支', () {
+    expect(
+      formatRootFrameworkLabel('finasu', fallbackNoRoot: '未检测到 Root'),
+      'FinaSU',
+    );
+    expect(
+      formatRootFrameworkLabel('sukisu', fallbackNoRoot: '未检测到 Root'),
+      'SukiSU',
+    );
+    expect(
+      formatRootFrameworkLabel('ksun', fallbackNoRoot: '未检测到 Root'),
+      'KernelSU-Next',
+    );
+    expect(
+      formatRootFrameworkLabel('ksu', fallbackNoRoot: '未检测到 Root'),
+      'KernelSU',
+    );
+    expect(
+      formatRootFrameworkLabel('KernelSU', fallbackNoRoot: '未检测到 Root'),
+      'KernelSU',
+    );
+    expect(
+      formatRootFrameworkLabel('folkpatch', fallbackNoRoot: '未检测到 Root'),
+      'FolkPatch',
+    );
+    expect(
+      formatRootFrameworkLabel('apatch', fallbackNoRoot: '未检测到 Root'),
+      'APatch',
+    );
+    expect(
+      formatRootFrameworkLabel('magisk', fallbackNoRoot: '未检测到 Root'),
+      'Magisk',
+    );
+    expect(
+      formatRootFrameworkLabel('root', fallbackNoRoot: '未检测到 Root'),
+      'Root',
+    );
+    expect(
+      formatRootFrameworkLabel('', fallbackNoRoot: '未检测到 Root'),
+      '未检测到 Root',
+    );
+
+    for (final fw in ['finasu', 'sukisu', 'ksun', 'ksu', 'folkpatch', 'apatch', 'magisk']) {
+      final st = CertStatus.fromMap({'rootFramework': fw, 'hasRoot': true});
+      expect(st.supportsModule, isTrue, reason: 'expected supportsModule=true for $fw');
+    }
+    expect(
+      CertStatus.fromMap({'rootFramework': 'root', 'hasRoot': true}).supportsModule,
+      isFalse,
+    );
+    expect(
+      CertStatus.fromMap({
+        'rootFramework': 'root',
+        'hasRoot': true,
+        'supportsModule': true,
+      }).supportsModule,
+      isTrue,
+    );
+  });
+
+  testWidgets('FinaSU 环境在证书页准确展示 FinaSU 标签并启用模块安装入口', (tester) async {
+    certStatusPayload['release'] = '17';
+    certStatusPayload['sdkInt'] = 36;
+    certStatusPayload['rootFramework'] = 'finasu';
+    certStatusPayload['supportsModule'] = true;
+    certStatusPayload['systemInstalled'] = false;
+    certStatusPayload['effectiveInstalled'] = false;
+    certStatusPayload['effectiveVia'] = 'none';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('Android 17 · FinaSU'), findsOneWidget);
+    expect(find.textContaining('未检测到 Magisk / KernelSU / APatch'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('FinaSU 模块生效后在顶部主卡片展示 Android 版本与 FinaSU 胶囊且 360dp 零溢出',
+      (tester) async {
+    certStatusPayload['release'] = '17';
+    certStatusPayload['sdkInt'] = 36;
+    certStatusPayload['rootFramework'] = 'finasu';
+    certStatusPayload['supportsModule'] = true;
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'active';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['systemInstalled'] = true;
+    certStatusPayload['effectiveInstalled'] = true;
+    certStatusPayload['effectiveVia'] = 'module';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('本机独立证书已生效（永久）'), findsOneWidget);
+    expect(find.text('永久生效'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_installed_env_pill')), findsOneWidget);
+    expect(find.text('Android 17 · FinaSU'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

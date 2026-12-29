@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""将 mobile/magisk/ 确定性打包为 mobile/android/app/src/main/assets/qing-cert-magisk-v1.0.0.zip。
+"""将 mobile/magisk/ 确定性打包为 mobile/android/app/src/main/assets/qing-cert-magisk-v1.1.0.zip。
 
 用法：
     python3 scripts/build-magisk-zip.py           # 重新生成资产 ZIP
@@ -17,8 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "mobile" / "magisk"
 OUT_ZIPS = (
-    ROOT / "mobile" / "android" / "app" / "src" / "main" / "assets" / "qing-cert-magisk-v1.0.0.zip",
-    ROOT / "src" / "core" / "internal" / "uisrv" / "assets" / "qing-cert-magisk-v1.0.0.zip",
+    ROOT / "mobile" / "android" / "app" / "src" / "main" / "assets" / "qing-cert-magisk-v1.1.0.zip",
+    ROOT / "src" / "core" / "internal" / "uisrv" / "assets" / "qing-cert-magisk-v1.1.0.zip",
 )
 FIXED_DT = (2026, 1, 1, 0, 0, 0)
 EXEC_FILES = {
