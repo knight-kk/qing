@@ -417,7 +417,7 @@ func (a *Server) aiBuildSkillsBlock(workDir string, disabled []string, skillIDs 
 func (a *Server) aiToolAskUser(emit func(ai.Event)) ai.Tool {
 	return ai.Tool{
 		Name:        "ask_user",
-		Description: "向用户发起 1–5 题结构化交互式提问卡片（单选/多选/自由输入，支持推荐项）。调用后本轮将立刻挂起并等待用户提交，不会超时。",
+		Description: "向用户发起 1–5 题结构化交互式提问卡片（单选/多选/自由输入，支持推荐项；所有单选与多选题默认自带自定义回答入口，无需额外传参）。调用后本轮将立刻挂起并等待用户提交，不会超时。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

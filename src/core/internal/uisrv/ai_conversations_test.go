@@ -144,6 +144,9 @@ func TestAIConversationsPersistHydrateAndWorkDirOverride(t *testing.T) {
 		t.Fatalf("对话 runner.WorkDir 应为项目目录 %q，实际 %+v", projDir, conv.runner)
 	}
 
+	// 等待首轮异步标题生成协程落库完成（captureModel 统一返回 "ok"），避免重启模拟竞态。
+	s.waitAITitleTasks()
+
 	// 模拟重启：用同一配置目录构造全新的 Server
 	s2 := newAIServerIn(t, dir)
 	recList := httptest.NewRecorder()
@@ -161,7 +164,7 @@ func TestAIConversationsPersistHydrateAndWorkDirOverride(t *testing.T) {
 	if len(listOut.Projects) != 1 || len(listOut.Conversations) != 1 {
 		t.Fatalf("重启后数量不对: projects=%d convs=%d", len(listOut.Projects), len(listOut.Conversations))
 	}
-	if listOut.Conversations[0].Title != "帮我分析第一条登录请求" || listOut.Conversations[0].ProjectID != proj.ID {
+	if listOut.Conversations[0].Title != "ok" || !listOut.Conversations[0].TitleAuto || listOut.Conversations[0].ProjectID != proj.ID {
 		t.Fatalf("元数据不对: %+v", listOut.Conversations[0])
 	}
 
@@ -249,6 +252,7 @@ func TestAIConversationsHistoryDisabledMemoryOnly(t *testing.T) {
 	if recChat.Code != http.StatusOK {
 		t.Fatalf("chat 失败: %d", recChat.Code)
 	}
+	s.waitAITitleTasks()
 
 	// 当次进程内存可读
 	if _, ok := s.getAIConvStore().getConv("mem-c1"); !ok {

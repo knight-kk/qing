@@ -798,11 +798,28 @@
     const errText = String(f.error || '');
     const lowStatus = statusText.toLowerCase();
     const lowErr = errText.toLowerCase();
-    const isAutoBypass = statusText.indexOf('自动绕行') >= 0 || lowStatus.indexOf('auto-bypass') >= 0 || lowStatus.indexOf('auto bypass') >= 0; // i18n-ignore: status match
+    const isAutoBypass = statusText.indexOf('自动绕行') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('自動繞行') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('自動バイパス') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('자동 우회') >= 0 // i18n-ignore: status match
+      || lowStatus.indexOf('auto-bypass') >= 0
+      || lowStatus.indexOf('auto bypass') >= 0;
     const isCertOrFail = errText.indexOf('临时绕行') >= 0 // i18n-ignore: status match
+      || errText.indexOf('臨時繞行') >= 0 // i18n-ignore: status match
+      || errText.indexOf('一時バイパス') >= 0 // i18n-ignore: status match
+      || errText.indexOf('임시 우회') >= 0 // i18n-ignore: status match
       || errText.indexOf('证书被客户端拒认') >= 0 // i18n-ignore: status match
+      || errText.indexOf('證書被用戶端拒認') >= 0 // i18n-ignore: status match
+      || errText.indexOf('憑證被用戶端拒認') >= 0 // i18n-ignore: status match
+      || errText.indexOf('証明書がクライアントに拒否') >= 0 // i18n-ignore: status match
+      || errText.indexOf('인증서를 거부') >= 0 // i18n-ignore: status match
       || errText.indexOf('TLS 握手') >= 0 // i18n-ignore: status match
+      || errText.indexOf('TLS ハンドシェイク') >= 0 // i18n-ignore: status match
+      || errText.indexOf('TLS 핸드셰이크') >= 0 // i18n-ignore: status match
       || statusText.indexOf('临时绕行') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('臨時繞行') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('一時バイパス') >= 0 // i18n-ignore: status match
+      || statusText.indexOf('임시 우회') >= 0 // i18n-ignore: status match
       || lowErr.indexOf('temporary bypass') >= 0
       || lowErr.indexOf('certificate rejected') >= 0
       || lowErr.indexOf('tls handshake') >= 0

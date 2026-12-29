@@ -473,6 +473,11 @@ func jankTailTrimLocked(path string, keep int64) {
 // 代理转发耗时（上游 RTT）刻意不记 —— 那是网络慢，不是 qing 卡。
 func jankTimed(op string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// WebSocket 实时推送长连接生命周期可达数分钟，属于预期阻塞而非接口卡顿。
+		if strings.HasSuffix(r.URL.Path, "/live") {
+			h(w, r)
+			return
+		}
 		t0 := time.Now()
 		h(w, r)
 		if d := time.Since(t0); d >= time.Second {

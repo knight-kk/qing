@@ -295,7 +295,7 @@ func (a *Server) handleHistorySearch(w http.ResponseWriter, r *http.Request, bid
 		Limit:         parseIntParam(q.Get("limit")),
 		BudgetMs:      parseIntParam(q.Get("budget")),
 	}
-	b, err := a.hist.Batch(bid)
+	b, err := a.hist.BatchCached(bid)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -456,7 +456,7 @@ func (a *Server) handleHistoryFlow(w http.ResponseWriter, r *http.Request, bid s
 			writeJSON(w, http.StatusOK, liteFlowDetailStripOnly(f))
 			return
 		}
-		f, err := a.hist.Flow(bid, fid)
+		f, err := a.hist.FlowNoLock(bid, fid)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
@@ -515,14 +515,14 @@ func (a *Server) handleHistoryBody(w http.ResponseWriter, r *http.Request, bid, 
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	f, err := a.hist.Flow(bid, fid)
+	f, err := a.hist.FlowNoLock(bid, fid)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("side")), "req") {
-		path, ok := a.hist.ReqBodyPath(bid, fid)
-		if !ok {
+		path := f.ReqBodyFile
+		if path == "" {
 			a.writeAPIError(w, r, http.StatusNotFound, "HISTORY_NO_REQ_BODY", i18n.KeyCoreErrHistoryNoReqBody)
 			return
 		}
@@ -534,8 +534,8 @@ func (a *Server) handleHistoryBody(w http.ResponseWriter, r *http.Request, bid, 
 		http.ServeFile(w, r, path)
 		return
 	}
-	path, ok := a.hist.BodyPath(bid, fid)
-	if !ok {
+	path := f.RespBodyFile
+	if path == "" {
 		a.writeAPIError(w, r, http.StatusNotFound, "HISTORY_NO_BODY", i18n.KeyCoreErrHistoryNoBody)
 		return
 	}
@@ -554,7 +554,8 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	f, err := a.hist.Flow(bid, fid)
+	// FlowNoLock 直接读 atomicWrite 落盘的单文件并已 stat 填充 *BodyFile，避免二次抢 s.mu 与重复 stat。
+	f, err := a.hist.FlowNoLock(bid, fid)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -567,10 +568,11 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		)
 		if side == "orig" {
 			snap = f.RespOrig
-			path, _ = a.hist.OrigBodyPath(bid, fid)
 		} else {
 			snap = f.RespDraft
-			path, _ = a.hist.DraftBodyPath(bid, fid)
+		}
+		if snap != nil {
+			path = snap.BodyFile
 		}
 		if snap == nil && path == "" {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "reason": "no_snapshot"})
@@ -581,7 +583,7 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 	}
 	maxBytes := parsePreviewMaxBytes(r)
 	if side == "req" {
-		if path, ok := a.hist.ReqBodyPath(bid, fid); ok {
+		if path := f.ReqBodyFile; path != "" {
 			enc := headerValue(f.ReqHeaders, "Content-Encoding")
 			ct := strings.TrimSpace(headerValue(f.ReqHeaders, "Content-Type"))
 			if ct == "" {
@@ -622,8 +624,8 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		serveReqBodyFromMemoryReq(w, r, f)
 		return
 	}
-	path, ok := a.hist.BodyPath(bid, fid)
-	if !ok {
+	path := f.RespBodyFile
+	if path == "" {
 		// 没有归档文件但内存副本有正文（旧批次/小响应/导入数据）⇒ 直接下发内存副本。
 		if f.RespBody != "" || f.RespBodyBase64 != "" || f.RespBodySize == 0 {
 			serveRespBodyFromMemoryReq(w, r, f)

@@ -875,6 +875,10 @@ func renderFlowDetailCore(a *Server, f *proxy.Flow, source string, store *mcpsrv
 		if reqTextForForm != "" {
 			appendFormFields(&b, "表单字段", reqMIME(f), reqTextForForm)
 		}
+		if a != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(reqMIME(f))), "image/") {
+			fmt.Fprintf(&b, "→ 检测到图片载荷（%s），可调用 read_flow_image(flowId=%q%s, side=\"req\") 原生查看图像内容\n", // i18n-ignore
+				reqMIME(f), f.ID, formatGetRawSourceArg(source))
+		}
 	}
 
 	writeHeaders(&b, "响应头", f.RespHeaders)
@@ -884,6 +888,10 @@ func renderFlowDetailCore(a *Server, f *proxy.Flow, source string, store *mcpsrv
 		b.WriteString(respRendered)
 		if respTextForForm != "" {
 			appendFormFields(&b, "响应表单字段", respMIME(f), respTextForForm)
+		}
+		if a != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(respMIME(f))), "image/") {
+			fmt.Fprintf(&b, "→ 检测到图片载荷（%s），可调用 read_flow_image(flowId=%q%s, side=\"resp\") 原生查看图像内容\n", // i18n-ignore
+				respMIME(f), f.ID, formatGetRawSourceArg(source))
 		}
 	}
 	return b.String()

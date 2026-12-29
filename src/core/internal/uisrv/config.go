@@ -261,6 +261,15 @@ type Config struct {
 	UpdateSource       string `json:"updateSource,omitempty"`
 	UpdateCustomMirror string `json:"updateCustomMirror,omitempty"`
 
+	// UpdateAutoCheck 控制桌面端自动检查更新与提醒弹窗开关；
+	// 用指针区分「历史配置未设置（默认开启）」与「用户显式关闭」。
+	UpdateAutoCheck          *bool  `json:"updateAutoCheck,omitempty"`
+	UpdateCheckIntervalHours int    `json:"updateCheckIntervalHours,omitempty"`
+	UpdateLastCheckMs        int64  `json:"updateLastCheckMs,omitempty"`
+	UpdateSkippedVersion     string `json:"updateSkippedVersion,omitempty"`
+	UpdateSnoozedVersion     string `json:"updateSnoozedVersion,omitempty"`
+	UpdateSnoozedAtMs        int64  `json:"updateSnoozedAtMs,omitempty"`
+
 	// EnforceCertTrustGate 仅作启动选项（不落盘）：启用后，全新设备未装证书时默认关闭自动解密，
 	// 且未带 force 的开启请求会被拦截并引导安装证书。
 	EnforceCertTrustGate bool `json:"-"`
@@ -977,6 +986,23 @@ func (a *Server) loadConfig() {
 		if norm, err := normalizeCustomMirrorPrefix(cm); err == nil {
 			a.cfg.UpdateCustomMirror = norm
 		}
+	}
+	if saved.UpdateAutoCheck != nil {
+		v := *saved.UpdateAutoCheck
+		a.cfg.UpdateAutoCheck = &v
+	}
+	if h, ok := normalizeUpdateCheckIntervalHours(saved.UpdateCheckIntervalHours); ok {
+		a.cfg.UpdateCheckIntervalHours = h
+	}
+	if saved.UpdateLastCheckMs > 0 {
+		a.cfg.UpdateLastCheckMs = saved.UpdateLastCheckMs
+	}
+	a.cfg.UpdateSkippedVersion = strings.TrimSpace(saved.UpdateSkippedVersion)
+	a.cfg.UpdateSnoozedVersion = strings.TrimSpace(saved.UpdateSnoozedVersion)
+	if saved.UpdateSnoozedAtMs > 0 && a.cfg.UpdateSnoozedVersion != "" {
+		a.cfg.UpdateSnoozedAtMs = saved.UpdateSnoozedAtMs
+	} else {
+		a.cfg.UpdateSnoozedAtMs = 0
 	}
 	a.cfgMu.Unlock()
 	// 同步自动解密开关到代理

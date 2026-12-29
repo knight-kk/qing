@@ -33,6 +33,9 @@ func (a *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		if out.Folders == nil {
 			out.Folders = []string{}
 		}
+		if out.MutexFolders == nil {
+			out.MutexFolders = []string{}
+		}
 		if out.Entries == nil {
 			out.Entries = []proxy.GatewayEntry{}
 		}

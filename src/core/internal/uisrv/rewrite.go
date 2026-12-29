@@ -35,6 +35,9 @@ func (a *Server) handleRewriteConfig(w http.ResponseWriter, r *http.Request) {
 		if c.Folders == nil {
 			c.Folders = []string{}
 		}
+		if c.MutexFolders == nil {
+			c.MutexFolders = []string{}
+		}
 		writeJSON(w, 200, c)
 
 	case http.MethodPut, http.MethodPost:
@@ -52,24 +55,33 @@ func (a *Server) handleRewriteConfig(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &present)
 		_, hasEnabled := present["enabled"]
 		_, hasFolders := present["folders"]
+		_, hasMutex := present["mutexFolders"]
 
 		cur := a.srv.RewriteConfig()
-		next := &proxy.RewriteConfig{Enabled: cur.Enabled, Folders: cur.Folders}
+		next := &proxy.RewriteConfig{Enabled: cur.Enabled, Folders: cur.Folders, MutexFolders: cur.MutexFolders}
 		if hasEnabled {
 			next.Enabled = in.Enabled
 		}
 		if hasFolders {
 			next.Folders = in.Folders
 		}
+		if hasMutex {
+			next.MutexFolders = in.MutexFolders
+		}
 		if next.Folders == nil {
 			next.Folders = []string{}
 		}
+		if next.MutexFolders == nil {
+			next.MutexFolders = []string{}
+		}
 		a.srv.SetRewriteConfig(next)
 		a.broadcastConfigChanged("rewrite")
+		saved := a.srv.RewriteConfig()
 		writeJSON(w, 200, map[string]interface{}{
-			"status":  "ok",
-			"enabled": next.Enabled,
-			"folders": next.Folders,
+			"status":       "ok",
+			"enabled":      saved.Enabled,
+			"folders":      saved.Folders,
+			"mutexFolders": saved.MutexFolders,
 		})
 
 	default:

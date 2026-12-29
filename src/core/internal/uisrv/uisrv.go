@@ -185,6 +185,8 @@ type Server struct {
 	aiOutputs *ai.OutputStore
 	// aiSchedStarted 保证调度器只起一次（见 StartAIScheduler）。
 	aiSchedStarted bool
+	// aiTitleWG 追踪后台异步生成对话标题的协程，便于单测确定性等待。
+	aiTitleWG sync.WaitGroup
 
 	// ---- MCP server（供外部 AI 客户端调用）----
 	// mcp 是端点运行时状态（server 实例 / token / body 落盘器）。

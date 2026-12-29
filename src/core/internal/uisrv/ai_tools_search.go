@@ -1,8 +1,12 @@
 package uisrv
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -215,13 +219,10 @@ func (a *Server) readFlowBodyBytes(f *proxy.Flow, source, side string, decoded b
 		return nil, false, nil
 	}
 	enc := ""
-	ct := ""
 	if side == "req" {
 		enc = headerValue(f.ReqHeaders, "Content-Encoding")
-		ct = reqMIME(f)
 	} else {
 		enc = headerValue(f.RespHeaders, "Content-Encoding")
-		ct = respMIME(f)
 	}
 	if path := a.flowSpoolPath(f, source, side); path != "" {
 		if decoded {
@@ -261,7 +262,7 @@ func (a *Server) readFlowBodyBytes(f *proxy.Flow, source, side string, decoded b
 	if f.RespBodyBase64 != "" {
 		b, derr := base64.StdEncoding.DecodeString(f.RespBodyBase64)
 		if derr == nil {
-			if decoded && strings.TrimSpace(enc) != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ct)), "image/") {
+			if decoded && strings.TrimSpace(enc) != "" {
 				if dec, status, _ := decodeRawBody(b, enc); status == http.StatusOK {
 					return dec, false, nil
 				}
@@ -766,4 +767,240 @@ func trimUTF8BytesPrefix(b []byte, maxBytes int) ([]byte, bool) {
 		cut = maxBytes
 	}
 	return b[:cut], true
+}
+
+// aiToolReadFlowImage 原生读取抓包会话中已解码的响应或请求图片，并注入多模态视觉上下文（SVG 返回源码，超限或非原生格式返回元信息）。
+func (a *Server) aiToolReadFlowImage() ai.Tool {
+	run := func(ctx context.Context, args json.RawMessage) (string, []ai.ImageRef, error) {
+		var in struct {
+			FlowID string `json:"flowId"`
+			Side   string `json:"side"`
+			Source string `json:"source"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			return "", nil, fmt.Errorf("参数解析失败: %v", err) // i18n-ignore
+		}
+		side := strings.ToLower(strings.TrimSpace(in.Side))
+		if side == "" {
+			side = "resp"
+		}
+		if side != "resp" && side != "req" {
+			return "", nil, fmt.Errorf("side 仅支持 resp 或 req，收到 %q", in.Side) // i18n-ignore
+		}
+		sideLabel := "响应" // i18n-ignore
+		if side == "req" {
+			sideLabel = "请求" // i18n-ignore
+		}
+		f, resolvedSrc, err := a.resolveFlowByIDAndSource(in.FlowID, in.Source)
+		if err != nil {
+			return "", nil, err
+		}
+		raw, _, err := a.readFlowBodyBytes(f, resolvedSrc, side, true)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(raw) == 0 {
+			return fmt.Sprintf("该会话的%s正文为空，没有可读取的图片（flowId=%s, side=%s）。", sideLabel, f.ID, side), nil, nil // i18n-ignore
+		}
+		ct := respMIME(f)
+		if side == "req" {
+			ct = reqMIME(f)
+		}
+		detectedMIME, ext, w, h, isSVG := sniffAndMeasureFlowImage(raw, ct)
+		if detectedMIME == "" {
+			return fmt.Sprintf("该会话的%s正文不是图片格式（MIME=%s，大小=%d 字节），请改用 get_flow 或 get_raw 查看。", sideLabel, orUnknown(ct), len(raw)), nil, nil // i18n-ignore
+		}
+		if isSVG {
+			const maxSVGTextBytes = 32 * 1024
+			if !utf8.Valid(raw) {
+				return fmt.Sprintf("SVG 图片内容不是有效 UTF-8 文本（flowId=%s, side=%s, %d 字节）。", f.ID, side, len(raw)), nil, nil // i18n-ignore
+			}
+			trimmed, trunc := trimUTF8BytesPrefix(raw, maxSVGTextBytes)
+			var b strings.Builder
+			fmt.Fprintf(&b, "SVG 矢量图源码（flowId=%s, side=%s, %d 字节, %s）：\n```xml\n%s\n```", f.ID, side, len(raw), detectedMIME, string(trimmed)) // i18n-ignore
+			if trunc {
+				fmt.Fprintf(&b, "\n…（已截断，仅展示前 %d 字节；完整内容请用 get_flow 查看落盘路径）", len(trimmed)) // i18n-ignore
+			}
+			return b.String(), nil, nil
+		}
+		dimText := "未知尺寸" // i18n-ignore
+		if w > 0 && h > 0 {
+			dimText = fmt.Sprintf("%dx%d", w, h)
+		}
+		nativeSupported := detectedMIME == "image/png" || detectedMIME == "image/jpeg" || detectedMIME == "image/webp" || detectedMIME == "image/gif"
+		if !nativeSupported || len(raw) > ai.MaxImageBytes {
+			reason := fmt.Sprintf("格式 %s 暂不支持原生多模态识图", detectedMIME) // i18n-ignore
+			if nativeSupported && len(raw) > ai.MaxImageBytes {
+				reason = fmt.Sprintf("体积 %d 字节超过单张上限 %d 字节（5MB）", len(raw), ai.MaxImageBytes) // i18n-ignore
+			}
+			return fmt.Sprintf("抓包图片元信息（flowId=%s, side=%s, 格式=%s, 尺寸=%s, 大小=%d 字节）：%s（仅支持 5MB 以内的 PNG/JPEG/WebP/GIF 原生识图；如需查看原始字节或落盘文件请调用 get_flow 或 get_raw）。", // i18n-ignore
+				f.ID, side, detectedMIME, dimText, len(raw), reason), nil, nil
+		}
+		sum := sha256.Sum256(raw)
+		hash := hex.EncodeToString(sum[:8])
+		name := fmt.Sprintf("%s_%s.%s", f.ID, side, ext)
+		img := ai.ImageRef{
+			MIME:       detectedMIME,
+			DataBase64: base64.StdEncoding.EncodeToString(raw),
+			Hash:       hash,
+			Name:       name,
+		}
+		return fmt.Sprintf("已读取抓包已解码图片（flowId=%s, side=%s, 格式=%s, 尺寸=%s, 大小=%d 字节），已注入本轮视觉上下文。", // i18n-ignore
+			f.ID, side, detectedMIME, dimText, len(raw)), []ai.ImageRef{img}, nil
+	}
+	return ai.Tool{
+		Name:        "read_flow_image",
+		Description: "原生读取抓包会话中已解码的响应或请求图片（自动解压 Content-Encoding，支持 live / file:... / 历史批次）。5MB 以内的 PNG/JPEG/WebP/GIF 会直接注入本轮视觉多模态上下文；SVG 自动返回源码文本；超限或 BMP/ICO/AVIF 返回尺寸与类型元信息。", // i18n-ignore
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"flowId": map[string]any{
+					"type":        "string",
+					"description": "会话 id（可从 list_flows / search_flows / get_flow 的结果里取）", // i18n-ignore
+				},
+				"side": map[string]any{
+					"type":        "string",
+					"enum":        []string{"resp", "req"},
+					"description": "读取响应体（resp，默认）或请求体（req）", // i18n-ignore
+				},
+				"source": map[string]any{
+					"type":        "string",
+					"description": "数据源：live / file:... / 历史批次 id；省略时自动兜底查找。", // i18n-ignore
+				},
+			},
+			"required": []string{"flowId"},
+		},
+		Mutating:      false,
+		RunWithImages: run,
+		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			txt, _, err := run(ctx, args)
+			return txt, err
+		},
+	}
+}
+
+func sniffAndMeasureFlowImage(raw []byte, declaredCT string) (mime, ext string, width, height int, isSVG bool) {
+	decl := strings.ToLower(strings.TrimSpace(strings.Split(declaredCT, ";")[0]))
+	headLen := minInt(len(raw), 512)
+	prefix := strings.TrimSpace(strings.TrimPrefix(string(raw[:headLen]), "\uFEFF"))
+	lowPrefix := strings.ToLower(prefix)
+	if strings.Contains(decl, "svg") || strings.HasPrefix(lowPrefix, "<svg") || (strings.HasPrefix(lowPrefix, "<?xml") && strings.Contains(lowPrefix, "<svg")) {
+		return "image/svg+xml", "svg", 0, 0, true
+	}
+	if len(raw) >= 24 && bytes.HasPrefix(raw, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}) {
+		w := int(binary.BigEndian.Uint32(raw[16:20]))
+		h := int(binary.BigEndian.Uint32(raw[20:24]))
+		return "image/png", "png", w, h, false
+	}
+	if len(raw) >= 10 && (bytes.HasPrefix(raw, []byte("GIF87a")) || bytes.HasPrefix(raw, []byte("GIF89a"))) {
+		w := int(binary.LittleEndian.Uint16(raw[6:8]))
+		h := int(binary.LittleEndian.Uint16(raw[8:10]))
+		return "image/gif", "gif", w, h, false
+	}
+	if len(raw) >= 4 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF {
+		w, h := parseJPEGDimensions(raw)
+		return "image/jpeg", "jpg", w, h, false
+	}
+	if len(raw) >= 16 && bytes.HasPrefix(raw, []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP")) {
+		w, h := parseWebPDimensions(raw)
+		return "image/webp", "webp", w, h, false
+	}
+	if len(raw) >= 26 && raw[0] == 'B' && raw[1] == 'M' {
+		w := int(int32(binary.LittleEndian.Uint32(raw[18:22])))
+		h := int(int32(binary.LittleEndian.Uint32(raw[22:26])))
+		if h < 0 {
+			h = -h
+		}
+		return "image/bmp", "bmp", w, h, false
+	}
+	if len(raw) >= 8 && raw[0] == 0 && raw[1] == 0 && (raw[2] == 1 || raw[2] == 2) && raw[3] == 0 {
+		w := int(raw[6])
+		if w == 0 {
+			w = 256
+		}
+		h := int(raw[7])
+		if h == 0 {
+			h = 256
+		}
+		return "image/x-icon", "ico", w, h, false
+	}
+	if len(raw) >= 12 && bytes.Equal(raw[4:8], []byte("ftyp")) {
+		brand := strings.ToLower(string(raw[8:12]))
+		switch brand {
+		case "avif", "avis":
+			return "image/avif", "avif", 0, 0, false
+		case "heic", "heix", "mif1":
+			return "image/heic", "heic", 0, 0, false
+		}
+	}
+	if strings.HasPrefix(decl, "image/") {
+		sub := strings.TrimPrefix(decl, "image/")
+		return decl, sub, 0, 0, false
+	}
+	return "", "", 0, 0, false
+}
+
+func parseJPEGDimensions(b []byte) (int, int) {
+	i := 2
+	for i+4 <= len(b) {
+		if b[i] != 0xFF {
+			i++
+			continue
+		}
+		for i < len(b) && b[i] == 0xFF {
+			i++
+		}
+		if i >= len(b) {
+			break
+		}
+		marker := b[i]
+		i++
+		if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) {
+			continue
+		}
+		if i+2 > len(b) {
+			break
+		}
+		segLen := int(binary.BigEndian.Uint16(b[i : i+2]))
+		if segLen < 2 || i+segLen > len(b) {
+			break
+		}
+		if marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
+			if segLen >= 7 {
+				h := int(binary.BigEndian.Uint16(b[i+3 : i+5]))
+				w := int(binary.BigEndian.Uint16(b[i+5 : i+7]))
+				return w, h
+			}
+		}
+		i += segLen
+	}
+	return 0, 0
+}
+
+func parseWebPDimensions(b []byte) (int, int) {
+	if len(b) < 30 {
+		return 0, 0
+	}
+	chunk := string(b[12:16])
+	switch chunk {
+	case "VP8X":
+		w := 1 + int(b[24]) | (int(b[25]) << 8) | (int(b[26]) << 16)
+		h := 1 + int(b[27]) | (int(b[28]) << 8) | (int(b[29]) << 16)
+		return w, h
+	case "VP8L":
+		if b[20] != 0x2F {
+			return 0, 0
+		}
+		bits := binary.LittleEndian.Uint32(b[21:25])
+		w := int(bits&0x3FFF) + 1
+		h := int((bits>>14)&0x3FFF) + 1
+		return w, h
+	case "VP8 ":
+		if b[23] == 0x9D && b[24] == 0x01 && b[25] == 0x2A {
+			w := int(binary.LittleEndian.Uint16(b[26:28])) & 0x3FFF
+			h := int(binary.LittleEndian.Uint16(b[28:30])) & 0x3FFF
+			return w, h
+		}
+	}
+	return 0, 0
 }

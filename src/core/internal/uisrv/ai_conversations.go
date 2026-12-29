@@ -47,6 +47,8 @@ type aiConvMeta struct {
 	Kind            string `json:"kind"`
 	TaskID          string `json:"taskId,omitempty"`
 	Title           string `json:"title"`
+	TitleLocked     bool   `json:"titleLocked,omitempty"`
+	TitleAuto       bool   `json:"titleAuto,omitempty"`
 	Pinned          bool   `json:"pinned,omitempty"`
 	CreatedAt       string `json:"createdAt"`
 	UpdatedAt       string `json:"updatedAt"`
@@ -1222,6 +1224,7 @@ func (s *aiConvStore) updateConv(locale, id string, patch aiConvPatch) (aiConvMe
 			return aiConvMeta{}, true, fmt.Errorf("%s", i18n.T(locale, i18n.KeyCoreErrAiConvTitleEmpty))
 		}
 		rec.Meta.Title = t
+		rec.Meta.TitleLocked = true
 	}
 	if patch.Pinned != nil {
 		rec.Meta.Pinned = *patch.Pinned
@@ -1276,6 +1279,37 @@ func (s *aiConvStore) updateConv(locale, id string, patch aiConvPatch) (aiConvMe
 		s.memOnlyConvs[id] = cloneAIConvRecord(rec)
 	}
 	return rec.Meta, true, nil
+}
+
+// applyAutoTitle 写入异步模型归纳的对话标题；未显式 force 时尊重用户手动改名锁。
+func (s *aiConvStore) applyAutoTitle(id, title string, force bool) (aiConvMeta, bool) {
+	t := strings.TrimSpace(title)
+	if t == "" {
+		return aiConvMeta{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	rec, ok := s.readConvLocked(id)
+	if !ok || rec == nil {
+		return aiConvMeta{}, false
+	}
+	if !force && (rec.Meta.TitleLocked || rec.Meta.Kind == aiConvKindTask) {
+		return rec.Meta, false
+	}
+	rec.Meta.Title = t
+	rec.Meta.TitleAuto = true
+	if force {
+		rec.Meta.TitleLocked = false
+	}
+	s.index[id] = rec.Meta
+	if s.persistedIDs[id] && s.baseDir != "" {
+		_ = s.writeConvFileLocked(rec)
+		_ = s.saveIndexLocked()
+	} else {
+		s.memOnlyConvs[id] = cloneAIConvRecord(rec)
+	}
+	return rec.Meta, true
 }
 
 func (s *aiConvStore) updateConvPlan(id string, statuses []string, index *int, status string) (*aiPlanState, bool, error) {
@@ -1538,6 +1572,13 @@ func (a *Server) handleAIConversations(w http.ResponseWriter, r *http.Request) {
 		convID := strings.TrimSuffix(id, "/plan")
 		if convID != "" && !strings.Contains(convID, "/") {
 			a.handleAIConvPlan(w, r, convID)
+			return
+		}
+	}
+	if strings.HasSuffix(id, "/title") {
+		convID := strings.TrimSuffix(id, "/title")
+		if convID != "" && !strings.Contains(convID, "/") {
+			a.handleAIConvTitle(w, r, convID)
 			return
 		}
 	}

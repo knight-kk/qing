@@ -57,9 +57,26 @@ func trimPreviewTextSlice(body []byte, ct string, preview bool) []byte {
 	if !preview || len(body) == 0 {
 		return body
 	}
-	if !isInlineTextCT(ct) {
+	cs := proxy.ExtractCharset(ct)
+	// UTF-16 按 2 字节代码单元对齐，避免 maxBytes 恰好落在码元中间产生乱码。
+	if strings.HasPrefix(cs, "utf-16") ||
+		(len(body) >= 2 && ((body[0] == 0xFF && body[1] == 0xFE) || (body[0] == 0xFE && body[1] == 0xFF))) {
+		if len(body) > 2 && len(body)%2 != 0 {
+			return body[:len(body)-1]
+		}
 		return body
 	}
+	// 非 UTF-8 传统双字节编码（GBK/GB18030/Big5/Shift_JIS）：若末字节造成孤立替换符则退 1 字节。
+	if cs != "" && cs != "utf-8" && cs != "utf8" && len(body) > 1 {
+		if s, ok := proxy.DecodeCharsetToUTF8(body, ct); ok && strings.HasSuffix(s, "\ufffd") {
+			if s2, ok2 := proxy.DecodeCharsetToUTF8(body[:len(body)-1], ct); ok2 && !strings.HasSuffix(s2, "\ufffd") {
+				return body[:len(body)-1]
+			}
+		}
+		return body
+	}
+	// TrimUTF8Boundary 仅在退掉末尾 1..3 字节后前缀整体为合法 UTF-8 时才生效，
+	// 不会误伤真实二进制流，同时保护 application/octet-stream 内的 UTF-8 文本预览不被拦腰截断。
 	return proxy.TrimUTF8Boundary(body)
 }
 
@@ -348,23 +365,43 @@ func serveRespBodyFromMemoryReq(w http.ResponseWriter, r *http.Request, f *proxy
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	var raw []byte
+	ct := resolvePreviewContentType(f.RespContentType, headerValue(f.RespHeaders, "Content-Type"), f.URL, f.Path)
+	ctLow := strings.ToLower(strings.TrimSpace(ct))
+	maxBytes := parsePreviewMaxBytes(r)
+	var (
+		out     []byte
+		preview bool
+		total   int64
+	)
 	if f.RespBodyBase64 != "" {
-		b, err := base64.StdEncoding.DecodeString(f.RespBodyBase64)
+		raw, err := base64.StdEncoding.DecodeString(f.RespBodyBase64)
 		if err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": i18n.TActive(i18n.KeyCoreErrRespBase64Fail)})
 			return
 		}
-		raw = b
+		enc := ""
+		// HAR 规范的 content.text 已是解压后正文（即使响应头保留 Content-Encoding: gzip），不得二次解压；
+		// 其余来源（.flow 归档 / 历史批次）的非图片 RespBodyBase64 需按 Content-Encoding 解压，避免向前端下发 gzip 原始字节而被误判为 Hex。
+		if !strings.EqualFold(f.Source, "HAR") && !strings.HasPrefix(ctLow, "image/") {
+			enc = strings.TrimSpace(headerValue(f.RespHeaders, "Content-Encoding"))
+		}
+		if enc != "" {
+			b, trunc, tot, status, msg := decodeRawBodyPrefix(raw, enc, maxBytes)
+			if status == http.StatusOK {
+				out, preview, total = trimPreviewTextSlice(b, ct, trunc), trunc, tot
+			} else if status == http.StatusUnprocessableEntity && f.RespBody != "" {
+				// 已在内存中保存解码文本但头部仍留有历史 Content-Encoding 时，平滑退回原始字节或文本副本，避免 422 阻断查看。
+				out, preview, total = slicePreviewBytes([]byte(f.RespBody), maxBytes, ct)
+			} else {
+				writeJSON(w, status, map[string]string{"error": msg})
+				return
+			}
+		} else {
+			out, preview, total = slicePreviewBytes(raw, maxBytes, ct)
+		}
 	} else {
-		raw = []byte(f.RespBody)
+		out, preview, total = slicePreviewBytes([]byte(f.RespBody), maxBytes, ct)
 	}
-	ct := resolvePreviewContentType("", f.RespContentType, f.URL, f.Path)
-	if strings.TrimSpace(ct) == "" {
-		ct = headerValue(f.RespHeaders, "Content-Type")
-	}
-	maxBytes := parsePreviewMaxBytes(r)
-	out, preview, total := slicePreviewBytes(raw, maxBytes, ct)
 	if preview && int64(f.RespBodySize) > total {
 		total = int64(f.RespBodySize)
 	}

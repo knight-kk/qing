@@ -718,7 +718,7 @@ func (a *Server) handleImportTabBody(w http.ResponseWriter, r *http.Request, id,
 	} else {
 		raw = []byte(f.RespBody)
 	}
-	ct := resolvePreviewContentType("", f.RespContentType, f.URL, f.Path)
+	ct := resolvePreviewContentType(f.RespContentType, headerValue(f.RespHeaders, "Content-Type"), f.URL, f.Path)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", "no-store")

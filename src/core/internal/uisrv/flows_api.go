@@ -31,6 +31,9 @@ import (
 func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/api/flow/")
 	switch {
+	case strings.HasSuffix(id, "/live"):
+		a.handleFlowLive(w, r, strings.TrimSuffix(id, "/live"))
+		return
 	case strings.HasSuffix(id, "/ws/send"):
 		a.handleFlowWSSend(w, r, strings.TrimSuffix(id, "/ws/send"))
 		return
@@ -77,7 +80,9 @@ func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	// ?lite=1：64KB 内 UTF-8 文本随首包内联直出，超出 64KB、二进制/图片、落盘体与断点快照仍剥离并由 /body/decoded 按需拉取。
 	if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
-		writeJSON(w, 200, liteFlowDetail(f))
+		lite := liteFlowDetail(f)
+		a.sniffSpooledOctetStreams(f, lite)
+		writeJSON(w, 200, lite)
 		return
 	}
 	writeJSON(w, 200, f)
@@ -164,14 +169,19 @@ func liteFlowDetailWithOptions(f *proxy.Flow, allowInline bool) *proxy.Flow {
 	if c.ReqContentType == "" {
 		c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
 	}
-	hasReq := f.ReqBody != "" || f.ReqBodyRawB64 != "" || f.ReqBodyBase64 != "" || f.ReqBodyFile != "" || f.ReqBodySize > 0
-	if hasReq {
+	// WS 帧计数与未解密隧道字节会复用 ReqBodySize/RespBodySize；仅当内存或落盘真实持有正文时才标记 Lite，避免前端误拉 /body/decoded 报 404。
+	// allowInline=false（历史批次 FlowLite 回退索引摘要时）仅允许非 WS / 非隧道 / 非省略的普通会话凭 BodySize 保持 Lite。
+	hasReqData := f.ReqBody != "" || f.ReqBodyRawB64 != "" || f.ReqBodyBase64 != "" || f.ReqBodyFile != ""
+	hasReq := !f.IsWebSocket && (hasReqData || (!allowInline && !f.Tunnel && f.ReqBodyOmitted == "" && f.ReqBodySize > 0))
+	if !hasReq {
+		c.ReqBodyLite = false
+	} else {
 		if c.ReqBodySniff == "" {
 			b64 := f.ReqBodyBase64
 			if b64 == "" {
 				b64 = f.ReqBodyRawB64
 			}
-			c.ReqBodySniff = sniffLiteBodyKind(c.ReqContentType, f.ReqBody, b64)
+			c.ReqBodySniff = sniffLiteBodyKindWithEnc(c.ReqContentType, headerValue(f.ReqHeaders, "Content-Encoding"), f.ReqBody, b64)
 		}
 		if c.ReqBodySize == 0 {
 			c.ReqBodySize = max(len(f.ReqBody), decodedB64Len(f.ReqBodyBase64), decodedB64Len(f.ReqBodyRawB64), int(f.ReqBodyFileSize))
@@ -200,10 +210,13 @@ func liteFlowDetailWithOptions(f *proxy.Flow, allowInline bool) *proxy.Flow {
 	if respCT == "" {
 		respCT = headerValue(f.RespHeaders, "Content-Type")
 	}
-	hasResp := f.RespBody != "" || f.RespBodyBase64 != "" || f.RespBodyFile != "" || f.RespBodySize > 0
-	if hasResp {
+	hasRespData := f.RespBody != "" || f.RespBodyBase64 != "" || f.RespBodyFile != ""
+	hasResp := !f.IsWebSocket && f.StatusCode != 101 && (hasRespData || (!allowInline && !f.Tunnel && f.RespBodyOmitted == "" && f.RespBodySize > 0))
+	if !hasResp {
+		c.RespBodyLite = false
+	} else {
 		if c.RespBodySniff == "" {
-			c.RespBodySniff = sniffLiteBodyKind(respCT, f.RespBody, f.RespBodyBase64)
+			c.RespBodySniff = sniffLiteBodyKindWithEnc(respCT, headerValue(f.RespHeaders, "Content-Encoding"), f.RespBody, f.RespBodyBase64)
 		}
 		if c.RespBodySize == 0 {
 			c.RespBodySize = max(len(f.RespBody), decodedB64Len(f.RespBodyBase64), int(f.RespBodyFileSize))
@@ -241,14 +254,16 @@ func liteRespSnapshot(s *proxy.RespSnapshot) *proxy.RespSnapshot {
 		return nil
 	}
 	cp := *s
-	hasBody := s.Body != "" || s.BodyBase64 != "" || s.BodyFile != "" || s.BodySize > 0
-	if hasBody {
+	hasBody := s.Body != "" || s.BodyBase64 != "" || s.BodyFile != ""
+	if !hasBody {
+		cp.BodyLite = false
+	} else {
 		if cp.BodySniff == "" {
 			ct := s.ContentType
 			if ct == "" {
 				ct = headerValue(s.Headers, "Content-Type")
 			}
-			cp.BodySniff = sniffLiteBodyKind(ct, s.Body, s.BodyBase64)
+			cp.BodySniff = sniffLiteBodyKindWithEnc(ct, headerValue(s.Headers, "Content-Encoding"), s.Body, s.BodyBase64)
 		}
 		if cp.BodySize == 0 {
 			cp.BodySize = max(len(s.Body), decodedB64Len(s.BodyBase64), int(s.BodyFileSize))
@@ -278,9 +293,129 @@ func decodedB64Len(b64 string) int {
 	return sz
 }
 
+// isSniffableOctetOrEmptyCT 判断 Content-Type 是否为空或泛化二进制类型（application/octet-stream）。
+// 这类类型需要靠实际字节内容判定究竟是可读文本/JSON 还是二进制，不能按头一刀切。
+func isSniffableOctetOrEmptyCT(ct string) bool {
+	low := strings.ToLower(strings.TrimSpace(ct))
+	if low == "" {
+		return true
+	}
+	if semi := strings.IndexByte(low, ';'); semi >= 0 {
+		low = strings.TrimSpace(low[:semi])
+	}
+	return low == "" || low == "application/octet-stream"
+}
+
+// sniffSpooledOctetStreams 对仅落盘无内存副本的 octet-stream/无类型正文读取前 512 字节做轻量嗅探，
+// 让服务端误标 application/octet-stream 的 JSON/XML/纯文本响应在打开详情时直接命中文本视图而非锁进 Hex。
+func (a *Server) sniffSpooledOctetStreams(f, lite *proxy.Flow) {
+	if a == nil || a.srv == nil || f == nil || lite == nil {
+		return
+	}
+	if lite.RespBodySniff == "" && f.RespBody == "" && f.RespBodyBase64 == "" && f.RespBodyFile != "" {
+		respCT := f.RespContentType
+		if respCT == "" {
+			respCT = headerValue(f.RespHeaders, "Content-Type")
+		}
+		if isSniffableOctetOrEmptyCT(respCT) {
+			if path, ok := a.srv.BodyFilePath(f.ID); ok {
+				if sample, _, _, status, _ := decodeSpooledBodyPrefix(path, headerValue(f.RespHeaders, "Content-Encoding"), 512); status == http.StatusOK && len(sample) > 0 {
+					lite.RespBodySniff = sniffLiteBodySample(respCT, sample)
+				}
+			}
+		}
+	}
+	if lite.ReqBodySniff == "" && f.ReqBody == "" && f.ReqBodyBase64 == "" && f.ReqBodyRawB64 == "" && f.ReqBodyFile != "" {
+		reqCT := f.ReqContentType
+		if reqCT == "" {
+			reqCT = headerValue(f.ReqHeaders, "Content-Type")
+		}
+		if isSniffableOctetOrEmptyCT(reqCT) {
+			if path, ok := a.srv.ReqBodyFilePath(f.ID); ok {
+				if sample, _, _, status, _ := decodeSpooledBodyPrefix(path, headerValue(f.ReqHeaders, "Content-Encoding"), 512); status == http.StatusOK && len(sample) > 0 {
+					lite.ReqBodySniff = sniffLiteBodySample(reqCT, sample)
+				}
+			}
+		}
+	}
+}
+
+// isExplicitTextMIME 判断 Content-Type 是否为明确的文本/脚本/样式/结构化文本类型，
+// 防止 ?lite=1 剥离正文但带落盘路径时，因嗅探返回空串被前端误判为二进制 Hex。
+func isExplicitTextMIME(ct string) bool {
+	low := strings.ToLower(strings.TrimSpace(ct))
+	if low == "" {
+		return false
+	}
+	if semi := strings.IndexByte(low, ';'); semi >= 0 {
+		low = strings.TrimSpace(low[:semi])
+	}
+	if strings.HasPrefix(low, "text/") {
+		return true
+	}
+	for _, kw := range []string{
+		"json", "xml", "javascript", "ecmascript", "graphql",
+		"yaml", "yml", "csv", "markdown", "x-www-form-urlencoded", "event-stream",
+	} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeBinaryMagicPrefix 识别常见非图片二进制魔数，避免将其误判为文本。
+func looksLikeBinaryMagicPrefix(b []byte) bool {
+	if len(b) < 2 {
+		return false
+	}
+	if b[0] == 0x1f && b[1] == 0x8b { // gzip
+		return true
+	}
+	if len(b) >= 4 {
+		if bytes.HasPrefix(b, []byte("%PDF")) ||
+			bytes.HasPrefix(b, []byte("PK\x03\x04")) ||
+			bytes.HasPrefix(b, []byte("\x00asm")) ||
+			bytes.HasPrefix(b, []byte("\x7fELF")) ||
+			bytes.HasPrefix(b, []byte("Rar!")) ||
+			bytes.HasPrefix(b, []byte("7z\xbc\xaf")) {
+			return true
+		}
+	}
+	return false
+}
+
+// stripXSSIForSniff 剥离常见的反 XSSI 前缀（Google 系接口常在 JSON 前垫 )]}'），
+// 保证嗅探器能准确识别为 json 而非普通文本。
+func stripXSSIForSniff(s string) string {
+	s = strings.TrimPrefix(s, "\ufeff")
+	s = strings.TrimSpace(s)
+	for _, p := range []string{")]}'", "for(;;);", "while(1);"} {
+		if strings.HasPrefix(s, p) {
+			s = strings.TrimSpace(s[len(p):])
+		}
+	}
+	return s
+}
+
+func looksEscapedBinaryPrefix(text string) bool {
+	if len(text) < 8 {
+		return false
+	}
+	probe := text
+	if len(probe) > 256 {
+		probe = probe[:256]
+	}
+	return strings.Count(probe, `\x`) >= 4
+}
+
 // sniffLiteBodyKind 仅基于 Content-Type 与前 512 字节做 O(1) 轻量类型嗅探，
 // 供 0B 剥离后的详情页准确初始化子视图页签。
 func sniffLiteBodyKind(ct, text, b64 string) string {
+	return sniffLiteBodyKindWithEnc(ct, "", text, b64)
+}
+
+func sniffLiteBodyKindWithEnc(ct, contentEncoding, text, b64 string) string {
 	lowCT := strings.ToLower(strings.TrimSpace(ct))
 	switch {
 	case strings.Contains(lowCT, "image/svg+xml"):
@@ -297,7 +432,7 @@ func sniffLiteBodyKind(ct, text, b64 string) string {
 		return "form"
 	}
 
-	var sample []byte
+	var b64Sample []byte
 	if b64 != "" {
 		need := 700
 		if len(b64) < need {
@@ -307,17 +442,57 @@ func sniffLiteBodyKind(ct, text, b64 string) string {
 		cut = cut[:len(cut)-(len(cut)%4)]
 		if cut != "" {
 			if decoded, err := base64.StdEncoding.DecodeString(cut); err == nil {
-				sample = decoded
+				b64Sample = decoded
 			}
 		}
 	}
-	if len(sample) == 0 && text != "" {
+	var textSample []byte
+	if text != "" {
 		if len(text) > 512 {
-			sample = []byte(text[:512])
+			textSample = proxy.TrimUTF8Boundary([]byte(text[:512]))
 		} else {
-			sample = []byte(text)
+			textSample = []byte(text)
 		}
 	}
+
+	// b64 里可能是原始图片魔数，先识别图片避免被 text 的转义串掩盖。
+	if len(b64Sample) > 0 && looksLikeImageMagic(b64Sample) {
+		return "image"
+	}
+
+	// 若存在 Content-Encoding（b64 存的是压缩态字节）或 text 已是合法可读解码文本，
+	// 优先用 text 嗅探，避免把 gzip/GBK 原始字节误判为 binary 并锁进 Hex。
+	var sample []byte
+	if len(textSample) > 0 && !looksEscapedBinaryPrefix(string(textSample)) &&
+		(strings.TrimSpace(contentEncoding) != "" || len(b64Sample) == 0 || !utf8.Valid(proxy.TrimUTF8Boundary(b64Sample))) {
+		sample = textSample
+	} else if len(b64Sample) > 0 {
+		if enc := strings.TrimSpace(contentEncoding); enc != "" {
+			if dec, _, derr := proxy.DecodeReaderPrefix(bytes.NewReader(b64Sample), enc, 512); derr == nil && len(dec) > 0 {
+				sample = dec
+			}
+		}
+		if len(sample) == 0 {
+			sample = b64Sample
+		}
+	} else if len(textSample) > 0 {
+		sample = textSample
+	}
+
+	if len(sample) == 0 {
+		if isExplicitTextMIME(ct) {
+			return "text"
+		}
+		return ""
+	}
+	res := sniffLiteBodySample(ct, sample)
+	if res == "" && isExplicitTextMIME(ct) {
+		return "text"
+	}
+	return res
+}
+
+func sniffLiteBodySample(ct string, sample []byte) string {
 	if len(sample) == 0 {
 		return ""
 	}
@@ -328,26 +503,61 @@ func sniffLiteBodyKind(ct, text, b64 string) string {
 	if looksLikeImageMagic(sample) {
 		return "image"
 	}
-	if bytes.IndexByte(sample, 0) >= 0 {
+	if looksLikeBinaryMagicPrefix(sample) {
 		return "binary"
 	}
-	if !utf8.Valid(sample) {
-		// 仅在末尾可能被截断的 UTF-8 多字节序列以外出现非法字节时判为二进制。
-		trimEnd := len(sample)
-		for i := 1; i < 4 && i <= trimEnd; i++ {
-			if sample[trimEnd-i]&0xC0 == 0xC0 {
-				trimEnd -= i
-				break
+
+	var decodedText string
+	if cs := proxy.ExtractCharset(ct); cs != "" && cs != "utf-8" && cs != "utf8" {
+		if s, ok := proxy.DecodeCharsetToUTF8(sample, ct); ok {
+			decodedText = s
+		}
+	}
+	if decodedText == "" {
+		if len(sample) >= 2 && ((sample[0] == 0xFF && sample[1] == 0xFE) || (sample[0] == 0xFE && sample[1] == 0xFF)) {
+			if s, ok := proxy.DecodeCharsetToUTF8(sample, ""); ok {
+				decodedText = s
 			}
 		}
-		if trimEnd > 0 && !utf8.Valid(sample[:trimEnd]) {
+	}
+	if decodedText == "" {
+		if bytes.IndexByte(sample, 0) >= 0 {
 			return "binary"
+		}
+		trimmed := proxy.TrimUTF8Boundary(sample)
+		if !utf8.Valid(trimmed) {
+			// 未声明 charset 的 GBK/GB18030 中文接口（常见于传统系统）按 GB18030 尝试解码，
+			// 截断末尾最多退 1 字节避开双字节汉字半截导致误判成 binary。
+			gbTry := trimmed
+			if s, ok := proxy.DecodeCharsetToUTF8(gbTry, "text/plain; charset=gb18030"); ok {
+				decodedText = s
+			} else if len(gbTry) > 1 {
+				if s2, ok2 := proxy.DecodeCharsetToUTF8(gbTry[:len(gbTry)-1], "text/plain; charset=gb18030"); ok2 {
+					decodedText = s2
+				}
+			}
+			if decodedText == "" {
+				return "binary"
+			}
+		} else {
+			bad := 0
+			for _, b := range trimmed {
+				if b < 7 || (b > 14 && b < 32) {
+					bad++
+				}
+			}
+			if len(trimmed) > 0 && bad*100/len(trimmed) > 10 {
+				return "binary"
+			}
+			decodedText = string(trimmed)
 		}
 	}
 
-	s := strings.TrimPrefix(string(sample), "\ufeff")
-	s = strings.TrimSpace(s)
+	s := stripXSSIForSniff(decodedText)
 	if s == "" {
+		if isSniffableOctetOrEmptyCT(ct) || isExplicitTextMIME(ct) {
+			return "text"
+		}
 		return ""
 	}
 	low := strings.ToLower(s)
@@ -362,6 +572,9 @@ func sniffLiteBodyKind(ct, text, b64 string) string {
 		return "json"
 	case looksLikeFormSample(s):
 		return "form"
+	}
+	if isSniffableOctetOrEmptyCT(ct) || isExplicitTextMIME(ct) {
+		return "text"
 	}
 	return ""
 }

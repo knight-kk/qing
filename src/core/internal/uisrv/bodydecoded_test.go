@@ -234,3 +234,145 @@ func TestBodyDecoded_MaxBytesStreamingPrefixAndUTF8(t *testing.T) {
 		}
 	})
 }
+
+func TestSniffLiteBodyKindWithEnc_AndExplicitText(t *testing.T) {
+	jsonText := `{"code":200,"msg":"ok"}`
+	gzB64 := base64.StdEncoding.EncodeToString(gz(t, []byte(jsonText)))
+
+	t.Run("gzip-b64-with-decoded-json-text", func(t *testing.T) {
+		got := sniffLiteBodyKindWithEnc("", "gzip", jsonText, gzB64)
+		if got != "json" {
+			t.Fatalf("含 gzip b64 与已解码 JSON text 时应识别为 json，实得 %q", got)
+		}
+	})
+
+	t.Run("gzip-b64-only-without-text", func(t *testing.T) {
+		got := sniffLiteBodyKindWithEnc("", "gzip", "", gzB64)
+		if got != "json" {
+			t.Fatalf("仅含 gzip b64 与 Content-Encoding: gzip 时应解压前缀识别为 json，实得 %q", got)
+		}
+	})
+
+	t.Run("explicit-text-mime-returns-text", func(t *testing.T) {
+		for _, ct := range []string{"application/javascript", "text/css; charset=utf-8", "text/plain"} {
+			got := sniffLiteBodyKindWithEnc(ct, "", "console.log(1);", "")
+			if got != "text" {
+				t.Fatalf("显式文本 MIME %q 应返回 text，实得 %q", ct, got)
+			}
+			gotEmpty := sniffLiteBodyKindWithEnc(ct, "", "", "")
+			if gotEmpty != "text" {
+				t.Fatalf("显式文本 MIME %q 在 0B 样本时也应返回 text，实得 %q", ct, gotEmpty)
+			}
+		}
+	})
+
+	t.Run("xssi-prefix-json", func(t *testing.T) {
+		got := sniffLiteBodyKindWithEnc("text/plain", "", ")]}'\n{\"ok\":true}", "")
+		if got != "json" {
+			t.Fatalf("带 XSSI 前缀的 JSON 应识别为 json，实得 %q", got)
+		}
+	})
+
+	t.Run("undeclared-gb18030-json", func(t *testing.T) {
+		// {"msg":"中文"} 的 GBK/GB18030 编码字节
+		gbkJSON := []byte{0x7b, 0x22, 0x6d, 0x73, 0x67, 0x22, 0x3a, 0x22, 0xd6, 0xd0, 0xce, 0xc4, 0x22, 0x7d}
+		got := sniffLiteBodyKindWithEnc("", "", "", base64.StdEncoding.EncodeToString(gbkJSON))
+		if got != "json" {
+			t.Fatalf("未声明 charset 的 GBK JSON 应识别为 json，实得 %q", got)
+		}
+	})
+
+	t.Run("real-binary-magic-stays-binary-or-image", func(t *testing.T) {
+		png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13}
+		if got := sniffLiteBodyKindWithEnc("", "", "\\x89PNG", base64.StdEncoding.EncodeToString(png)); got != "image" {
+			t.Fatalf("PNG 魔数应优先识别为 image，实得 %q", got)
+		}
+		if got := sniffLiteBodyKindWithEnc("", "", "", base64.StdEncoding.EncodeToString([]byte("%PDF-1.7\n1 0 obj"))); got != "binary" {
+			t.Fatalf("PDF 魔数应识别为 binary，实得 %q", got)
+		}
+		if got := sniffLiteBodyKindWithEnc("", "", "", gzB64); got != "binary" {
+			t.Fatalf("无 Content-Encoding 且无解码文本的裸 gzip 字节应识别为 binary，实得 %q", got)
+		}
+	})
+
+	t.Run("mid-utf8-cut-at-512-bytes", func(t *testing.T) {
+		// 前 511 字节为 ASCII，第 512 字节落入 3 字节中文字符开头，不得误判为 binary
+		s := strings.Repeat("a", 511) + "中" + strings.Repeat("b", 100)
+		if got := sniffLiteBodyKindWithEnc("", "", s, ""); got == "binary" {
+			t.Fatalf("512B 处落入 UTF-8 字符中间不应误判为 binary，实得 %q", got)
+		}
+	})
+}
+
+func TestServeRespBodyFromMemoryReq_EncodingAndContentType(t *testing.T) {
+	jsonText := `{"hello":"world"}`
+	gzBytes := gz(t, []byte(jsonText))
+
+	t.Run("flow-archive-decompresses-gzip-base64", func(t *testing.T) {
+		f := &proxy.Flow{
+			Source:         "flow",
+			RespHeaders:    [][2]string{{"Content-Type", "application/json"}, {"Content-Encoding", "gzip"}},
+			RespBodyBase64: base64.StdEncoding.EncodeToString(gzBytes),
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/flow/1/body/decoded", nil)
+		serveRespBodyFromMemoryReq(rec, req, f)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("期望 200，实得 %d body=%s", rec.Code, rec.Body.String())
+		}
+		if rec.Body.String() != jsonText {
+			t.Fatalf("gzip .flow 正文未解压：%q", rec.Body.String())
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("RespContentType 为空时应回退到响应头 Content-Type，实得 %q", rec.Header().Get("Content-Type"))
+		}
+	})
+
+	t.Run("har-plain-body-with-gzip-header-not-double-decompressed", func(t *testing.T) {
+		f := &proxy.Flow{
+			Source:         "HAR",
+			RespHeaders:    [][2]string{{"Content-Type", "application/json; charset=utf-8"}, {"Content-Encoding", "gzip"}},
+			RespBody:       jsonText,
+			RespBodyBase64: base64.StdEncoding.EncodeToString([]byte(jsonText)),
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/import-tabs/1/flow/1/body", nil)
+		serveRespBodyFromMemoryReq(rec, req, f)
+		if rec.Code != http.StatusOK || rec.Body.String() != jsonText {
+			t.Fatalf("HAR 已解压正文不应二次解压：code=%d body=%q", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("stale-gzip-header-falls-back-to-text-copy", func(t *testing.T) {
+		f := &proxy.Flow{
+			Source:         "history",
+			RespHeaders:    [][2]string{{"Content-Type", "application/json"}, {"Content-Encoding", "gzip"}},
+			RespBody:       jsonText,
+			RespBodyBase64: base64.StdEncoding.EncodeToString([]byte(jsonText)),
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/history/1/body", nil)
+		serveRespBodyFromMemoryReq(rec, req, f)
+		if rec.Code != http.StatusOK || rec.Body.String() != jsonText {
+			t.Fatalf("残留 Content-Encoding 且存在 RespBody 副本时应平滑回退，实得 code=%d body=%q", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func TestTrimPreviewTextSlice_NonUTF8Boundaries(t *testing.T) {
+	t.Run("utf16-odd-byte-aligned", func(t *testing.T) {
+		raw := []byte{0xFF, 0xFE, 'a', 0, 'b'} // 5 bytes -> 4 bytes
+		got := trimPreviewTextSlice(raw, "text/plain; charset=utf-16le", true)
+		if len(got) != 4 {
+			t.Fatalf("UTF-16 奇数截断应退回偶数长度 4，实得 %d", len(got))
+		}
+	})
+	t.Run("gbk-split-double-byte-trimmed", func(t *testing.T) {
+		// "中文" + 半个汉字 lead byte 0xD6
+		raw := []byte{0xd6, 0xd0, 0xce, 0xc4, 0xd6}
+		got := trimPreviewTextSlice(raw, "application/json; charset=gbk", true)
+		if len(got) != 4 {
+			t.Fatalf("GBK 截断半个双字节字符应退回 4 字节，实得 %d", len(got))
+		}
+	})
+}

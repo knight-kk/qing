@@ -320,6 +320,7 @@ func (a *Server) aiRegistry(workDir string, prof ai.Profile, key string, cfg ai.
 	reg.Add(a.aiToolGetStats())
 	reg.Add(a.aiToolGetRaw())
 	reg.Add(a.aiToolGetFlow(a.mcpBodyStore()))
+	reg.Add(a.aiToolReadFlowImage())
 	reg.Add(a.aiToolGetFlowStream())
 	reg.Add(a.aiToolDecodeProtobuf())
 	reg.Add(a.aiToolProtoSchema())

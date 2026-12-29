@@ -388,6 +388,53 @@ func TestHandleUpdateConfig_Validation(t *testing.T) {
 	if !cfg.OK || cfg.Source != updateSourceCustom || cfg.CustomMirror != "https://proxy.example.com/" {
 		t.Fatalf("unexpected saved config: %+v", cfg)
 	}
+	if !cfg.AutoCheck || cfg.CheckIntervalHours != defaultUpdateCheckIntervalHours {
+		t.Fatalf("expected default autoCheck=true and interval=24, got %+v", cfg)
+	}
+
+	// 局部更新不应覆盖已保存的 source / customMirror
+	autoOffReq := httptest.NewRequest(http.MethodPost, "/api/update/config", strings.NewReader(`{"autoCheck":false,"checkIntervalHours":1,"skippedVersion":"v1.5.0","snoozedVersion":"v1.5.0"}`))
+	autoOffReq.Header.Set("Content-Type", "application/json")
+	autoOffRec := httptest.NewRecorder()
+	srv.handleUpdateConfig(autoOffRec, autoOffReq)
+	if autoOffRec.Code != http.StatusOK {
+		t.Fatalf("partial update status=%d, body=%s", autoOffRec.Code, autoOffRec.Body.String())
+	}
+	var cfg2 updateConfigPayload
+	if err := json.Unmarshal(autoOffRec.Body.Bytes(), &cfg2); err != nil {
+		t.Fatalf("unmarshal cfg2: %v", err)
+	}
+	if cfg2.Source != updateSourceCustom || cfg2.CustomMirror != "https://proxy.example.com/" {
+		t.Fatalf("partial update overwrote source config: %+v", cfg2)
+	}
+	if cfg2.AutoCheck || cfg2.CheckIntervalHours != 1 || cfg2.SkippedVersion != "v1.5.0" || cfg2.SnoozedVersion != "v1.5.0" || cfg2.SnoozedAtMs <= 0 {
+		t.Fatalf("unexpected cfg2: %+v", cfg2)
+	}
+
+	// 非法检查间隔应被拒绝
+	badIntReq := httptest.NewRequest(http.MethodPost, "/api/update/config", strings.NewReader(`{"checkIntervalHours":5}`))
+	badIntReq.Header.Set("Content-Type", "application/json")
+	badIntRec := httptest.NewRecorder()
+	srv.handleUpdateConfig(badIntRec, badIntReq)
+	if badIntRec.Code != http.StatusBadRequest {
+		t.Fatalf("bad interval status=%d, want 400, body=%s", badIntRec.Code, badIntRec.Body.String())
+	}
+
+	// 清除跳过与稍后提醒
+	clrReq := httptest.NewRequest(http.MethodPost, "/api/update/config", strings.NewReader(`{"skippedVersion":"","clearSnooze":true}`))
+	clrReq.Header.Set("Content-Type", "application/json")
+	clrRec := httptest.NewRecorder()
+	srv.handleUpdateConfig(clrRec, clrReq)
+	if clrRec.Code != http.StatusOK {
+		t.Fatalf("clear status=%d, body=%s", clrRec.Code, clrRec.Body.String())
+	}
+	var cfg3 updateConfigPayload
+	if err := json.Unmarshal(clrRec.Body.Bytes(), &cfg3); err != nil {
+		t.Fatalf("unmarshal cfg3: %v", err)
+	}
+	if cfg3.SkippedVersion != "" || cfg3.SnoozedVersion != "" || cfg3.SnoozedAtMs != 0 {
+		t.Fatalf("expected cleared skip/snooze, got %+v", cfg3)
+	}
 }
 
 func TestUpdateDownload_FailoverVerifyAndReuse(t *testing.T) {

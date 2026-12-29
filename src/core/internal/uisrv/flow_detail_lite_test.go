@@ -3,15 +3,21 @@ package uisrv
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"qing/core/internal/history"
 	"qing/core/internal/proxy"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 func TestLiteFlowDetail_HybridInlineAndStrip(t *testing.T) {
@@ -312,5 +318,222 @@ func TestImportTabFlowLite_HybridInlineAndOversizeStrip(t *testing.T) {
 	}
 	if recPrev.Header().Get("X-Qing-Body-Preview") != "1" || len(recPrev.Body.Bytes()) != 1024 {
 		t.Fatalf("unexpected preview response: hdr=%q len=%d", recPrev.Header().Get("X-Qing-Body-Preview"), len(recPrev.Body.Bytes()))
+	}
+}
+
+func TestSniffLiteBodySample_UTF8BoundaryAndCharsetsAndOctet(t *testing.T) {
+	// 1. 超过 512 字节且第 512 字节落在中文字符中间的 JSON 不应误判为 binary
+	cnJSON := `{"msg":"` + strings.Repeat("极兔速递", 200) + `"}`
+	if got := sniffLiteBodySample("application/json; charset=utf-8", []byte(cnJSON)); got != "json" {
+		t.Fatalf("512B UTF-8 截断 JSON 误判为 %q，期望 json", got)
+	}
+
+	// 2. image/svg+xml 返回 svg 而非 binary
+	if got := sniffLiteBodySample("image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)); got != "svg" {
+		t.Fatalf("image/svg+xml 误判为 %q，期望 svg", got)
+	}
+
+	// 3. application/octet-stream 承载可读文本/JSON 时应嗅探出 json / text，承载真二进制时返回 binary
+	if got := sniffLiteBodySample("application/octet-stream", []byte(`{"ok":true,"name":"中文"}`)); got != "json" {
+		t.Fatalf("octet-stream JSON 误判为 %q，期望 json", got)
+	}
+	if got := sniffLiteBodySample("application/octet-stream", []byte("plain readable log line 中文")); got != "text" {
+		t.Fatalf("octet-stream 纯文本误判为 %q，期望 text", got)
+	}
+	if got := sniffLiteBodySample("application/octet-stream", []byte{0x00, 0x01, 0x02, 0x03, 0xff}); got != "binary" {
+		t.Fatalf("octet-stream 二进制误判为 %q，期望 binary", got)
+	}
+
+	// 4. 显式 charset=gbk 声明的 JSON / HTML 不应被 UTF-8 校验误判为 binary
+	gbkJSON, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(`{"msg":"中文测试"}`))
+	if err != nil {
+		t.Fatalf("encode gbk json: %v", err)
+	}
+	if got := sniffLiteBodySample("application/json; charset=gbk", gbkJSON); got != "json" {
+		t.Fatalf("gbk JSON 误判为 %q，期望 json", got)
+	}
+	gbkHTML, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(`<html><body>中文页面</body></html>`))
+	if err != nil {
+		t.Fatalf("encode gbk html: %v", err)
+	}
+	if got := sniffLiteBodySample("text/html; charset=gbk", gbkHTML); got != "html" {
+		t.Fatalf("gbk HTML 误判为 %q，期望 html", got)
+	}
+}
+
+func TestSniffSpooledOctetStreams(t *testing.T) {
+	s, srv, _ := newTestUISrvWithHistory(t)
+	srv.SetBodySpool(filepath.Join(t.TempDir(), "spool"), true, 64<<20, 256<<20)
+	go func() { _ = srv.Start() }()
+	defer srv.Shutdown()
+
+	for i := 0; i < 40; i++ {
+		if tc, err := net.DialTimeout("tcp", srv.Addr, 100*time.Millisecond); err == nil {
+			_ = tc.Close()
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		switch r.URL.Path {
+		case "/oct-json":
+			_, _ = w.Write([]byte(`{"id":1,"msg":"极兔"}`))
+		case "/oct-text":
+			_, _ = w.Write([]byte("hello world 中文正文"))
+		case "/oct-png":
+			_, _ = w.Write([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00})
+		}
+	}))
+	defer ts.Close()
+
+	proxyURL, _ := url.Parse("http://" + srv.Addr)
+	pcli := &http.Client{
+		Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)},
+		Timeout:   10 * time.Second,
+	}
+
+	cases := []struct {
+		path string
+		want string
+	}{
+		{"/oct-json", "json"},
+		{"/oct-text", "text"},
+		{"/oct-png", "image"},
+	}
+	for _, tc := range cases {
+		t.Run(strings.TrimPrefix(tc.path, "/"), func(t *testing.T) {
+			resp, err := pcli.Get(ts.URL + tc.path)
+			if err != nil {
+				t.Fatalf("proxy get %s: %v", tc.path, err)
+			}
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			var fl *proxy.Flow
+			for i := 0; i < 40; i++ {
+				for _, cand := range srv.Flows() {
+					if cand != nil && strings.HasSuffix(cand.Path, tc.path) {
+						fl = cand
+						break
+					}
+				}
+				if fl != nil {
+					break
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			if fl == nil {
+				t.Fatalf("未捕获到 %s", tc.path)
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/api/flow/"+fl.ID+"?lite=1", nil)
+			s.handleFlowDetail(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("detail status = %d, want 200", rec.Code)
+			}
+			var got proxy.Flow
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("unmarshal detail: %v", err)
+			}
+			if got.RespBodySniff != tc.want {
+				t.Fatalf("spooled octet-stream %s sniff = %q, want %q", tc.path, got.RespBodySniff, tc.want)
+			}
+		})
+	}
+}
+
+func TestLiteFlowDetail_NoFalseLiteWithoutReadableBody(t *testing.T) {
+	cases := []struct {
+		name string
+		flow *proxy.Flow
+	}{
+		{
+			name: "websocket_101_frame_bytes",
+			flow: &proxy.Flow{
+				ID:           "ws-1",
+				Method:       http.MethodGet,
+				StatusCode:   101,
+				IsWebSocket:  true,
+				ReqBodySize:  12,
+				RespBodySize: 2,
+				RespSize:     2,
+			},
+		},
+		{
+			name: "tunnel_without_spool_or_memory",
+			flow: &proxy.Flow{
+				ID:           "tun-1",
+				Method:       http.MethodConnect,
+				StatusCode:   200,
+				Tunnel:       true,
+				ReqBodySize:  128,
+				RespBodySize: 512,
+			},
+		},
+		{
+			name: "omitted_binary_type",
+			flow: &proxy.Flow{
+				ID:              "omit-bin",
+				Method:          http.MethodGet,
+				StatusCode:      200,
+				RespContentType: "application/octet-stream",
+				RespBodySize:    4096,
+				RespBodyOmitted: "binary_type",
+			},
+		},
+		{
+			name: "omitted_too_large",
+			flow: &proxy.Flow{
+				ID:              "omit-big",
+				Method:          http.MethodGet,
+				StatusCode:      200,
+				RespBodySize:    16 * 1024 * 1024,
+				RespBodyOmitted: "too_large",
+			},
+		},
+		{
+			name: "omitted_spool_evicted_and_failed",
+			flow: &proxy.Flow{
+				ID:              "omit-evict",
+				Method:          http.MethodPost,
+				StatusCode:      200,
+				ReqBodySize:     2048,
+				ReqBodyOmitted:  "spool_evicted",
+				RespBodySize:    8192,
+				RespBodyOmitted: "spool_failed",
+				RespOrig:        &proxy.RespSnapshot{StatusCode: 200, BodySize: 1024, BodyOmitted: "spool_evicted"},
+				RespDraft:       &proxy.RespSnapshot{StatusCode: 200, BodySize: 2048, BodyOmitted: "spool_failed"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, allowInline := range []bool{true, false} {
+				lite := liteFlowDetailWithOptions(tc.flow, allowInline)
+				if lite.ReqBodyLite || lite.RespBodyLite || lite.BodyLite {
+					t.Fatalf("allowInline=%v unexpected lite flags: req=%v resp=%v body=%v", allowInline, lite.ReqBodyLite, lite.RespBodyLite, lite.BodyLite)
+				}
+				if lite.RespOrig != nil && lite.RespOrig.BodyLite {
+					t.Fatalf("allowInline=%v unexpected RespOrig.BodyLite=true", allowInline)
+				}
+				if lite.RespDraft != nil && lite.RespDraft.BodyLite {
+					t.Fatalf("allowInline=%v unexpected RespDraft.BodyLite=true", allowInline)
+				}
+			}
+		})
+	}
+	// 反向守卫：真实持有落盘文件或内存正文的隧道/普通响应仍应正常标记 Lite。
+	withFile := liteFlowDetailWithOptions(&proxy.Flow{
+		ID:           "tun-file",
+		Method:       http.MethodConnect,
+		StatusCode:   200,
+		Tunnel:       true,
+		RespBodyFile: "tun-file.bin",
+		RespBodySize: 512,
+	}, true)
+	if !withFile.RespBodyLite || !withFile.BodyLite {
+		t.Fatalf("expected spooled tunnel to remain RespBodyLite=true")
 	}
 }

@@ -557,6 +557,24 @@
   cursor: pointer;
 }
 .qd-jn-more:hover { background: var(--accent-a15); }
+.qd-jn-str-more {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  height: 18px;
+  line-height: 16px;
+  border-radius: var(--r-xs, 4px);
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--accent-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-0);
+  cursor: pointer;
+  vertical-align: baseline;
+  flex-shrink: 0;
+}
+.qd-jn-str-more:hover { background: var(--accent-a15); }
 
 /* ---------- 6. 虚拟滚动交互式 Hex 查看器 ---------- */
 .qd-hex-wrap {
@@ -618,6 +636,7 @@
   font-size: var(--fs-1);
   color: var(--k-codefg, var(--fg));
 }
+.qd-hex-scroll:focus { outline: none; }
 .qd-hex-spacer { position: relative; width: 100%; min-width: 630px; }
 .qd-hex-window { position: absolute; left: 0; right: 0; top: 0; }
 .qd-hxrow {
@@ -662,6 +681,14 @@
 .qd-hxa.hit-cur { background: var(--accent); color: var(--accent-ink); outline: 1px solid var(--accent); }
 .qd-hxb.sel,
 .qd-hxa.sel { background: var(--accent); color: var(--accent-ink); }
+/* 联动预览侧用柔和选区底色区分主起手列，明确提示 Ctrl+C 复制哪一侧 */
+.qd-hex-wrap[data-hx-active-col="bytes"] .qd-hxa.sel,
+.qd-hex-wrap[data-hx-active-col="ascii"] .qd-hxb.sel {
+  background: var(--sel);
+  color: var(--fg);
+}
+.qd-hex-wrap[data-hx-dragging="1"] .qd-hxb,
+.qd-hex-wrap[data-hx-dragging="1"] .qd-hxa { cursor: text; }
 .qd-hxascii {
   display: inline-flex;
   align-items: center;
@@ -1302,6 +1329,8 @@ body.motion-reduced .qd-status-chip {
 .qdec-sel { max-width: 260px; }
 .qdec-err-inline { padding: 0; white-space: pre-wrap; }
 .empty-hdr-bin { padding: 22px 14px; line-height: 1.9; color: var(--fg2); }
+.empty-hdr-bin-acts { margin-top: 10px; }
+.rh-binary-btn { margin-left: 8px; font-style: normal; vertical-align: middle; }
 .empty-hdr-1xx { margin: 4px 0 2px; }
 .mut-1xx-empty { padding: 0 2px 6px; }
 
@@ -1723,4 +1752,181 @@ body.motion-reduced .qal-act-btn:hover .qal-act-arrow {
   .qal-act-btn:hover .qal-act-arrow {
     transform: none;
   }
+}
+
+/* ---------- 12. 只读 CodeMirror 6 正文查看器（QDetailCM） ---------- */
+.detailbody:has(.qd-cm-full),
+.bp-resp-content:has(.qd-cm-full),
+.ws-insp-body:has(.qd-cm-full),
+.sse-content:has(.qd-cm-full) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.det-scroll:has(> .qd-cm-full),
+.det-scroll:has(> .raw-view-inner > .qd-cm-full),
+.raw-view-inner:has(> .qd-cm-full) {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.qd-cm-shell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg);
+}
+.qd-cm-shell.qd-cm-full {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.qd-cm-shell.qd-cm-inline {
+  min-height: 0;
+}
+.qd-cm-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.qd-cm-view {
+  width: 100%;
+  height: 100%;
+}
+.qd-cm-host.is-allsel .cm-line {
+  background: var(--accent-a15);
+}
+.qd-cm-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: calc(var(--fs-2) * 1.6);
+  padding: 0;
+  cursor: pointer;
+  color: var(--fg3);
+  user-select: none;
+}
+.qd-cm-fold svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+  transition: transform var(--m-micro) var(--ease-enter);
+}
+.qd-cm-fold.is-closed svg {
+  transform: rotate(-90deg);
+}
+.qd-cm-fold:hover {
+  color: var(--accent-text);
+}
+.qd-cm-view .cm-foldPlaceholder:hover {
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+/* 加载中/二进制/超大回退 .raw-view 与 CM6 坐标严格对齐（top 10px, left 2px, 行号 40px, 数字→正文 18px, 正文 X=58px），消除切流跳动。
+ * 清零外层 .detailbody 默认 padding: 12px 14px，同时保留 overflow: auto 供回退视图自身滚动。 */
+.detailbody:has(.raw-cm-align) {
+  padding: 0;
+}
+.raw-view.raw-cm-align {
+  padding: 10px 14px 12px 2px;
+}
+.raw-view.raw-cm-align .rawln {
+  flex: 0 0 40px;
+  padding: 0 2px 0 2px;
+  line-height: calc(var(--fs-2) * 1.6);
+}
+.raw-view.raw-cm-align .rawtext {
+  padding-left: 16px;
+}
+.qd-cm-hit {
+  background: var(--hitbg);
+  color: var(--hitfg);
+  border-radius: 2px;
+}
+.qd-cm-hit.qd-cm-hit-cur {
+  background: var(--accent);
+  color: var(--accent-ink);
+  outline: 1px solid var(--accent);
+}
+.qd-cm-shell > .det-note {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--line);
+}
+.qd-cm-shell > .qd-preview-bar {
+  flex: 0 0 auto;
+}
+/* 大体积 JSON / HTTP+JSON 扁平词法器一次性全量着色令牌（对齐主题 --hl-* 变量） */
+.qd-cm-tok-str { color: var(--hl-string, inherit); }
+.qd-cm-tok-key { color: var(--hl-attr, inherit); }
+.qd-cm-tok-num { color: var(--hl-number, inherit); }
+.qd-cm-tok-lit { color: var(--hl-literal, inherit); }
+.qd-cm-tok-punc { color: var(--hl-punctuation, inherit); }
+.qd-cm-tok-method { color: var(--hl-keyword, var(--k-method, inherit)); font-weight: 600; }
+.qd-cm-tok-status { color: var(--hl-number, var(--orange, inherit)); font-weight: 600; }
+.qd-cm-tok-meta { color: var(--hl-meta, inherit); }
+.qd-cm-tok-hname { color: var(--hl-attribute, var(--hl-attr, inherit)); }
+.qd-cm-tok-link { color: var(--hl-link, var(--hl-string, inherit)); }
+.qd-cm-tok-com { color: var(--hl-comment, inherit); font-style: var(--hl-comment-fs, normal); }
+
+/* ---------- 13. 扁平虚拟树（JSON / XML 共用 QDetailVTree） ---------- */
+.qd-vt-scroll {
+  overflow-anchor: none;
+}
+.qd-vt-pad-top,
+.qd-vt-pad-bot {
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+.qd-vt-row {
+  padding-left: calc(4px + var(--vt-depth, 0) * 18px);
+}
+
+/* ---------- 14. 实时流虚拟滚动（WS 列表/对话 + SSE/TCP 事件表） ---------- */
+.sse-badge.is-live {
+  color: var(--green);
+}
+.sse-badge.is-ended {
+  color: var(--fg3);
+}
+.qd-vs-scroll {
+  overflow-anchor: none;
+}
+.ws-list.chat.qd-vs-scroll {
+  gap: 0;
+}
+.qd-vs-pad {
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+.qd-vs-pad[hidden] {
+  display: none;
+}
+.qd-vs-chat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.qd-vs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky, 2);
+  background: var(--bg);
+}
+.qd-vs-tr-pad td {
+  padding: 0;
+  border: 0;
+  line-height: 0;
+  font-size: 0;
+  pointer-events: none;
 }

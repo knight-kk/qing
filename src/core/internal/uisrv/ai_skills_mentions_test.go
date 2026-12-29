@@ -1,13 +1,17 @@
 package uisrv
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -268,5 +272,254 @@ func TestAIMentionsFlowsIncludesHistory(t *testing.T) {
 	}
 	if resp.Items[0].ID != "hist-f1" || resp.Items[0].Batch == "" || resp.Items[0].BatchLabel == "" {
 		t.Fatalf("历史抓包 mention 字段不完整: %+v", resp.Items[0])
+	}
+}
+
+func TestReadFlowImageToolAndFallback(t *testing.T) {
+	s := newTestServerWithProxy(t)
+	pngBytes, _ := base64.StdEncoding.DecodeString(tinyPNG64)
+
+	// 1. gzip 压缩的 PNG 响应 -> 自动解压并嗅探 1x1 尺寸与原生注入
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write(pngBytes)
+	_ = gw.Close()
+
+	// 2. SVG 响应 -> 返回 UTF-8 源码文本
+	svgText := `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>`
+
+	// 3. BMP 响应 -> 返回尺寸与 MIME 元信息提示不支持原生识图
+	bmpBytes := make([]byte, 30)
+	bmpBytes[0], bmpBytes[1] = 'B', 'M'
+	bmpBytes[18] = 32 // width = 32
+	bmpBytes[22] = 16 // height = 16
+
+	// 4. 超 5MB PNG 响应 -> 返回尺寸与超限元信息
+	oversizedPNG := make([]byte, ai.MaxImageBytes+64)
+	copy(oversizedPNG, pngBytes)
+
+	flowsJSON, err := json.Marshal([]*proxy.Flow{
+		{
+			ID:             "img-png-gz",
+			Method:         "GET",
+			URL:            "https://cdn.example.com/avatar.png",
+			StatusCode:     200,
+			RespHeaders:    [][2]string{{"Content-Type", "image/png"}, {"Content-Encoding", "gzip"}},
+			RespBodyBase64: base64.StdEncoding.EncodeToString(gzBuf.Bytes()),
+		},
+		{
+			ID:          "img-svg",
+			Method:      "GET",
+			URL:         "https://cdn.example.com/logo.svg",
+			StatusCode:  200,
+			RespHeaders: [][2]string{{"Content-Type", "image/svg+xml"}},
+			RespBody:    svgText,
+		},
+		{
+			ID:             "img-bmp",
+			Method:         "GET",
+			URL:            "https://cdn.example.com/icon.bmp",
+			StatusCode:     200,
+			RespHeaders:    [][2]string{{"Content-Type", "image/bmp"}},
+			RespBodyBase64: base64.StdEncoding.EncodeToString(bmpBytes),
+		},
+		{
+			ID:             "img-huge",
+			Method:         "GET",
+			URL:            "https://cdn.example.com/huge.png",
+			StatusCode:     200,
+			RespHeaders:    [][2]string{{"Content-Type", "image/png"}},
+			RespBodyBase64: base64.StdEncoding.EncodeToString(oversizedPNG),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := s.importTabs.OpenMemory(string(flowsJSON), "images.json", "flow")
+	if err != nil {
+		t.Fatalf("导入测试会话失败: %v", err)
+	}
+
+	tool := s.aiToolReadFlowImage()
+
+	// 验证 PNG + gzip 解码与多模态注入（OpenMemory 导入后依次编号为 f-1..f-4）
+	msg1, imgs1, err := tool.RunWithImages(context.Background(), json.RawMessage(`{"flowId":"f-1","source":`+jsonStr(tab.ID)+`}`))
+	if err != nil || len(imgs1) != 1 || imgs1[0].MIME != "image/png" || imgs1[0].DataBase64 != tinyPNG64 {
+		t.Fatalf("PNG 解码读取失败: err=%v msg=%q imgs=%+v", err, msg1, imgs1)
+	}
+	if !strings.Contains(msg1, "1x1") {
+		t.Fatalf("PNG 元信息应包含尺寸 1x1: %s", msg1)
+	}
+
+	// 验证 get_flow 对图片响应输出引导提示
+	fPNG, _, err := s.resolveFlowByIDAndSource("f-1", tab.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detailOut := s.renderFlowDetailFromSource(fPNG, tab.ID, nil)
+	if !strings.Contains(detailOut, "read_flow_image") {
+		t.Fatalf("get_flow 遇图应提示调用 read_flow_image: %s", detailOut)
+	}
+
+	// 验证 SVG 返回源码且不带 ImageRef
+	msg2, imgs2, err := tool.RunWithImages(context.Background(), json.RawMessage(`{"flowId":"f-2","source":`+jsonStr(tab.ID)+`}`))
+	if err != nil || len(imgs2) != 0 || !strings.Contains(msg2, "<circle") {
+		t.Fatalf("SVG 应返回 XML 源码: err=%v imgs=%d msg=%s", err, len(imgs2), msg2)
+	}
+
+	// 验证 BMP 返回元信息且不带 ImageRef
+	msg3, imgs3, err := tool.RunWithImages(context.Background(), json.RawMessage(`{"flowId":"f-3","source":`+jsonStr(tab.ID)+`}`))
+	if err != nil || len(imgs3) != 0 || !strings.Contains(msg3, "image/bmp") || !strings.Contains(msg3, "32x16") {
+		t.Fatalf("BMP 应返回格式与 32x16 尺寸元信息: err=%v imgs=%d msg=%s", err, len(imgs3), msg3)
+	}
+
+	// 验证超 5MB 大图返回超限元信息且不带 ImageRef
+	msg4, imgs4, err := tool.RunWithImages(context.Background(), json.RawMessage(`{"flowId":"f-4","source":`+jsonStr(tab.ID)+`}`))
+	if err != nil || len(imgs4) != 0 || !strings.Contains(msg4, "超过单张上限") {
+		t.Fatalf("超限大图应返回体积超限提示: err=%v imgs=%d msg=%s", err, len(imgs4), msg4)
+	}
+
+	// 验证外部 MCP 白名单不包含 read_flow_image
+	for _, name := range mcpExposedToolNames {
+		if name == "read_flow_image" {
+			t.Fatal("read_flow_image 不应暴露给纯文本外部 MCP 白名单")
+		}
+	}
+}
+
+func TestAIQuestionCardExpandAndCustomJS(t *testing.T) {
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("本机未安装 node，跳过 JS 行为子测")
+	}
+	cardsBytes, err := uiFS.ReadFile("web/js/ai_cards_tasks.js")
+	if err != nil {
+		t.Fatalf("读取 ai_cards_tasks.js 失败: %v", err)
+	}
+
+	harness := `
+const assert = require('assert');
+const vm = require('vm');
+
+function makeEl(tag) {
+  const el = {
+    tagName: String(tag || 'div').toUpperCase(),
+    _className: '',
+    get className(){ return Array.from(this.classList._set).join(' '); },
+    set className(v){ this._className = String(v || ''); this.classList._set = new Set(this._className.split(/\s+/).filter(Boolean)); },
+    dataset: {},
+    attrs: {},
+    style: {},
+    children: [],
+    childNodes: [],
+    parentNode: null,
+    disabled: false,
+    type: '',
+    value: '',
+    placeholder: '',
+    _text: '',
+    _html: '',
+    classList: {
+      _set: new Set(),
+      add(c){ String(c).split(/\s+/).filter(Boolean).forEach(x => this._set.add(x)); },
+      remove(c){ String(c).split(/\s+/).filter(Boolean).forEach(x => this._set.delete(x)); },
+      contains(c){ return this._set.has(c); }
+    },
+    setAttribute(k, v){ this.attrs[k] = String(v); },
+    appendChild(ch){ ch.parentNode = this; this.children.push(ch); this.childNodes.push(ch); return ch; },
+    focus(){},
+    get textContent(){ return this._text; },
+    set textContent(v){ this._text = String(v == null ? '' : v); },
+    get innerHTML(){ return this._html; },
+    set innerHTML(v){ this._html = String(v || ''); if(v === ''){ this.children = []; this.childNodes = []; } },
+    querySelector(sel){ return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel){
+      const out = [];
+      const clsList = sel.split('.').filter(Boolean);
+      const walk = (n) => {
+        for(const c of (n.children || [])){
+          if(clsList.length && clsList.every(cl => c.classList && c.classList.contains(cl))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  };
+  return el;
+}
+
+let submitted = null;
+const ctx = {
+  console, Array, Object, String, Number, Boolean, Set, Map, Math, Date,
+  QI18N: { t(k){ return k; } },
+  qSvg(){ return ''; },
+  qIcon(){ return ''; },
+  aiEl(tag, cls, txt){ const e = makeEl(tag); if(cls) e.className = cls; if(txt !== undefined) e.textContent = txt; return e; },
+  aiTurnEnsure(){ return null; },
+  aiTurnAppend(){},
+  aiScroll(){},
+  aiDispatchItem(item){ submitted = item; },
+  aiS: { conversationId: 'c1', flowIds: [], permission: 'approve' },
+  document: {
+    createElement(tag){ return makeEl(tag); },
+    getElementById(){ return null; }
+  }
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(cardsSrc, ctx);
+
+const qObj = {
+  id: 'ask_1',
+  title: '确认配置',
+  questions: [
+    { id: 'q1', title: '环境', type: 'single', options: [{ value: 'prod', label: '生产' }, { value: 'test', label: '测试' }] },
+    { id: 'q2', title: '模块', type: 'multiple', options: [{ value: 'http', label: 'HTTP' }, { value: 'ws', label: 'WS' }] }
+  ]
+};
+const card = ctx.aiQuestionCard(qObj, { convId: 'c1' });
+// 1. 默认分步视图仅展示 1 题，点击「展开全部」后同屏展示 2 题
+assert.strictEqual(card.querySelectorAll('.ai-ask-qblock').length, 1);
+const modeBtn = card.querySelector('.ai-ask-toggle');
+assert.ok(modeBtn, '缺少展开全部按钮');
+modeBtn.onclick();
+assert.strictEqual(card.querySelectorAll('.ai-ask-qblock').length, 2);
+
+// 2. 单选切换自定义输入（未显式传 allowCustom 也默认启用），多选同时勾选预设 + 自定义输入
+const customBtns = card.querySelectorAll('.ai-ask-opt.is-custom');
+assert.strictEqual(customBtns.length, 2);
+customBtns[0].onclick();
+card.querySelectorAll('.ai-ask-custom')[0].value = '灰度环境';
+card.querySelectorAll('.ai-ask-custom')[0].oninput();
+
+const allOpts = card.querySelectorAll('.ai-ask-opt');
+// q2 的第一个预设选项（索引 3：q1 2预设+1自定义=3）
+allOpts[3].onclick();
+card.querySelectorAll('.ai-ask-opt.is-custom')[1].onclick();
+card.querySelectorAll('.ai-ask-custom')[1].value = 'gRPC';
+card.querySelectorAll('.ai-ask-custom')[1].oninput();
+
+// 3. 提交后默认折叠摘要，点击「展开选项」高亮已选预设与自定义回答
+card.querySelector('.primary').onclick();
+assert.ok(submitted && submitted.questionResponse);
+assert.strictEqual(submitted.questionResponse.answers.q1, '灰度环境');
+assert.strictEqual(JSON.stringify(submitted.questionResponse.answers.q2), '["http","gRPC"]');
+assert.strictEqual(card.querySelectorAll('.ai-ask-detail').length, 0);
+
+const expandOptsBtn = card.querySelector('.ai-ask-toggle');
+expandOptsBtn.onclick();
+assert.strictEqual(card.querySelectorAll('.ai-ask-detail').length, 1);
+assert.strictEqual(card.querySelectorAll('.ai-ask-opt.is-ro.on').length, 3);
+assert.strictEqual(card.querySelectorAll('.ai-ask-custom-ro').length, 2);
+`
+	tmpFile := filepath.Join(t.TempDir(), "test_ask_card.js")
+	fullJS := "const cardsSrc = " + jsonStr(string(cardsBytes)) + ";\n" + harness
+	if err := os.WriteFile(tmpFile, []byte(fullJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(nodeBin, tmpFile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Node AIQuestionCard 测试失败: %v\n%s", err, string(out))
 	}
 }

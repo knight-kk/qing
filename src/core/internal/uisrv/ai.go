@@ -716,11 +716,16 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			displayQ = "（已提交提问答复）"
 		}
 	}
-	store.recordTurn(aiRecordTurnInput{
+	titleFallback := ""
+	if strings.TrimSpace(displayQ) == "" && len(in.Images) > 0 {
+		titleFallback = a.tReq(r, i18n.KeyCoreAiImageConvTitle)
+	}
+	savedMeta := store.recordTurn(aiRecordTurnInput{
 		ConversationID:  in.ConversationID,
 		ProjectID:       effectiveProjectID,
 		Kind:            kind,
 		TaskID:          taskID,
+		TitleFallback:   titleFallback,
 		ProfileID:       profID,
 		Model:           prof.Model,
 		ReasoningEffort: effort,
@@ -745,6 +750,9 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		},
 		Persist: cfg.HistoryEnabled,
 	})
+	if savedMeta.Kind == aiConvKindChat && savedMeta.TurnCount == 1 && !savedMeta.TitleLocked && len(blocks) > 0 {
+		a.triggerAutoConvTitle(in.ConversationID, prof, key)
+	}
 
 	// 兼容旧版 /api/ai/history 按天记录。
 	if cfg.HistoryEnabled && len(out) > len(history) {

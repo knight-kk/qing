@@ -32,7 +32,25 @@ const (
 	updateProxyDirect   = "direct"
 	updateProxyUpstream = "upstream"
 	updateProxySystem   = "system"
+
+	defaultUpdateCheckIntervalHours = 24
 )
+
+func normalizeUpdateCheckIntervalHours(hours int) (int, bool) {
+	switch hours {
+	case 1, 6, 12, 24, 72, 168:
+		return hours, true
+	default:
+		return 0, false
+	}
+}
+
+func effectiveUpdateCheckIntervalHours(hours int) int {
+	if norm, ok := normalizeUpdateCheckIntervalHours(hours); ok {
+		return norm
+	}
+	return defaultUpdateCheckIntervalHours
+}
 
 // updateCheckEndpoint 可在单测中覆写为本地 httptest 服务地址（非默认值时走单端点兼容模式）。
 var updateCheckEndpoint = appver.LatestReleaseAPIURL()
@@ -149,10 +167,16 @@ type parsedReleaseData struct {
 }
 
 type updateConfigPayload struct {
-	OK           bool   `json:"ok"`
-	Error        string `json:"error,omitempty"`
-	Source       string `json:"source"`
-	CustomMirror string `json:"customMirror"`
+	OK                 bool   `json:"ok"`
+	Error              string `json:"error,omitempty"`
+	Source             string `json:"source"`
+	CustomMirror       string `json:"customMirror"`
+	AutoCheck          bool   `json:"autoCheck"`
+	CheckIntervalHours int    `json:"checkIntervalHours"`
+	LastCheckMs        int64  `json:"lastCheckMs"`
+	SkippedVersion     string `json:"skippedVersion"`
+	SnoozedVersion     string `json:"snoozedVersion"`
+	SnoozedAtMs        int64  `json:"snoozedAtMs"`
 }
 
 func normalizeUpdateSourceMode(raw string) string {
@@ -224,59 +248,157 @@ func (a *Server) updateSourceConfig() (mode, customMirror string) {
 	return mode, customMirror
 }
 
-// handleUpdateConfig 读写并持久化检查更新/下载线路偏好（auto | cn | github | custom）。
+func (a *Server) buildUpdateConfigPayloadLocked() updateConfigPayload {
+	mode := updateSourceAuto
+	if m := normalizeUpdateSourceMode(a.cfg.UpdateSource); m != "" {
+		mode = m
+	}
+	mirror := ""
+	if norm, err := normalizeCustomMirrorPrefix(a.cfg.UpdateCustomMirror); err == nil {
+		mirror = norm
+	}
+	autoCheck := true
+	if a.cfg.UpdateAutoCheck != nil {
+		autoCheck = *a.cfg.UpdateAutoCheck
+	}
+	return updateConfigPayload{
+		OK:                 true,
+		Source:             mode,
+		CustomMirror:       mirror,
+		AutoCheck:          autoCheck,
+		CheckIntervalHours: effectiveUpdateCheckIntervalHours(a.cfg.UpdateCheckIntervalHours),
+		LastCheckMs:        a.cfg.UpdateLastCheckMs,
+		SkippedVersion:     strings.TrimSpace(a.cfg.UpdateSkippedVersion),
+		SnoozedVersion:     strings.TrimSpace(a.cfg.UpdateSnoozedVersion),
+		SnoozedAtMs:        a.cfg.UpdateSnoozedAtMs,
+	}
+}
+
+// handleUpdateConfig 读写并持久化检查更新/下载线路及自动检查偏好。
+// POST 支持局部字段更新，避免仅修改单一偏好时覆盖其他已保存字段。
 func (a *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		mode, mirror := a.updateSourceConfig()
-		writeJSON(w, http.StatusOK, updateConfigPayload{
-			OK:           true,
-			Source:       mode,
-			CustomMirror: mirror,
-		})
+		a.cfgMu.Lock()
+		payload := a.buildUpdateConfigPayloadLocked()
+		a.cfgMu.Unlock()
+		writeJSON(w, http.StatusOK, payload)
 	case http.MethodPost:
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/json") {
 			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "content-type must be application/json"})
 			return
 		}
 		var req struct {
-			Source       string `json:"source"`
-			CustomMirror string `json:"customMirror"`
+			Source             *string `json:"source"`
+			CustomMirror       *string `json:"customMirror"`
+			AutoCheck          *bool   `json:"autoCheck"`
+			CheckIntervalHours *int    `json:"checkIntervalHours"`
+			SkippedVersion     *string `json:"skippedVersion"`
+			SnoozedVersion     *string `json:"snoozedVersion"`
+			SnoozedAtMs        *int64  `json:"snoozedAtMs"`
+			ClearSnooze        *bool   `json:"clearSnooze"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreFlowsInvalidJsonErr, "err", err)})
 			return
 		}
-		mode := normalizeUpdateSourceMode(req.Source)
-		if mode == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadSource)})
-			return
+		var (
+			nextMode      string
+			nextMirror    string
+			nextInterval  int
+			touchSource   bool
+			touchMirror   bool
+			touchInterval bool
+		)
+		if req.Source != nil {
+			mode := normalizeUpdateSourceMode(*req.Source)
+			if mode == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadSource)})
+				return
+			}
+			nextMode = mode
+			touchSource = true
 		}
-		normMirror, err := normalizeCustomMirrorPrefix(req.CustomMirror)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadCustomMirror)})
-			return
-		}
-		if mode == updateSourceCustom && normMirror == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadCustomMirror)})
-			return
-		}
-		if normMirror != "" {
-			if u, perr := url.Parse(normMirror); perr == nil && a.isSelfProxyURL(u) {
+		if req.CustomMirror != nil {
+			normMirror, err := normalizeCustomMirrorPrefix(*req.CustomMirror)
+			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadCustomMirror)})
 				return
 			}
+			if normMirror != "" {
+				if u, perr := url.Parse(normMirror); perr == nil && a.isSelfProxyURL(u) {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadCustomMirror)})
+					return
+				}
+			}
+			nextMirror = normMirror
+			touchMirror = true
 		}
+		if req.CheckIntervalHours != nil {
+			h, ok := normalizeUpdateCheckIntervalHours(*req.CheckIntervalHours)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid checkIntervalHours (allowed: 1, 6, 12, 24, 72, 168)"})
+				return
+			}
+			nextInterval = h
+			touchInterval = true
+		}
+
 		a.cfgMu.Lock()
-		a.cfg.UpdateSource = mode
-		a.cfg.UpdateCustomMirror = normMirror
+		finalMode := normalizeUpdateSourceMode(a.cfg.UpdateSource)
+		if finalMode == "" {
+			finalMode = updateSourceAuto
+		}
+		if touchSource {
+			finalMode = nextMode
+		}
+		finalMirror := a.cfg.UpdateCustomMirror
+		if touchMirror {
+			finalMirror = nextMirror
+		}
+		if (touchSource || touchMirror) && finalMode == updateSourceCustom && strings.TrimSpace(finalMirror) == "" {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreUpdBadCustomMirror)})
+			return
+		}
+		if touchSource {
+			a.cfg.UpdateSource = finalMode
+		}
+		if touchMirror {
+			a.cfg.UpdateCustomMirror = finalMirror
+		}
+		if req.AutoCheck != nil {
+			v := *req.AutoCheck
+			a.cfg.UpdateAutoCheck = &v
+		}
+		if touchInterval {
+			a.cfg.UpdateCheckIntervalHours = nextInterval
+		}
+		if req.SkippedVersion != nil {
+			a.cfg.UpdateSkippedVersion = strings.TrimSpace(*req.SkippedVersion)
+		}
+		if req.ClearSnooze != nil && *req.ClearSnooze {
+			a.cfg.UpdateSnoozedVersion = ""
+			a.cfg.UpdateSnoozedAtMs = 0
+		} else {
+			if req.SnoozedVersion != nil {
+				ver := strings.TrimSpace(*req.SnoozedVersion)
+				a.cfg.UpdateSnoozedVersion = ver
+				if ver == "" {
+					a.cfg.UpdateSnoozedAtMs = 0
+				} else if req.SnoozedAtMs == nil {
+					a.cfg.UpdateSnoozedAtMs = time.Now().UnixMilli()
+				}
+			}
+			if req.SnoozedAtMs != nil && *req.SnoozedAtMs >= 0 {
+				a.cfg.UpdateSnoozedAtMs = *req.SnoozedAtMs
+			}
+		}
+		payload := a.buildUpdateConfigPayloadLocked()
 		a.cfgMu.Unlock()
+
 		a.saveConfig()
-		writeJSON(w, http.StatusOK, updateConfigPayload{
-			OK:           true,
-			Source:       mode,
-			CustomMirror: normMirror,
-		})
+		writeJSON(w, http.StatusOK, payload)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 	}
@@ -485,6 +607,11 @@ func (a *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	resp.Assets = parsed.Assets
 
 	a.updState.storeSnapshot(resp)
+	nowMs := time.Now().UnixMilli()
+	a.cfgMu.Lock()
+	a.cfg.UpdateLastCheckMs = nowMs
+	a.cfgMu.Unlock()
+	a.saveConfig()
 	writeJSON(w, http.StatusOK, resp)
 }
 

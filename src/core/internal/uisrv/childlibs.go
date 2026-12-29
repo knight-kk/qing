@@ -100,6 +100,8 @@ var (
 	childLibTagDetailCSS          = []byte(`<link rel="stylesheet" href="/detail.css">`)
 	childLibTagDetailJS           = []byte(`<script src="/detail.js"></script>`)
 	childLibTagDetailViewers      = []byte(`<script src="/web/js/detail_viewers.js"></script>`)
+	childLibTagDetailVTree        = []byte(`<script src="/web/js/detail_vtree.js"></script>`)
+	childLibTagDetailCMViewer     = []byte(`<script src="/web/js/detail_cm_viewer.js"></script>`)
 	childLibTagDetailPreview      = []byte(`<script src="/web/js/detail_preview.js"></script>`)
 	childLibTagDetailRender       = []byte(`<script src="/web/js/detail_render.js"></script>`)
 	childLibTagRestCSS            = []byte(`<link rel="stylesheet" href="/rest.css">`)
@@ -127,6 +129,7 @@ var (
 	childLibTagToolWindows        = []byte(`<script src="/web/js/tool_windows.js"></script>`)
 	childLibTagToolShortcuts      = []byte(`<script src="/web/js/tool_shortcuts_export.js"></script>`)
 	childLibTagDetailWS           = []byte(`<script src="/web/js/detail_ws_decode.js"></script>`)
+	childLibTagDetailStream       = []byte(`<script src="/web/js/detail_stream.js"></script>`)
 	childLibTagDetailStatusTLS    = []byte(`<script src="/web/js/detail_status_tls.js"></script>`)
 	childLibTagDetailForms        = []byte(`<script src="/web/js/detail_forms.js"></script>`)
 	childLibTagHistory            = []byte(`<script src="/web/js/history_workbench.js"></script>`)
@@ -162,9 +165,13 @@ func trimIndexForChildRoute(data []byte, route string) ([]byte, bool) {
 	if !needs.hljs {
 		out = bytes.ReplaceAll(out, childLibTagHLJS, nil)
 	}
+	if !needs.detail && !needs.detailDecode {
+		out = bytes.ReplaceAll(out, childLibTagDetailCMViewer, nil)
+	}
 	if !needs.detail {
 		out = bytes.ReplaceAll(out, childLibTagDetailCSS, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailJS, nil)
+		out = bytes.ReplaceAll(out, childLibTagDetailVTree, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailViewers, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailPreview, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailRender, nil)
@@ -208,6 +215,7 @@ func trimIndexForChildRoute(data []byte, route string) ([]byte, bool) {
 		out = bytes.ReplaceAll(out, childLibTagToolShortcuts, nil)
 	}
 	if !needs.detailDecode {
+		out = bytes.ReplaceAll(out, childLibTagDetailStream, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailWS, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailStatusTLS, nil)
 		out = bytes.ReplaceAll(out, childLibTagDetailForms, nil)
