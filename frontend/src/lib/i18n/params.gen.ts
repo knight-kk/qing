@@ -786,12 +786,15 @@ export interface I18nParams {
   'sc.win_open_failed_msg': { msg: string | number };
   'settings.clear_failed_msg': { msg: string | number };
   'settings.effective_dir': { dir: string | number };
+  'settings.icon.cur_bg_fg': { bg: string | number; fg: string | number; name: string | number };
+  'settings.icon.cur_bg_only': { bg: string | number; name: string | number };
   'settings.icon.custom_seq': { n: string | number };
   'settings.icon.default_suffix': { name: string | number };
   'settings.icon.deleted_toast': { name: string | number };
   'settings.icon.edit_aria': { name: string | number };
   'settings.icon.err_save': { err: string | number };
   'settings.icon.saved_toast': { name: string | number };
+  'settings.icon.tile_title': { bg: string | number; fg: string | number; name: string | number };
   'settings.label_saved': { label: string | number };
   'settings.move_confirm_html': { cur: string | number; next: string | number };
   'settings.move_stat_val': { files: string | number; size: string | number };

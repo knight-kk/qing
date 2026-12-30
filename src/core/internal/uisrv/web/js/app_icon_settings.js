@@ -5,9 +5,13 @@
   const STAG_QS_PATH = "M6.42,1.97L6.81,1.97L6.94,2.10L6.38,3.97L6.38,4.83L6.48,4.96L7.11,4.68L7.98,3.67L8.44,3.70L8.44,4.19L8.15,4.77L6.85,6.12L6.75,6.53L7.13,7.49L8.08,8.33L9.07,8.71L9.10,7.06L9.48,6.38L9.83,6.38L9.94,6.60L9.84,7.93L10.13,8.79L10.70,9.74L11.37,10.22L12.63,10.22L13.30,9.74L14.06,8.31L14.16,7.93L14.06,6.60L14.18,6.38L14.52,6.38L14.90,7.06L14.93,8.71L15.92,8.33L16.87,7.49L17.25,6.53L17.15,6.12L15.85,4.77L15.56,4.19L15.56,3.70L16.01,3.66L16.89,4.68L17.37,4.97L17.62,4.86L17.62,3.97L17.06,2.41L17.18,1.97L17.71,2.08L18.37,3.30L18.56,3.97L18.66,5.30L18.20,7.40L18.93,6.63L19.42,5.26L19.97,5.19L19.97,6.34L19.40,7.67L18.45,8.53L15.48,9.85L14.92,10.23L14.44,10.80L14.70,10.87L15.30,10.32L16.91,9.75L17.77,9.75L17.90,9.87L17.90,10.66L17.33,11.70L16.76,12.28L16.19,12.56L15.12,12.66L14.63,13.16L14.53,15.24L14.72,16.38L15.56,17.76L15.56,18.62L15.37,19.20L14.90,20.05L13.86,21.08L12.25,22.03L11.46,21.93L10.14,21.08L8.91,19.76L8.44,18.63L8.44,17.76L9.28,16.38L9.47,15.24L9.37,13.16L8.88,12.66L7.81,12.56L7.24,12.28L6.67,11.70L6.10,10.66L6.10,9.87L6.23,9.75L7.09,9.75L8.70,10.32L9.30,10.87L9.56,10.80L9.08,10.23L8.51,9.85L6.87,9.18L5.26,8.33L4.60,7.67L4.13,6.72L4.03,5.19L4.47,5.16L5.07,6.64L5.81,7.38L5.44,6.06L5.34,4.63L5.63,3.30Z";
 
   const DEFAULT_BG = '#ffffff';
+  const DEFAULT_FG = '#ffffff';
+  const DARK_FG = '#1e293b';
   const MAX_CUSTOM = 24;
   const MAX_NAME_LEN = 12;
+  const MAX_SPRITE_CACHE = 32;
   const ICON_BG_KEY = 'qing.iconBg';
+  const ICON_FG_KEY = 'qing.iconFg';
   const CUSTOM_ICONS_KEY = 'qing.customIcons';
   const DEFAULT_FAVICON = '/favicon.ico';
 
@@ -17,14 +21,19 @@
 
   const state = {
     iconBg: DEFAULT_BG,
+    iconFg: DEFAULT_FG,
     customIcons: [],
     editingId: null,
     draftBg: DEFAULT_BG,
-    rafPending: false,
-    pendingHex: null
+    draftFg: DEFAULT_FG,
+    rafPending: false
   };
 
   let fgSrcCanvas = null;
+  let fgSrcLum = null;
+  let fgSrcAlpha = null;
+  let fgW = 0;
+  let fgH = 0;
   const spriteCache = new Map();
   const faviconCache = new Map();
 
@@ -50,14 +59,32 @@
     return '';
   }
 
-  function relLum(hex) {
-    const h = normHex(hex) || DEFAULT_BG;
+  function hex2rgb(hex) {
+    const h = normHex(hex);
+    if (!h) return null;
     const n = parseInt(h.slice(1), 16);
-    const chan = (c) => {
-      const v = c / 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function relLum(hex) {
+    const c = hex2rgb(hex) || [255, 255, 255];
+    const chan = (v) => {
+      const n = v / 255;
+      return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
     };
-    return 0.2126 * chan((n >> 16) & 255) + 0.7152 * chan((n >> 8) & 255) + 0.0722 * chan(n & 255);
+    return 0.2126 * chan(c[0]) + 0.7152 * chan(c[1]) + 0.0722 * chan(c[2]);
+  }
+
+  function isWhiteCeramic(hex) {
+    const c = hex2rgb(hex);
+    if (!c) return true;
+    const max = Math.max(c[0], c[1], c[2]);
+    const min = Math.min(c[0], c[1], c[2]);
+    return relLum(hex) > 0.94 && (max - min) < 12;
+  }
+
+  function smartFgForBg(bgHex) {
+    return relLum(bgHex) > 0.45 ? DARK_FG : DEFAULT_FG;
   }
 
   function trimName(raw, fallbackHex) {
@@ -75,6 +102,7 @@
       if (!it || typeof it !== 'object') continue;
       const bg = normHex(it.bg);
       if (!bg) continue;
+      const fg = normHex(it.fg) || DEFAULT_FG;
       let id = String(it.id || '').trim() || ('ic_' + bg.slice(1));
       const base = id;
       let seq = 2;
@@ -82,7 +110,7 @@
         id = base + '_' + seq++;
       }
       seen.add(id);
-      out.push({ id, name: trimName(it.name, bg), bg });
+      out.push({ id, name: trimName(it.name, bg), bg, fg });
     }
     return out;
   }
@@ -91,6 +119,8 @@
     try {
       const bg = normHex(localStorage.getItem(ICON_BG_KEY));
       if (bg) state.iconBg = bg;
+      const fg = normHex(localStorage.getItem(ICON_FG_KEY));
+      if (fg) state.iconFg = fg;
       const rawList = localStorage.getItem(CUSTOM_ICONS_KEY);
       if (rawList) state.customIcons = sanitizeList(JSON.parse(rawList));
     } catch (e) {}
@@ -99,32 +129,96 @@
   function saveLocal() {
     try {
       localStorage.setItem(ICON_BG_KEY, state.iconBg);
+      localStorage.setItem(ICON_FG_KEY, state.iconFg);
       localStorage.setItem(CUSTOM_ICONS_KEY, JSON.stringify(state.customIcons));
     } catch (e) {}
   }
 
-  function buildSprite(isLightBg) {
-    const key = isLightBg ? 'relief' : 'crisp';
-    if (spriteCache.has(key)) return spriteCache.get(key);
-    const w = fgSrcCanvas.width;
-    const h = fgSrcCanvas.height;
-    const out = document.createElement('canvas');
-    out.width = w;
-    out.height = h;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(fgSrcCanvas, 0, 0);
-    const id = ctx.getImageData(0, 0, w, h);
-    const d = id.data;
-    const sh = isLightBg ? [168, 184, 206] : [196, 212, 232];
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
-      const t = Math.max(0, Math.min(1, (lum - 0.50) / 0.46));
-      d[i] = Math.round(sh[0] * (1 - t) + 255 * t);
-      d[i + 1] = Math.round(sh[1] * (1 - t) + 255 * t);
-      d[i + 2] = Math.round(sh[2] * (1 - t) + 255 * t);
+  function buildSprite(fgHex, isLightBg) {
+    const normFg = normHex(fgHex) || DEFAULT_FG;
+    const whiteMode = isWhiteCeramic(normFg);
+    const key = whiteMode ? (isLightBg ? 'W:L' : 'W:D') : (normFg + ':' + (isLightBg ? 'L' : 'D'));
+    if (spriteCache.has(key)) {
+      const cached = spriteCache.get(key);
+      spriteCache.delete(key);
+      spriteCache.set(key, cached);
+      return cached;
     }
+
+    const out = document.createElement('canvas');
+    out.width = fgW;
+    out.height = fgH;
+    const ctx = out.getContext('2d');
+    const id = ctx.createImageData(fgW, fgH);
+    const d = id.data;
+    const len = fgW * fgH;
+
+    if (whiteMode) {
+      // 保留瓷白原版浮雕参数，确保默认图标视觉一致。
+      const sh = isLightBg ? [168, 184, 206] : [196, 212, 232];
+      for (let p = 0; p < len; p++) {
+        const a = fgSrcAlpha[p];
+        if (a === 0) continue;
+        const t = Math.max(0, Math.min(1, (fgSrcLum[p] - 0.50) / 0.46));
+        const o = p * 4;
+        d[o] = Math.round(sh[0] * (1 - t) + 255 * t);
+        d[o + 1] = Math.round(sh[1] * (1 - t) + 255 * t);
+        d[o + 2] = Math.round(sh[2] * (1 - t) + 255 * t);
+        d[o + 3] = a;
+      }
+    } else {
+      // 釉面 3D 浮雕三段映射：暗部冷调加深、中调还原主体色、高光提亮凸显鹿角层次。
+      const mid = hex2rgb(normFg);
+      const fgL = relLum(normFg);
+      let sh;
+      let hi;
+      if (fgL < 0.08) {
+        sh = [Math.max(4, mid[0] * 0.55), Math.max(6, mid[1] * 0.55), Math.max(10, mid[2] * 0.62)];
+        hi = [
+          Math.min(255, mid[0] + (255 - mid[0]) * 0.42),
+          Math.min(255, mid[1] + (255 - mid[1]) * 0.42),
+          Math.min(255, mid[2] + (255 - mid[2]) * 0.46)
+        ];
+      } else {
+        const darkMix = fgL >= 0.65 ? 0.48 : 0.42;
+        const coolDark = [mid[0] * 0.30, mid[1] * 0.32, Math.min(255, mid[2] * 0.42 + 12)];
+        sh = [
+          mid[0] * (1 - darkMix) + coolDark[0] * darkMix,
+          mid[1] * (1 - darkMix) + coolDark[1] * darkMix,
+          mid[2] * (1 - darkMix) + coolDark[2] * darkMix
+        ];
+        const hiMix = fgL < 0.25 ? 0.36 : (fgL < 0.65 ? 0.30 : 0.24);
+        hi = [
+          mid[0] + (255 - mid[0]) * hiMix,
+          mid[1] + (255 - mid[1]) * hiMix,
+          mid[2] + (255 - mid[2]) * hiMix
+        ];
+      }
+      const stop = 0.68;
+      for (let p = 0; p < len; p++) {
+        const a = fgSrcAlpha[p];
+        if (a === 0) continue;
+        const t = Math.max(0, Math.min(1, (fgSrcLum[p] - 0.48) / 0.48));
+        const o = p * 4;
+        if (t < stop) {
+          const k = t / stop;
+          d[o] = Math.round(sh[0] + (mid[0] - sh[0]) * k);
+          d[o + 1] = Math.round(sh[1] + (mid[1] - sh[1]) * k);
+          d[o + 2] = Math.round(sh[2] + (mid[2] - sh[2]) * k);
+        } else {
+          const k = (t - stop) / (1 - stop);
+          d[o] = Math.round(mid[0] + (hi[0] - mid[0]) * k);
+          d[o + 1] = Math.round(mid[1] + (hi[1] - mid[1]) * k);
+          d[o + 2] = Math.round(mid[2] + (hi[2] - mid[2]) * k);
+        }
+        d[o + 3] = a;
+      }
+    }
+
     ctx.putImageData(id, 0, 0);
+    if (spriteCache.size >= MAX_SPRITE_CACHE) {
+      spriteCache.delete(spriteCache.keys().next().value);
+    }
     spriteCache.set(key, out);
     return out;
   }
@@ -139,14 +233,16 @@
     ctx.closePath();
   }
 
-  function drawStagIcon(canvas, bgHex, round) {
+  function drawStagIcon(canvas, bgHex, fgHex, round) {
     if (!canvas) return;
     const size = canvas.width;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, size, size);
     const hex = normHex(bgHex) || DEFAULT_BG;
+    const fgNorm = normHex(fgHex) || DEFAULT_FG;
     const bgL = relLum(hex);
+    const fgL = relLum(fgNorm);
     const r = round ? size / 2 : size * 0.23;
 
     ctx.save();
@@ -155,9 +251,9 @@
     ctx.fillStyle = hex;
     ctx.fillRect(0, 0, size, size);
 
-    if (fgSrcCanvas) {
+    if (fgSrcLum) {
       const isLightBg = bgL > 0.65;
-      const sprite = buildSprite(isLightBg);
+      const sprite = buildSprite(fgNorm, isLightBg);
       const scale = round ? 0.68 : 0.73;
       const dh = size * scale;
       const dw = dh * (sprite.width / sprite.height);
@@ -165,7 +261,7 @@
       const dy = (size - dh) / 2 + (round ? size * 0.01 : 0);
 
       ctx.save();
-      if (isLightBg) {
+      if (isLightBg && fgL > 0.62) {
         ctx.shadowColor = 'rgba(15,23,42,' + (size <= 40 ? 0.50 : 0.28) + ')';
         ctx.shadowBlur = Math.max(2, size * 0.068);
         ctx.shadowOffsetY = Math.max(0.8, size * 0.024);
@@ -173,8 +269,16 @@
         ctx.shadowColor = 'rgba(15,23,42,0.20)';
         ctx.shadowBlur = Math.max(0.8, size * 0.014);
         ctx.shadowOffsetY = Math.max(0.3, size * 0.008);
+      } else if (!isLightBg && fgL < 0.14) {
+        ctx.shadowColor = 'rgba(255,255,255,' + (size <= 40 ? 0.30 : 0.20) + ')';
+        ctx.shadowBlur = Math.max(1.8, size * 0.056);
+        ctx.shadowOffsetY = 0;
+      } else if (isLightBg) {
+        ctx.shadowColor = 'rgba(15,23,42,0.22)';
+        ctx.shadowBlur = Math.max(1.5, size * 0.048);
+        ctx.shadowOffsetY = Math.max(0.6, size * 0.02);
       } else {
-        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowColor = 'rgba(0,0,0,0.26)';
         ctx.shadowBlur = Math.max(1.5, size * 0.048);
         ctx.shadowOffsetY = Math.max(0.6, size * 0.02);
       }
@@ -194,36 +298,56 @@
     }
   }
 
-  function drawTrayGlyph(canvas, color) {
-    if (!canvas) return;
-    const s = canvas.width;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, s, s);
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.scale(s / 24, s / 24);
-    ctx.fill(new Path2D(STAG_QS_PATH));
-    ctx.restore();
+  function isDefaultPair(bgHex, fgHex) {
+    return (normHex(bgHex) || DEFAULT_BG) === DEFAULT_BG && (normHex(fgHex) || DEFAULT_FG) === DEFAULT_FG;
   }
 
-  function iconDataUrl(bgHex) {
-    const hex = normHex(bgHex) || DEFAULT_BG;
-    if (hex === DEFAULT_BG) return DEFAULT_FAVICON;
-    if (!fgSrcCanvas) return DEFAULT_FAVICON;
-    if (faviconCache.has(hex)) return faviconCache.get(hex);
+  function iconDataUrl(bgHex, fgHex) {
+    const bg = normHex(bgHex) || DEFAULT_BG;
+    const fg = normHex(fgHex) || DEFAULT_FG;
+    if (isDefaultPair(bg, fg) || !fgSrcLum) return DEFAULT_FAVICON;
+    const key = bg + ':' + fg;
+    if (faviconCache.has(key)) return faviconCache.get(key);
     const cv = document.createElement('canvas');
     cv.width = 64;
     cv.height = 64;
-    drawStagIcon(cv, hex, false);
+    drawStagIcon(cv, bg, fg, false);
     const url = cv.toDataURL('image/png');
     if (faviconCache.size >= 32) faviconCache.clear();
-    faviconCache.set(hex, url);
+    faviconCache.set(key, url);
     return url;
   }
 
+  function buildIconFrames(bgHex, fgHex) {
+    const bg = normHex(bgHex) || DEFAULT_BG;
+    const fg = normHex(fgHex) || DEFAULT_FG;
+    if (isDefaultPair(bg, fg) || !fgSrcLum) return [];
+    const sizes = [16, 24, 32, 48, 64, 256];
+    const frames = [];
+    const cv = document.createElement('canvas');
+    for (let i = 0; i < sizes.length; i++) {
+      const s = sizes[i];
+      cv.width = s;
+      cv.height = s;
+      drawStagIcon(cv, bg, fg, false);
+      frames.push(cv.toDataURL('image/png'));
+    }
+    return frames;
+  }
+
+  function withIconFrames(payload) {
+    const out = Object.assign({}, payload);
+    const targetBg = normHex(out.iconBg !== undefined ? out.iconBg : state.iconBg) || DEFAULT_BG;
+    const targetFg = normHex(out.iconFg !== undefined ? out.iconFg : state.iconFg) || DEFAULT_FG;
+    if (!isDefaultPair(targetBg, targetFg) && fgSrcLum) {
+      const frames = buildIconFrames(targetBg, targetFg);
+      if (frames.length) out.iconFrames = frames;
+    }
+    return out;
+  }
+
   function applyLiveFavicon() {
-    const url = iconDataUrl(state.iconBg);
+    const url = iconDataUrl(state.iconBg, state.iconFg);
     document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]').forEach((el) => {
       if (el.getAttribute('href') !== url) el.setAttribute('href', url);
     });
@@ -233,16 +357,16 @@
   }
 
   function allIcons() {
-    return [{ id: 'default', name: tr('settings.icon.default_name'), bg: DEFAULT_BG, builtin: true }].concat(state.customIcons);
+    return [{ id: 'default', name: tr('settings.icon.default_name'), bg: DEFAULT_BG, fg: DEFAULT_FG, builtin: true }].concat(state.customIcons);
   }
 
   function currentIconObj() {
-    if (state.iconBg === DEFAULT_BG) {
-      return { id: 'default', name: tr('settings.icon.default_name'), bg: DEFAULT_BG, builtin: true };
+    if (isDefaultPair(state.iconBg, state.iconFg)) {
+      return { id: 'default', name: tr('settings.icon.default_name'), bg: DEFAULT_BG, fg: DEFAULT_FG, builtin: true };
     }
-    const hit = state.customIcons.find((it) => it.bg === state.iconBg);
+    const hit = state.customIcons.find((it) => it.bg === state.iconBg && (it.fg || DEFAULT_FG) === state.iconFg);
     if (hit) return hit;
-    return { id: 'custom', name: state.iconBg.toUpperCase(), bg: state.iconBg, builtin: false };
+    return { id: 'custom', name: state.iconBg.toUpperCase(), bg: state.iconBg, fg: state.iconFg, builtin: false };
   }
 
   function hydrateQsPaths() {
@@ -260,13 +384,19 @@
     const cur = currentIconObj();
 
     items.forEach((item) => {
-      const isSelected = (item.builtin && state.iconBg === DEFAULT_BG) || (!item.builtin && item.id === cur.id && item.bg === state.iconBg);
+      const itemFg = item.fg || DEFAULT_FG;
+      const isSelected = (item.builtin && isDefaultPair(state.iconBg, state.iconFg)) ||
+        (!item.builtin && item.id === cur.id && item.bg === state.iconBg && itemFg === state.iconFg);
       const tile = document.createElement('div');
       tile.className = 'icon-tile' + (isSelected ? ' on' : '');
       tile.setAttribute('role', 'radio');
       tile.setAttribute('aria-checked', String(isSelected));
       tile.setAttribute('tabindex', '0');
-      tile.title = item.name + ' ' + item.bg.toUpperCase();
+      tile.title = tr('settings.icon.tile_title', {
+        name: item.name,
+        bg: item.bg.toUpperCase(),
+        fg: itemFg.toUpperCase()
+      });
 
       const chk = document.createElement('span');
       chk.className = 'icon-tile-check';
@@ -292,7 +422,7 @@
       const cv = document.createElement('canvas');
       cv.width = 104;
       cv.height = 104;
-      drawStagIcon(cv, item.bg, false);
+      drawStagIcon(cv, item.bg, itemFg, false);
       tile.appendChild(cv);
 
       const lbl = document.createElement('span');
@@ -301,11 +431,12 @@
       tile.appendChild(lbl);
 
       const selectThis = () => {
-        if (state.iconBg === item.bg) return;
+        if (state.iconBg === item.bg && state.iconFg === itemFg) return;
         state.iconBg = item.bg;
+        state.iconFg = itemFg;
         saveLocal();
         syncIconUI();
-        persistServer({ iconBg: state.iconBg });
+        persistServer(withIconFrames({ iconBg: state.iconBg, iconFg: state.iconFg }));
       };
       tile.addEventListener('click', selectThis);
       tile.addEventListener('keydown', (e) => {
@@ -335,31 +466,21 @@
     grid.appendChild(addTile);
   }
 
-  function renderActivePreviews() {
-    drawStagIcon(document.getElementById('icoTbDark'), state.iconBg, false);
-    drawStagIcon(document.getElementById('icoTbLight'), state.iconBg, false);
-    drawStagIcon(document.getElementById('icoAndroidRound'), state.iconBg, true);
-    drawTrayGlyph(document.getElementById('icoTrayDark'), '#f8fafc');
-    drawTrayGlyph(document.getElementById('icoTrayLight'), '#0f172a');
-  }
-
   function syncIconUI() {
     const cur = currentIconObj();
+    const fg = (cur.fg || DEFAULT_FG).toUpperCase();
     renderIconGrid();
-    renderActivePreviews();
     applyLiveFavicon();
 
     const curLbl = document.getElementById('iconCurLabel');
     if (curLbl) {
-      curLbl.textContent = cur.builtin
-        ? tr('settings.icon.default_suffix', { name: cur.name })
-        : (cur.name + ' ' + cur.bg.toUpperCase());
-    }
-    const note = document.getElementById('iconScopeNote');
-    if (note) {
-      note.textContent = cur.builtin
-        ? tr('settings.icon.note_default')
-        : tr('settings.icon.note_custom');
+      if (cur.builtin) {
+        curLbl.textContent = tr('settings.icon.default_suffix', { name: cur.name });
+      } else if (fg === '#FFFFFF') {
+        curLbl.textContent = tr('settings.icon.cur_bg_only', { name: cur.name, bg: cur.bg.toUpperCase() });
+      } else {
+        curLbl.textContent = tr('settings.icon.cur_bg_fg', { name: cur.name, bg: cur.bg.toUpperCase(), fg });
+      }
     }
   }
 
@@ -379,6 +500,10 @@
         const norm = normHex(data.iconBg);
         if (norm) state.iconBg = norm;
       }
+      if (typeof data.iconFg === 'string') {
+        const norm = normHex(data.iconFg);
+        if (norm) state.iconFg = norm;
+      }
       if (Array.isArray(data.customIcons)) {
         state.customIcons = sanitizeList(data.customIcons);
       }
@@ -389,6 +514,14 @@
       showToast(tr('settings.icon.err_save', { err: String(e && e.message || e) }));
       return false;
     }
+  }
+
+  let needHealIconFile = false;
+
+  function maybeHealIconFile() {
+    if (!needHealIconFile || !fgSrcLum || isDefaultPair(state.iconBg, state.iconFg)) return;
+    needHealIconFile = false;
+    persistServer(withIconFrames({ iconBg: state.iconBg, iconFg: state.iconFg }));
   }
 
   async function pullServer() {
@@ -404,6 +537,13 @@
           changed = true;
         }
       }
+      if (typeof data.iconFg === 'string') {
+        const norm = normHex(data.iconFg) || DEFAULT_FG;
+        if (norm !== state.iconFg) {
+          state.iconFg = norm;
+          changed = true;
+        }
+      }
       if (Array.isArray(data.customIcons)) {
         const nextList = sanitizeList(data.customIcons);
         if (JSON.stringify(nextList) !== JSON.stringify(state.customIcons)) {
@@ -415,39 +555,63 @@
         saveLocal();
         syncIconUI();
       }
+      if (!isDefaultPair(state.iconBg, state.iconFg) && data.iconFileReady === false) {
+        needHealIconFile = true;
+        maybeHealIconFile();
+      }
     } catch (e) {}
   }
 
-  function setDlgWarn(msg) {
-    const el = document.getElementById('iconDlgWarn');
-    if (!el) return;
-    el.textContent = msg || '';
-    el.hidden = !msg;
+  function readAccentHex() {
+    try {
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      return normHex(v);
+    } catch (e) {
+      return '';
+    }
   }
 
-  function scheduleDlgPreview(hex) {
-    state.pendingHex = hex;
+  function renderDlgPreview() {
+    drawStagIcon(document.getElementById('icoDlgPreview'), state.draftBg, state.draftFg, false);
+    const acc = readAccentHex() || '#38bdf8';
+    const accDot = document.getElementById('iconDlgFgAccentDot');
+    if (accDot) accDot.style.background = acc;
+    document.querySelectorAll('[data-fg-preset]').forEach((btn) => {
+      btn.classList.toggle('on', (normHex(btn.dataset.fgPreset) || '') === state.draftFg);
+    });
+    const accBtn = document.getElementById('iconDlgFgAccent');
+    if (accBtn) accBtn.classList.toggle('on', acc === state.draftFg);
+  }
+
+  function scheduleDlgPreview() {
     if (state.rafPending) return;
     state.rafPending = true;
     requestAnimationFrame(() => {
       state.rafPending = false;
-      const h = state.pendingHex;
-      state.pendingHex = null;
-      if (!h) return;
-      state.draftBg = h;
-      drawStagIcon(document.getElementById('icoDlgPreview'), h, false);
+      renderDlgPreview();
     });
   }
 
-  function updateDlgColor(hex, fromHexInput) {
+  function updateDlgBg(hex, fromHexInput) {
     const norm = normHex(hex);
     if (!norm) return;
+    state.draftBg = norm;
     const colorInp = document.getElementById('iconDlgColor');
     const hexInp = document.getElementById('iconDlgHex');
     if (colorInp) colorInp.value = norm;
     if (hexInp && !fromHexInput) hexInp.value = norm.toUpperCase();
-    setDlgWarn('');
-    scheduleDlgPreview(norm);
+    scheduleDlgPreview();
+  }
+
+  function updateDlgFg(hex, fromHexInput) {
+    const norm = normHex(hex);
+    if (!norm) return;
+    state.draftFg = norm;
+    const colorInp = document.getElementById('iconDlgFgColor');
+    const hexInp = document.getElementById('iconDlgFgHex');
+    if (colorInp) colorInp.value = norm;
+    if (hexInp && !fromHexInput) hexInp.value = norm.toUpperCase();
+    scheduleDlgPreview();
   }
 
   function openCustomDlg(item) {
@@ -466,10 +630,17 @@
     if (nameInp) {
       nameInp.value = item ? item.name : tr('settings.icon.custom_seq', { n: state.customIcons.length + 1 });
     }
-    setDlgWarn('');
-    const initBg = item ? item.bg : (readAccentHex() || '#0f2540');
-    updateDlgColor(initBg, false);
-    drawStagIcon(document.getElementById('icoDlgPreview'), initBg, false);
+    state.draftBg = normHex(item ? item.bg : (readAccentHex() || '#0f2540')) || '#0f2540';
+    state.draftFg = normHex(item ? (item.fg || DEFAULT_FG) : DEFAULT_FG) || DEFAULT_FG;
+    const bgColorInp = document.getElementById('iconDlgColor');
+    const bgHexInp = document.getElementById('iconDlgHex');
+    const fgColorInp = document.getElementById('iconDlgFgColor');
+    const fgHexInp = document.getElementById('iconDlgFgHex');
+    if (bgColorInp) bgColorInp.value = state.draftBg;
+    if (bgHexInp) bgHexInp.value = state.draftBg.toUpperCase();
+    if (fgColorInp) fgColorInp.value = state.draftFg;
+    if (fgHexInp) fgHexInp.value = state.draftFg.toUpperCase();
+    renderDlgPreview();
     mask.classList.add('show');
     setTimeout(() => {
       if (nameInp) {
@@ -483,16 +654,6 @@
     const mask = document.getElementById('iconCustomDlg');
     if (mask) mask.classList.remove('show');
     state.editingId = null;
-    setDlgWarn('');
-  }
-
-  function readAccentHex() {
-    try {
-      const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-      return normHex(v);
-    } catch (e) {
-      return '';
-    }
   }
 
   function bindDialog() {
@@ -503,9 +664,13 @@
     const saveBtn = document.getElementById('iconDlgSave');
     const delBtn = document.getElementById('iconDlgDel');
     const useAccBtn = document.getElementById('iconDlgUseAccent');
+    const fgSmartBtn = document.getElementById('iconDlgFgSmart');
+    const fgAccBtn = document.getElementById('iconDlgFgAccent');
     const nameInp = document.getElementById('iconDlgName');
     const colorInp = document.getElementById('iconDlgColor');
     const hexInp = document.getElementById('iconDlgHex');
+    const fgColorInp = document.getElementById('iconDlgFgColor');
+    const fgHexInp = document.getElementById('iconDlgFgHex');
 
     if (xBtn) xBtn.addEventListener('click', closeCustomDlg);
     if (cancelBtn) cancelBtn.addEventListener('click', closeCustomDlg);
@@ -513,66 +678,95 @@
       if (e.target === mask) closeCustomDlg();
     });
 
-    if (colorInp) {
-      colorInp.addEventListener('input', (e) => updateDlgColor(e.target.value, false));
-    }
+    if (colorInp) colorInp.addEventListener('input', (e) => updateDlgBg(e.target.value, false));
     if (hexInp) {
       hexInp.addEventListener('input', (e) => {
         const norm = normHex(e.target.value);
-        if (norm) updateDlgColor(norm, true);
+        if (norm) updateDlgBg(norm, true);
+      });
+    }
+    if (fgColorInp) fgColorInp.addEventListener('input', (e) => updateDlgFg(e.target.value, false));
+    if (fgHexInp) {
+      fgHexInp.addEventListener('input', (e) => {
+        const norm = normHex(e.target.value);
+        if (norm) updateDlgFg(norm, true);
       });
     }
     if (useAccBtn) {
       useAccBtn.addEventListener('click', () => {
         const acc = readAccentHex();
-        if (acc) updateDlgColor(acc, false);
+        if (acc) updateDlgBg(acc, false);
       });
     }
+    if (fgSmartBtn) {
+      fgSmartBtn.addEventListener('click', () => updateDlgFg(smartFgForBg(state.draftBg), false));
+    }
+    if (fgAccBtn) {
+      fgAccBtn.addEventListener('click', () => {
+        const acc = readAccentHex();
+        if (acc) updateDlgFg(acc, false);
+      });
+    }
+    document.querySelectorAll('[data-fg-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => updateDlgFg(btn.dataset.fgPreset, false));
+    });
     if (delBtn) {
       delBtn.addEventListener('click', () => {
         const idx = state.customIcons.findIndex((it) => it.id === state.editingId);
         if (idx < 0) { closeCustomDlg(); return; }
         const removed = state.customIcons.splice(idx, 1)[0];
-        if (state.iconBg === removed.bg) state.iconBg = DEFAULT_BG;
+        if (state.iconBg === removed.bg && state.iconFg === (removed.fg || DEFAULT_FG)) {
+          state.iconBg = DEFAULT_BG;
+          state.iconFg = DEFAULT_FG;
+        }
         saveLocal();
         closeCustomDlg();
         syncIconUI();
         showToast(tr('settings.icon.deleted_toast', { name: removed.name }));
-        persistServer({ iconBg: state.iconBg, customIcons: state.customIcons });
+        persistServer(withIconFrames({ iconBg: state.iconBg, iconFg: state.iconFg, customIcons: state.customIcons }));
       });
     }
     if (saveBtn) {
       saveBtn.addEventListener('click', () => {
-        const norm = normHex(hexInp ? hexInp.value : state.draftBg);
-        if (!norm) {
-          setDlgWarn(tr('settings.icon.err_hex'));
+        const normBg = normHex(hexInp ? hexInp.value : state.draftBg);
+        if (!normBg) {
+          showToast(tr('settings.icon.err_hex'));
           if (hexInp) hexInp.focus();
           return;
         }
-        const name = trimName(nameInp ? nameInp.value : '', norm);
+        const normFg = normHex(fgHexInp ? fgHexInp.value : state.draftFg);
+        if (!normFg) {
+          showToast(tr('settings.icon.err_hex'));
+          if (fgHexInp) fgHexInp.focus();
+          return;
+        }
+        const name = trimName(nameInp ? nameInp.value : '', normBg);
         if (state.editingId) {
           const hit = state.customIcons.find((it) => it.id === state.editingId);
           if (hit) {
             hit.name = name;
-            hit.bg = norm;
+            hit.bg = normBg;
+            hit.fg = normFg;
           }
         } else {
           if (state.customIcons.length >= MAX_CUSTOM) {
-            setDlgWarn(tr('settings.icon.err_limit'));
+            showToast(tr('settings.icon.err_limit'));
             return;
           }
           state.customIcons.push({
             id: 'ic_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
             name,
-            bg: norm
+            bg: normBg,
+            fg: normFg
           });
         }
-        state.iconBg = norm;
+        state.iconBg = normBg;
+        state.iconFg = normFg;
         saveLocal();
         closeCustomDlg();
         syncIconUI();
         showToast(tr('settings.icon.saved_toast', { name }));
-        persistServer({ iconBg: state.iconBg, customIcons: state.customIcons });
+        persistServer(withIconFrames({ iconBg: state.iconBg, iconFg: state.iconFg, customIcons: state.customIcons }));
       });
     }
     if (nameInp) {
@@ -599,24 +793,36 @@
 
     const fgImg = new Image();
     fgImg.onload = () => {
-      const w = 152;
-      const h = Math.round(w * (fgImg.height / fgImg.width));
+      fgW = 152;
+      fgH = Math.round(fgW * (fgImg.height / fgImg.width));
       const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
+      c.width = fgW;
+      c.height = fgH;
       const ctx = c.getContext('2d');
-      if (ctx) ctx.drawImage(fgImg, 0, 0, w, h);
+      if (ctx) {
+        ctx.drawImage(fgImg, 0, 0, fgW, fgH);
+        const data = ctx.getImageData(0, 0, fgW, fgH).data;
+        const len = fgW * fgH;
+        fgSrcLum = new Float32Array(len);
+        fgSrcAlpha = new Uint8ClampedArray(len);
+        for (let p = 0; p < len; p++) {
+          const o = p * 4;
+          fgSrcAlpha[p] = data[o + 3];
+          fgSrcLum[p] = (0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]) / 255;
+        }
+      }
       fgSrcCanvas = c;
       spriteCache.clear();
       faviconCache.clear();
       syncIconUI();
+      maybeHealIconFile();
     };
     fgImg.src = STAG_FG_DATA;
 
     pullServer();
 
     window.addEventListener('storage', (e) => {
-      if (e.key === ICON_BG_KEY || e.key === CUSTOM_ICONS_KEY) {
+      if (e.key === ICON_BG_KEY || e.key === ICON_FG_KEY || e.key === CUSTOM_ICONS_KEY) {
         loadLocal();
         syncIconUI();
       }
@@ -630,7 +836,8 @@
   window.QAppIcon = {
     refresh: syncIconUI,
     pull: pullServer,
-    getBg: () => state.iconBg
+    getBg: () => state.iconBg,
+    getFg: () => state.iconFg
   };
 
   if (document.readyState === 'loading') {

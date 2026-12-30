@@ -95,49 +95,10 @@ func applyWindowIconEx(hwnd uintptr, exePath string, refreshFrame bool) bool {
 	if hwnd == 0 {
 		return false
 	}
-	// 目标模块：优先用 exe 路径（Windows 绿色版可能是被复制到别处运行），
-	// 为空则退化为当前进程模块句柄。
-	var hInst uintptr
-	if exePath != "" {
-		p, err := syscall.UTF16PtrFromString(exePath)
-		if err == nil {
-			hInst, _, _ = procGetModuleHandle.Call(uintptr(unsafe.Pointer(p)))
-		}
-	}
-	if hInst == 0 {
-		hInst, _, _ = procGetModuleHandle.Call(0)
-	}
-	if hInst == 0 {
-		return false
-	}
-
-	// 资源 ID = 1（app.rc 中定义的主图标）。MAKEINTRESOURCE(1) 即低 16 位为 1 的指针。
-	const appIconResID = 1
-
-	// 大图标：Alt+Tab、任务栏
-	cxBig, _, _ := procGetMetrics.Call(smCXIcon)
-	cyBig, _, _ := procGetMetrics.Call(smCYIcon)
-	hBig, _, _ := procLoadImage.Call(
-		hInst,
-		appIconResID,
-		imageIcon,
-		cxBig, cyBig,
-		lrShared,
-	)
+	hBig, hSm := currentWindowIconHandles(exePath)
 	if hBig != 0 {
 		procSendMessage.Call(hwnd, wmSetIcon, iconBig, hBig)
 	}
-
-	// 小图标：标题栏左上角
-	cxSm, _, _ := procGetMetrics.Call(smCXSmIcon)
-	cySm, _, _ := procGetMetrics.Call(smCYSmIcon)
-	hSm, _, _ := procLoadImage.Call(
-		hInst,
-		appIconResID,
-		imageIcon,
-		cxSm, cySm,
-		lrShared,
-	)
 	if hSm != 0 {
 		procSendMessage.Call(hwnd, wmSetIcon, iconSmall, hSm)
 	}

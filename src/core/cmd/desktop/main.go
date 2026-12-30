@@ -486,6 +486,20 @@ func main() {
 	if !bootPrepped {
 		applyWindowIcon(hwnd, selfExePath())
 	}
+	if _, _, initIconPath, ready := api.EffectiveIconState(); ready && initIconPath != "" {
+		syncAllWindowsIcon(hwnd, selfExePath(), initIconPath)
+	} else {
+		setActiveWindowIconPath("")
+	}
+	iconCh := api.SubscribeIcon()
+	defer api.UnsubscribeIcon(iconCh)
+	go func() {
+		exe := selfExePath()
+		for ev := range iconCh {
+			syncAllWindowsIcon(hwnd, exe, ev.Path)
+			syncOwnedShortcuts(exe, ev.Path)
+		}
+	}()
 	themeCh := api.SubscribeTheme()
 	defer api.UnsubscribeTheme(themeCh)
 	go func() {

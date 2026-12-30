@@ -34,11 +34,12 @@ const (
 	defaultFlowBytesBudget int64 = 512 * 1024 * 1024
 )
 
-// CustomIconItem 是用户保存的自定义灵鹿图标底色项。
+// CustomIconItem 是用户保存的自定义应用图标配色项（底色 + 图标主体色）。
 type CustomIconItem struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Bg   string `json:"bg"`
+	Fg   string `json:"fg,omitempty"`
 }
 
 // Config 是运行时可调整的代理配置。
@@ -52,7 +53,8 @@ type Config struct {
 	EffectiveTheme string `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
 	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
 	IconBg         string `json:"iconBg,omitempty"`         // 灵鹿图标底色 #rrggbb（空=默认瓷白 #ffffff）
-	CustomIcons    []CustomIconItem `json:"customIcons,omitempty"` // 用户命名的自定义图标底色（上限 24）
+	IconFg         string `json:"iconFg,omitempty"`         // 灵鹿图标主体色 #rrggbb（空=默认瓷白 #ffffff）
+	CustomIcons    []CustomIconItem `json:"customIcons,omitempty"` // 用户命名的自定义图标配色（上限 24）
 	Locale         string `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
 	Capturing      bool   `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
 
@@ -768,6 +770,9 @@ func (a *Server) loadConfig() {
 	}
 	if norm, ok := NormalizeAccentHex(saved.IconBg); ok {
 		a.cfg.IconBg = norm
+	}
+	if norm, ok := NormalizeAccentHex(saved.IconFg); ok && norm != DefaultIconFgHex {
+		a.cfg.IconFg = norm
 	}
 	if len(saved.CustomIcons) > 0 {
 		a.cfg.CustomIcons = sanitizeCustomIcons(saved.CustomIcons)

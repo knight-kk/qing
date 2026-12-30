@@ -253,12 +253,15 @@ func TestThemeIconBgAndCustomIcons(t *testing.T) {
 	if out["iconBg"] != DefaultIconBgHex {
 		t.Fatalf("fresh iconBg = %v, want %s", out["iconBg"], DefaultIconBgHex)
 	}
+	if out["iconFg"] != DefaultIconFgHex {
+		t.Fatalf("fresh iconFg = %v, want %s", out["iconFg"], DefaultIconFgHex)
+	}
 	if arr, ok := out["customIcons"].([]any); !ok || len(arr) != 0 {
 		t.Fatalf("fresh customIcons = %#v, want empty array", out["customIcons"])
 	}
 
-	// 2. 局部更新 iconBg + customIcons：不应影响 theme/accent，且超长名称自动截断到 12 字
-	body := `{"iconBg":"#0F2540","customIcons":[{"id":"c1","name":"深海蓝非常非常非常长名字测试","bg":"#0f2540"},{"id":"c1","name":" ","bg":"#38B"}]}`
+	// 2. 局部更新 iconBg + iconFg + customIcons：不应影响 theme/accent，超长名称截断到 12 字，#ffffff fg 省略归一化
+	body := `{"iconBg":"#0F2540","iconFg":"#38B","customIcons":[{"id":"c1","name":"深海蓝非常非常非常长名字测试","bg":"#0f2540","fg":"#1E293B"},{"id":"c1","name":" ","bg":"#38B","fg":"#ffffff"}]}`
 	req = httptest.NewRequest(http.MethodPost, "/api/theme", bytes.NewBufferString(body))
 	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("Content-Type", "application/json")
@@ -270,18 +273,22 @@ func TestThemeIconBgAndCustomIcons(t *testing.T) {
 	var resp struct {
 		OK          bool             `json:"ok"`
 		IconBg      string           `json:"iconBg"`
+		IconFg      string           `json:"iconFg"`
 		CustomIcons []CustomIconItem `json:"customIcons"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode resp: %v", err)
 	}
-	if !resp.OK || resp.IconBg != "#0f2540" || len(resp.CustomIcons) != 2 {
+	if !resp.OK || resp.IconBg != "#0f2540" || resp.IconFg != "#3388bb" || len(resp.CustomIcons) != 2 {
 		t.Fatalf("unexpected resp: %+v", resp)
 	}
 	if len([]rune(resp.CustomIcons[0].Name)) != maxIconNameRunes {
 		t.Fatalf("expected truncated name len %d, got %q", maxIconNameRunes, resp.CustomIcons[0].Name)
 	}
-	if resp.CustomIcons[1].ID != "c1_2" || resp.CustomIcons[1].Bg != "#3388bb" || resp.CustomIcons[1].Name != "#3388BB" {
+	if resp.CustomIcons[0].Fg != "#1e293b" {
+		t.Fatalf("expected first item fg #1e293b, got %q", resp.CustomIcons[0].Fg)
+	}
+	if resp.CustomIcons[1].ID != "c1_2" || resp.CustomIcons[1].Bg != "#3388bb" || resp.CustomIcons[1].Fg != "" || resp.CustomIcons[1].Name != "#3388BB" {
 		t.Fatalf("unexpected second item: %+v", resp.CustomIcons[1])
 	}
 
@@ -293,6 +300,22 @@ func TestThemeIconBgAndCustomIcons(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid iconBg status = %d, want 400", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/theme", bytes.NewBufferString(`{"iconFg":"nope"}`))
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid iconFg status = %d, want 400", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/theme", bytes.NewBufferString(`{"customIcons":[{"id":"bad","name":"x","bg":"#112233","fg":"not-hex"}]}`))
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid item fg status = %d, want 400", rec.Code)
 	}
 	many := make([]CustomIconItem, maxCustomIcons+1)
 	for i := range many {
@@ -310,21 +333,21 @@ func TestThemeIconBgAndCustomIcons(t *testing.T) {
 
 	// 4. 重启回读持久化状态
 	srv2 := newConfigServerIn(t, dir)
-	bg2, items2 := srv2.iconState()
-	if bg2 != "#0f2540" || len(items2) != 2 {
-		t.Fatalf("reloaded iconState = (%q, %+v)", bg2, items2)
+	bg2, fg2, items2 := srv2.iconState()
+	if bg2 != "#0f2540" || fg2 != "#3388bb" || len(items2) != 2 || items2[0].Fg != "#1e293b" {
+		t.Fatalf("reloaded iconState = (%q, %q, %+v)", bg2, fg2, items2)
 	}
 
-	// 5. 空字符串恢复默认瓷白
-	req = httptest.NewRequest(http.MethodPost, "/api/theme", bytes.NewBufferString(`{"iconBg":""}`))
+	// 5. 空字符串恢复默认双瓷白
+	req = httptest.NewRequest(http.MethodPost, "/api/theme", bytes.NewBufferString(`{"iconBg":"","iconFg":""}`))
 	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	srv2.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("reset iconBg status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("reset iconBg/iconFg status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if bg3, _ := srv2.iconState(); bg3 != DefaultIconBgHex {
-		t.Fatalf("reset iconBg = %q, want %s", bg3, DefaultIconBgHex)
+	if bg3, fg3, _ := srv2.iconState(); bg3 != DefaultIconBgHex || fg3 != DefaultIconFgHex {
+		t.Fatalf("reset iconState = (%q, %q), want (%s, %s)", bg3, fg3, DefaultIconBgHex, DefaultIconFgHex)
 	}
 }

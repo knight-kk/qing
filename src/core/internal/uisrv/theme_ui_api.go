@@ -335,6 +335,7 @@ const (
 	// LegacyAccentHex 是历史版本默认强调色（琥珀黄），用于老用户无感保留。
 	LegacyAccentHex  = "#fcb334"
 	DefaultIconBgHex = "#ffffff"
+	DefaultIconFgHex = "#ffffff"
 	maxCustomIcons   = 24
 	maxIconNameRunes = 12
 )
@@ -374,10 +375,15 @@ func sanitizeCustomIcons(raw []CustomIconItem) []CustomIconItem {
 			id = base + "_" + strconv.Itoa(n)
 		}
 		seen[id] = struct{}{}
+		fg := ""
+		if normFg, ok := NormalizeAccentHex(it.Fg); ok && normFg != DefaultIconFgHex {
+			fg = normFg
+		}
 		out = append(out, CustomIconItem{
 			ID:   id,
 			Name: trimIconName(it.Name, norm),
 			Bg:   norm,
+			Fg:   fg,
 		})
 	}
 	return out
@@ -393,6 +399,16 @@ func validateCustomIcons(raw []CustomIconItem) ([]CustomIconItem, string, string
 		norm, ok := NormalizeAccentHex(it.Bg)
 		if !ok {
 			return nil, "INVALID_ICON_BG", "invalid icon background color"
+		}
+		fg := ""
+		if rawFg := strings.TrimSpace(it.Fg); rawFg != "" {
+			normFg, ok := NormalizeAccentHex(rawFg)
+			if !ok {
+				return nil, "INVALID_ICON_FG", "invalid icon foreground color"
+			}
+			if normFg != DefaultIconFgHex {
+				fg = normFg
+			}
 		}
 		id := strings.TrimSpace(it.ID)
 		if id == "" {
@@ -410,21 +426,26 @@ func validateCustomIcons(raw []CustomIconItem) ([]CustomIconItem, string, string
 			ID:   id,
 			Name: trimIconName(it.Name, norm),
 			Bg:   norm,
+			Fg:   fg,
 		})
 	}
 	return out, "", ""
 }
 
-func (a *Server) iconState() (string, []CustomIconItem) {
+func (a *Server) iconState() (string, string, []CustomIconItem) {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
 	bg := DefaultIconBgHex
 	if norm, ok := NormalizeAccentHex(a.cfg.IconBg); ok {
 		bg = norm
 	}
+	fg := DefaultIconFgHex
+	if norm, ok := NormalizeAccentHex(a.cfg.IconFg); ok {
+		fg = norm
+	}
 	items := make([]CustomIconItem, len(a.cfg.CustomIcons))
 	copy(items, a.cfg.CustomIcons)
-	return bg, items
+	return bg, fg, items
 }
 
 // NormalizeAccentHex 把 #rgb / #rrggbb（允许省略 #）规范化为小写 #rrggbb。
@@ -720,7 +741,8 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			effective = ResolveThemeMode(mode)
 		}
 		accent, explicit, legacy := a.accentSSRState()
-		iconBg, customIcons := a.iconState()
+		iconBg, iconFg, customIcons := a.iconState()
+		_, _, _, iconFileReady := a.EffectiveIconState()
 		// 兼容老前端：theme 始终是实际生效的明暗值
 		writeJSON(w, 200, map[string]any{
 			"theme":          effective,
@@ -729,6 +751,8 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			"accentExplicit": explicit,
 			"legacyConfig":   legacy,
 			"iconBg":         iconBg,
+			"iconFg":         iconFg,
+			"iconFileReady":  iconFileReady,
 			"customIcons":    customIcons,
 		})
 	case http.MethodPost:
@@ -737,7 +761,9 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			Mode        *string           `json:"mode"`        // 用户模式（dark|light|system），可选
 			Accent      *string           `json:"accent"`      // 强调色 #rgb/#rrggbb，可选（局部更新）
 			IconBg      *string           `json:"iconBg"`      // 灵鹿图标底色 #rgb/#rrggbb，可选（空字符串恢复默认瓷白）
-			CustomIcons *[]CustomIconItem `json:"customIcons"` // 用户保存的自定义图标底色列表，可选
+			IconFg      *string           `json:"iconFg"`      // 灵鹿图标主体色 #rgb/#rrggbb，可选（空字符串恢复默认瓷白）
+			IconFrames  []string          `json:"iconFrames"`  // 可选：正方形 PNG 帧（用于生成本地多尺寸 .ico 同步窗口与快捷方式）
+			CustomIcons *[]CustomIconItem `json:"customIcons"` // 用户保存的自定义图标配色列表，可选
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, i18n.ErrorPayload(a.RequestLocale(r), "INVALID_JSON", i18n.KeyErrInvalidJson))
@@ -746,6 +772,7 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 		hasThemeUpdate := in.Mode != nil || in.Theme != nil
 		hasAccentUpdate := in.Accent != nil
 		hasIconBgUpdate := in.IconBg != nil
+		hasIconFgUpdate := in.IconFg != nil
 		hasCustomIconsUpdate := in.CustomIcons != nil
 		var nextAccent string
 		if hasAccentUpdate {
@@ -768,6 +795,20 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				nextIconBg = norm
+			}
+		}
+		var nextIconFg string
+		if hasIconFgUpdate {
+			rawFg := strings.TrimSpace(*in.IconFg)
+			if rawFg == "" {
+				nextIconFg = DefaultIconFgHex
+			} else {
+				norm, ok := NormalizeAccentHex(rawFg)
+				if !ok {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": "INVALID_ICON_FG", "error": "invalid icon foreground color"})
+					return
+				}
+				nextIconFg = norm
 			}
 		}
 		var nextCustomIcons []CustomIconItem
@@ -825,19 +866,43 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 				a.cfg.IconBg = nextIconBg
 			}
 		}
+		if hasIconFgUpdate {
+			if nextIconFg == DefaultIconFgHex {
+				a.cfg.IconFg = ""
+			} else {
+				a.cfg.IconFg = nextIconFg
+			}
+		}
 		if hasCustomIconsUpdate {
 			a.cfg.CustomIcons = nextCustomIcons
 		}
 		a.cfgMu.Unlock()
-		if hasThemeUpdate || hasAccentUpdate || hasIconBgUpdate || hasCustomIconsUpdate {
+		if hasThemeUpdate || hasAccentUpdate || hasIconBgUpdate || hasIconFgUpdate || hasCustomIconsUpdate {
 			a.saveConfig()
 		}
 		if hasThemeUpdate {
 			// 通知桌面端立即同步窗口边框（替代轮询）
 			a.notifyTheme(effective)
 		}
+		if hasIconBgUpdate || hasIconFgUpdate || len(in.IconFrames) > 0 {
+			curBg, curFg, curPath, _ := a.EffectiveIconState()
+			if curBg == DefaultIconBgHex && curFg == DefaultIconFgHex {
+				cleanupStaleIconFiles(a.iconsDir(), "")
+				a.notifyIcon(IconEvent{Bg: DefaultIconBgHex, Fg: DefaultIconFgHex, Path: ""})
+			} else if len(in.IconFrames) > 0 {
+				icoPath, err := a.writeCustomIconFile(curBg, curFg, in.IconFrames)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": "INVALID_ICON_FRAMES", "error": err.Error()})
+					return
+				}
+				a.notifyIcon(IconEvent{Bg: curBg, Fg: curFg, Path: icoPath})
+			} else if curPath != "" {
+				a.notifyIcon(IconEvent{Bg: curBg, Fg: curFg, Path: curPath})
+			}
+		}
 		accent, explicit, legacy := a.accentSSRState()
-		iconBg, customIcons := a.iconState()
+		iconBg, iconFg, customIcons := a.iconState()
+		_, _, _, iconFileReady := a.EffectiveIconState()
 		writeJSON(w, 200, map[string]any{
 			"ok":             true,
 			"theme":          effective,
@@ -846,6 +911,8 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			"accentExplicit": explicit,
 			"legacyConfig":   legacy,
 			"iconBg":         iconBg,
+			"iconFg":         iconFg,
+			"iconFileReady":  iconFileReady,
 			"customIcons":    customIcons,
 		})
 	default:

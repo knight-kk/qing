@@ -53,6 +53,12 @@
   "desktop.settings.hcc_pwd_ph": {
     "desc": "按域名证书口令占位"
   },
+  "desktop.settings.icon.cur_bg_fg": {
+    "desc": "当前选中图标同时自定义底色与主体色时的标签文案"
+  },
+  "desktop.settings.icon.cur_bg_only": {
+    "desc": "当前选中图标仅自定义底色（主体色为瓷白）时的标签文案"
+  },
   "desktop.settings.icon.custom_btn": {
     "desc": "添加自定义图标底色卡片标签"
   },
@@ -80,6 +86,9 @@
   "desktop.settings.icon.dlg_edit": {
     "desc": "编辑自定义图标底色弹窗标题"
   },
+  "desktop.settings.icon.dlg_note": {
+    "desc": "应用图标自定义配色弹窗底部多端生效范围说明"
+  },
   "desktop.settings.icon.edit_aria": {
     "desc": "编辑已保存自定义图标底色按钮无障碍标签"
   },
@@ -92,8 +101,32 @@
   "desktop.settings.icon.err_save": {
     "desc": "保存图标底色配置失败提示"
   },
+  "desktop.settings.icon.fg_accent": {
+    "desc": "应用图标自定义配色弹窗中主体色跟随当前主题色快捷预设"
+  },
+  "desktop.settings.icon.fg_black": {
+    "desc": "应用图标自定义配色弹窗中主体色曜黑快捷预设"
+  },
+  "desktop.settings.icon.fg_presets_aria": {
+    "desc": "应用图标自定义配色弹窗中主体色快捷预设按钮组无障碍标签"
+  },
+  "desktop.settings.icon.fg_smart": {
+    "desc": "应用图标自定义配色弹窗中根据底色亮度自动选取高对比主体色的按钮"
+  },
+  "desktop.settings.icon.fg_white": {
+    "desc": "应用图标自定义配色弹窗中主体色瓷白快捷预设"
+  },
   "desktop.settings.icon.field_bg": {
     "desc": "自定义图标底色弹窗的底色字段标签"
+  },
+  "desktop.settings.icon.field_bg_aria": {
+    "desc": "应用图标自定义配色弹窗中底色取色器的无障碍标签"
+  },
+  "desktop.settings.icon.field_fg": {
+    "desc": "应用图标自定义配色弹窗中主体色取色项标签"
+  },
+  "desktop.settings.icon.field_fg_aria": {
+    "desc": "应用图标自定义配色弹窗中主体色取色器的无障碍标签"
   },
   "desktop.settings.icon.field_name": {
     "desc": "自定义图标底色弹窗的名称字段标签"
@@ -124,6 +157,9 @@
   },
   "desktop.settings.icon.saved_toast": {
     "desc": "保存并应用图标底色后的轻提示"
+  },
+  "desktop.settings.icon.tile_title": {
+    "desc": "图标配色卡片悬停提示文案"
   },
   "desktop.settings.icon.tip_android_qs": {
     "desc": "Android QS 磁贴单色预览提示"
