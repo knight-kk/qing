@@ -779,6 +779,12 @@
   "desktop.htmlui.set_ai_inflight_queue": {
     "desc": "index.html static UI: Queue (Recommended)"
   },
+  "desktop.htmlui.set_ai_inflight_queue_short": {
+    "desc": "排队等待",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.htmlui.set_ai_inflight_title": {
     "desc": "index.html static UI: Send While Generating"
   },
@@ -1127,11 +1133,23 @@
   "desktop.htmlui.set_layout_h": {
     "desc": "index.html static UI: Horizontal (List Left / Detail Right)"
   },
+  "desktop.htmlui.set_layout_h_short": {
+    "desc": "水平",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.htmlui.set_layout_title": {
     "desc": "index.html static UI: Layout"
   },
   "desktop.htmlui.set_layout_v": {
     "desc": "index.html static UI: Vertical (List Top / Detail Bottom)"
+  },
+  "desktop.htmlui.set_layout_v_short": {
+    "desc": "垂直",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.htmlui.set_legacy_tls_desc": {
     "desc": "index.html static UI: Allows connecting to legacy upstream servers that only suppo"
@@ -1271,8 +1289,20 @@
   "desktop.htmlui.set_surface_title": {
     "desc": "index.html static UI: Surface Style"
   },
+  "desktop.htmlui.set_sysproxy_http_short": {
+    "desc": "HTTP",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.htmlui.set_sysproxy_socks": {
     "desc": "index.html static UI: SOCKS (SOCKS5 Proxy)"
+  },
+  "desktop.htmlui.set_sysproxy_socks_short": {
+    "desc": "SOCKS5",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.htmlui.set_sysproxy_type_desc": {
     "desc": "index.html static UI: Proxy protocol written to the OS when toggling System Proxy."

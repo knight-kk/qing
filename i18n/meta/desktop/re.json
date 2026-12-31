@@ -650,6 +650,12 @@
       "web"
     ]
   },
+  "desktop.re.part_toggle_lbl": {
+    "desc": "启用此项",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.re.paste": {
     "desc": "rules_rewrite_editor: 粘贴",
     "platforms": [

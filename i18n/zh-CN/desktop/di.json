@@ -35,6 +35,7 @@
   "desktop.di.omit_bin_type": "该响应类型不保留内存副本；完整字节在落盘文件里（无「另存为」入口 = 落盘失败或文件已被清理）。",
   "desktop.di.omit_evicted": "原始正文文件已被目录总量上限清理。",
   "desktop.di.omit_evicted_short": "（原始正文文件已被清理）",
+  "desktop.di.omit_large_binary_short": "（大体积二进制下载，已跳过正文缓存）",
   "desktop.di.omit_large_short": "（响应体过大，未保留内存副本）",
   "desktop.di.omit_spool_fail": "完整正文落盘失败（磁盘满或目录不可写）。",
   "desktop.di.omit_spool_short": "（正文落盘失败，未保留内存副本）",

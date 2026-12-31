@@ -128,6 +128,24 @@
   "desktop.df.kv_copy_view": {
     "desc": "数值查看浮层顶栏复制按钮悬停提示"
   },
+  "desktop.df.kv_deep_fmt": {
+    "desc": "JSON deep format action label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_deep_fmt_tip": {
+    "desc": "Tooltip for JSON deep format button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_deep_short": {
+    "desc": "Compact toolbar button label for deep format",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.df.kv_empty": {
     "desc": "数值查看浮层在字段值为空时的占位提示"
   },
@@ -146,11 +164,71 @@
   "desktop.df.kv_fmt_toggle": {
     "desc": "数值查看浮层标题栏：切换 JSON/XML 格式化与压缩"
   },
+  "desktop.df.kv_json_bigint": {
+    "desc": "Warning badge when large integers are preserved losslessly",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_bigint_tip": {
+    "desc": "Tooltip showing sample large integer literals preserved losslessly",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_deep_capped": {
+    "desc": "Status badge when deep expansion hit recursion limit",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_deep_none": {
+    "desc": "Status badge when deep format found no nested JSON string",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_deep_ok": {
+    "desc": "Status badge showing deep-expanded JSON count and layers",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_err": {
+    "desc": "JSON syntax error with line and column",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_too_large": {
+    "desc": "Status note when text exceeds 1MB validation/deep-format limit",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_json_valid": {
+    "desc": "Status badge when JSON is valid",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.df.kv_key_prefix": {
     "desc": "数值查看浮层打开键名列时的标题格式"
   },
   "desktop.df.kv_large_clip": {
     "desc": "数值查看浮层超大内容截断预览提示"
+  },
+  "desktop.df.kv_no_escape": {
+    "desc": "Message when no escape sequence is found",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_reset_raw": {
+    "desc": "Action to restore original text in KV overlay",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.df.kv_resize_h_tip": {
     "desc": "数值查看浮层底边拖拽悬停提示",
@@ -175,6 +253,30 @@
   },
   "desktop.df.kv_save_file": {
     "desc": "数值查看浮层顶栏保存按钮悬停提示"
+  },
+  "desktop.df.kv_unesc_count": {
+    "desc": "Status badge showing applied unescape step count",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_unesc_short": {
+    "desc": "Compact toolbar button label for unescape",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_unesc_step": {
+    "desc": "Menu item label for single-layer unescape",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.df.kv_unesc_tip": {
+    "desc": "Tooltip for single-layer unescape button",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.df.kv_viewer_aria": {
     "desc": "键值单元格数值查看浮层无障碍标签"

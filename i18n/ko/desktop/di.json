@@ -35,6 +35,7 @@
   "desktop.di.omit_bin_type": "이 응답 유형은 메모리에 유지되지 않습니다(디스크 저장).",
   "desktop.di.omit_evicted": "원본 본문 파일이 디렉터리 용량 한도로 정리됨.",
   "desktop.di.omit_evicted_short": "(원본 본문 파일이 정리됨)",
+  "desktop.di.omit_large_binary_short": "(대용량 바이너리 다운로드, 본문 캐시 생략)",
   "desktop.di.omit_large_short": "(응답 본문이 너무 커서 메모리 미유지)",
   "desktop.di.omit_spool_fail": "전체 본문 디스크 저장 실패.",
   "desktop.di.omit_spool_short": "(저장 실패, 메모리 미유지)",

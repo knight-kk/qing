@@ -111,6 +111,7 @@
   "desktop.re.part_hdr": "{side}头",
   "desktop.re.part_line": "{side}行",
   "desktop.re.part_off": "此项重写未启用",
+  "desktop.re.part_toggle_lbl": "启用此项",
   "desktop.re.paste": "粘贴",
   "desktop.re.paste_hdr_tip": "从剪贴板粘贴（支持 Name: Value 多行文本与 JSON 对象）",
   "desktop.re.pasted_n_hdr": "已粘贴 {n} 条{side}头",

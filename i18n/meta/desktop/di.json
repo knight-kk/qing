@@ -215,6 +215,12 @@
       "web"
     ]
   },
+  "desktop.di.omit_large_binary_short": {
+    "desc": "（大体积二进制下载，已跳过正文缓存）",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.di.omit_large_short": {
     "desc": "Group 2E-2: （响应体过大，未保留内存副本）",
     "platforms": [

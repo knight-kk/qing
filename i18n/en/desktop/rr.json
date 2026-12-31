@@ -76,6 +76,7 @@
   "desktop.rr.truncated": "Truncated",
   "desktop.rr.truncated_tip": "Response exceeds 16 MiB limit; truncated",
   "desktop.rr.v_decoded": "Decoded",
+  "desktop.rr.v_download": "File",
   "desktop.rr.v_form": "Form",
   "desktop.rr.v_image": "Image",
   "desktop.rr.v_multipart": "Multipart",

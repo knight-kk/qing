@@ -1,0 +1,200 @@
+{
+  "desktop.dl.badge_cached": {
+    "desc": "已完整缓存",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.badge_range": {
+    "desc": "206 分段下载",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.badge_skipped": {
+    "desc": "已跳过大文件缓存",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.badge_uncached": {
+    "desc": "未缓存正文",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.cache_chunk_complete": {
+    "desc": "当前分片已缓存，完整文件请使用下载链接或完整下载 cURL 获取",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.cache_complete": {
+    "desc": "已完整缓存，可直接另存为本地文件",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.cache_skipped_head": {
+    "desc": "大体积二进制下载，已跳过全量落盘（保留前 {kept} 供 Hex 查看，不影响真实下载）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.cache_skipped_nohead": {
+    "desc": "大体积二进制下载，已跳过正文缓存（不影响真实下载）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.cache_uncached": {
+    "desc": "未保留完整正文，请使用下载链接或完整下载 cURL 获取",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.chunk_span": {
+    "desc": "{start} - {end}（本片 {chunk} / 总计 {total}）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.chunk_span_nototal": {
+    "desc": "{start} - {end}（本片 {chunk}）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_curl": {
+    "desc": "已复制完整下载 cURL",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_curl_head": {
+    "desc": "已复制完整下载 cURL（已自动将 HEAD 转为 GET）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_curl_range": {
+    "desc": "已复制完整下载 cURL（已自动剔除 Range 分片头）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_url": {
+    "desc": "已复制下载链接",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_url_auth_hint": {
+    "desc": "已复制下载链接（含签名或鉴权头，若直接下载 403 请改用完整下载 cURL）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copied_url_range_hint": {
+    "desc": "已复制下载链接（分段请求如需自动剔除 Range 头，请用完整下载 cURL）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copy_curl_btn": {
+    "desc": "复制完整下载 cURL",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.copy_url_btn": {
+    "desc": "复制下载链接",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.field_cache": {
+    "desc": "缓存状态",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.field_chunk": {
+    "desc": "当前分片",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.field_size": {
+    "desc": "文件大小",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.field_type": {
+    "desc": "内容类型",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.field_url": {
+    "desc": "下载链接",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.hex_head_note": {
+    "desc": "仅保留前 {kept} 文件头（完整大小 {total}）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.save_btn": {
+    "desc": "另存为",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.save_chunk_btn": {
+    "desc": "另存为当前分片",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.size_unknown": {
+    "desc": "未知大小",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.tip_auth_sign": {
+    "desc": "链接含签名参数或鉴权头：已原样保留 URL 防止签名失效；若浏览器直下返回 403，请使用「复制完整下载 cURL」。",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.tip_range": {
+    "desc": "分段下载请求：「复制完整下载 cURL」会自动剔除 Range/If-Range 等分片头以拉取完整文件。",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.tip_url_range": {
+    "desc": "检测到 URL 查询参数含分片字段：为避免破坏签名，复制链接时保持原样不变。",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.view_hex_btn": {
+    "desc": "查看 Hex",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.dl.view_hex_head_btn": {
+    "desc": "查看 Hex 文件头",
+    "platforms": [
+      "web"
+    ]
+  }
+}

@@ -35,6 +35,7 @@
   "desktop.di.omit_bin_type": "Response type not cached in memory; full bytes spooled to disk.",
   "desktop.di.omit_evicted": "Raw body file was pruned by directory quota.",
   "desktop.di.omit_evicted_short": "(Raw body file was pruned)",
+  "desktop.di.omit_large_binary_short": "(Large binary download; body caching skipped)",
   "desktop.di.omit_large_short": "(Response body too large; not kept in memory)",
   "desktop.di.omit_spool_fail": "Failed to spool full body (disk full or unwritable).",
   "desktop.di.omit_spool_short": "(Spool failed; not kept in memory)",

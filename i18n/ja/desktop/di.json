@@ -35,6 +35,7 @@
   "desktop.di.omit_bin_type": "この種別はメモリ非保持（ディスク保存）。",
   "desktop.di.omit_evicted": "元ボディファイルは容量上限で削除されました。",
   "desktop.di.omit_evicted_short": "（元ボディファイルは削除済み）",
+  "desktop.di.omit_large_binary_short": "（大容量バイナリのため本文キャッシュをスキップ）",
   "desktop.di.omit_large_short": "（ボディが大きすぎるためメモリ非保持）",
   "desktop.di.omit_spool_fail": "完全なボディの保存に失敗しました。",
   "desktop.di.omit_spool_short": "（保存失敗・メモリ非保持）",

@@ -76,6 +76,7 @@
   "desktop.rr.truncated": "已截断",
   "desktop.rr.truncated_tip": "响应体超过 16 MiB 上限，已截断展示",
   "desktop.rr.v_decoded": "解码",
+  "desktop.rr.v_download": "文件",
   "desktop.rr.v_form": "表单",
   "desktop.rr.v_image": "图片",
   "desktop.rr.v_multipart": "多段表单",

@@ -111,6 +111,7 @@
   "desktop.re.part_hdr": "{side} 헤더",
   "desktop.re.part_line": "{side} 줄",
   "desktop.re.part_off": "이 리라이트 항목이 비활성화됨",
+  "desktop.re.part_toggle_lbl": "활성화",
   "desktop.re.paste": "붙여넣기",
   "desktop.re.paste_hdr_tip": "클립보드에서 붙여넣기(Name: Value 또는 JSON)",
   "desktop.re.pasted_n_hdr": "{side} 헤더 {n}개 붙여넣음",

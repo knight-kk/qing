@@ -368,6 +368,12 @@
       "web"
     ]
   },
+  "desktop.fcp.wildcard_lbl": {
+    "desc": "通配符",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.fcp.wildcard_off": {
     "desc": "通配符已禁用",
     "platforms": [

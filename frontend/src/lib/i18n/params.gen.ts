@@ -266,9 +266,14 @@ export interface I18nParams {
   'detail.decode_failed_msg': { msg: string | number };
   'detail.hex_truncated': { shown: string | number; total: string | number };
   'df.kv_find_limit': { shown: string | number; total: string | number };
+  'df.kv_json_bigint_tip': { sample: string | number };
+  'df.kv_json_deep_capped': { count: string | number; layers: string | number };
+  'df.kv_json_deep_ok': { count: string | number; layers: string | number };
+  'df.kv_json_err': { col: string | number; line: string | number; msg: string | number };
   'df.kv_key_prefix': { name: string | number };
   'df.kv_large_clip': { shown: string | number };
   'df.kv_save_file': { ext: string | number };
+  'df.kv_unesc_count': { n: string | number };
   'df.load_req_body_fail': { msg: string | number };
   'df.no_match_total': { total: string | number };
   'di.copy_img_fail': { msg: string | number };
@@ -311,6 +316,10 @@ export interface I18nParams {
   'diff.picker_empty_relax_hint': { n: string | number };
   'diff.show_all_lines': { n: string | number };
   'diff.stats_fmt': { add: string | number; del: string | number; hunks: string | number };
+  'dl.cache_skipped_head': { kept: string | number };
+  'dl.chunk_span': { chunk: string | number; end: string | number; start: string | number; total: string | number };
+  'dl.chunk_span_nototal': { chunk: string | number; end: string | number; start: string | number };
+  'dl.hex_head_note': { kept: string | number; total: string | number };
   'dp.rss_count': { n: string | number };
   'dr.bp_diff_lbl_actual': { code: string | number };
   'dr.bp_diff_lbl_draft': { code: string | number };

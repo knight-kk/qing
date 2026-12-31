@@ -62,6 +62,7 @@
   "desktop.fcp.up_strict_tip": "上位プロキシ到達不可（厳格モード）",
   "desktop.fcp.up_unset_tip": "上位プロキシ未有効（左クリックで設定 / 右クリックでメニュー）",
   "desktop.fcp.web_proxy_on": "Web プロキシに切り替えました",
+  "desktop.fcp.wildcard_lbl": "ワイルドカード",
   "desktop.fcp.wildcard_off": "ワイルドカード無効",
   "desktop.fcp.wildcard_on": "ワイルドカード有効"
 }

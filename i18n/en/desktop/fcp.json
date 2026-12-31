@@ -62,6 +62,7 @@
   "desktop.fcp.up_strict_tip": "Upstream unreachable (strict mode)",
   "desktop.fcp.up_unset_tip": "Upstream not enabled (left-click to configure / right-click menu)",
   "desktop.fcp.web_proxy_on": "Switched to Web proxy",
+  "desktop.fcp.wildcard_lbl": "Wildcard",
   "desktop.fcp.wildcard_off": "Wildcards disabled",
   "desktop.fcp.wildcard_on": "Wildcards enabled"
 }

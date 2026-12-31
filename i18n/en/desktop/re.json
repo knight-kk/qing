@@ -111,6 +111,7 @@
   "desktop.re.part_hdr": "{side} Headers",
   "desktop.re.part_line": "{side} Line",
   "desktop.re.part_off": "This rewrite section is disabled",
+  "desktop.re.part_toggle_lbl": "Enable",
   "desktop.re.paste": "Paste",
   "desktop.re.paste_hdr_tip": "Paste from clipboard (Name: Value or JSON)",
   "desktop.re.pasted_n_hdr": "Pasted {n} {side} headers",

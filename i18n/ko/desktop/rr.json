@@ -76,6 +76,7 @@
   "desktop.rr.truncated": "잘림",
   "desktop.rr.truncated_tip": "응답 본문이 16 MiB를 초과하여 잘림",
   "desktop.rr.v_decoded": "디코딩",
+  "desktop.rr.v_download": "파일",
   "desktop.rr.v_form": "폼",
   "desktop.rr.v_image": "이미지",
   "desktop.rr.v_multipart": "멀티파트",

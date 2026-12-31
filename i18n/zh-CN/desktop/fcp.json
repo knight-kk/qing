@@ -62,6 +62,7 @@
   "desktop.fcp.up_strict_tip": "二级代理不可达（严格模式未降级）",
   "desktop.fcp.up_unset_tip": "二级代理未启用（左键设置 / 右键菜单）",
   "desktop.fcp.web_proxy_on": "已切换为 Web 代理",
+  "desktop.fcp.wildcard_lbl": "通配符",
   "desktop.fcp.wildcard_off": "通配符已禁用",
   "desktop.fcp.wildcard_on": "通配符已启用"
 }

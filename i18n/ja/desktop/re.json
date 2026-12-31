@@ -111,6 +111,7 @@
   "desktop.re.part_hdr": "{side}ヘッダー",
   "desktop.re.part_line": "{side}行",
   "desktop.re.part_off": "このリライト項目は無効です",
+  "desktop.re.part_toggle_lbl": "有効",
   "desktop.re.paste": "貼り付け",
   "desktop.re.paste_hdr_tip": "クリップボードから貼付（Name: Value / JSON）",
   "desktop.re.pasted_n_hdr": "{n} 件の{side}ヘッダーを貼付しました",

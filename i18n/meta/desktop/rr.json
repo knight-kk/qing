@@ -461,6 +461,12 @@
       "web"
     ]
   },
+  "desktop.rr.v_download": {
+    "desc": "文件",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.rr.v_form": {
     "desc": "表单",
     "platforms": [

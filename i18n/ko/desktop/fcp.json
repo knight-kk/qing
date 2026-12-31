@@ -62,6 +62,7 @@
   "desktop.fcp.up_strict_tip": "상위 프록시 연결 불가 (엄격 모드)",
   "desktop.fcp.up_unset_tip": "상위 프록시 미사용 (좌클릭 설정 / 우클릭 메뉴)",
   "desktop.fcp.web_proxy_on": "Web 프록시로 전환됨",
+  "desktop.fcp.wildcard_lbl": "와일드카드",
   "desktop.fcp.wildcard_off": "와일드카드 비활성화됨",
   "desktop.fcp.wildcard_on": "와일드카드 활성화됨"
 }
