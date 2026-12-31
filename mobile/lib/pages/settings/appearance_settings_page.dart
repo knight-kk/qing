@@ -602,9 +602,10 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                   ),
                 ],
               ),
+              // 6. 应用图标（暂时回退老鹰图标，先隐藏灵鹿预览卡片，保留资源与词条以便恢复）
+              /*
               const SizedBox(height: 16),
 
-              // 6. 应用图标（置底，诚实说明 Android 静态桌面图标与单色磁贴适配）
               SettingsSectionCard(
                 title: l10n.appearanceIconTitle,
                 children: [
@@ -710,6 +711,7 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                   ),
                 ],
               ),
+              */
             ],
           ),
         );
