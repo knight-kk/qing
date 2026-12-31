@@ -822,6 +822,11 @@ html.mac-shell .ctb-dup-btn {
   border-color: var(--btn-sel-bd);
   color: var(--btn-sel-fg);
 }
+.tp-flag-btn.on:hover {
+  background: var(--btn-sel-bg-hover);
+  border-color: var(--btn-sel-bd);
+  color: var(--btn-sel-fg);
+}
 
 .tp-re-editor-wrap {
   position: relative;
@@ -852,7 +857,7 @@ html.mac-shell .ctb-dup-btn {
   color: transparent;
 }
 .tp-re-hl mark {
-  background: var(--hitbg);
+  background: var(--re-hl-bg);
   color: transparent;
   border-radius: 2px;
 }

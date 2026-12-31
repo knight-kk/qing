@@ -1635,9 +1635,6 @@ var QLIST = (function(){
       _glowStates.delete(tr);
       return;
     }
-    var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-    var elapsed = now - st.startedAt;
-    var remain = committed ? Math.max(30, st.spreadDur - elapsed) : 0;
     var fadeDur = committed ? Math.max(120, Math.round(st.settleDur * 0.92)) : Math.max(110, Math.round(st.settleDur * 0.85));
     var curOp = st.targetAlpha;
     try{
@@ -1650,16 +1647,21 @@ var QLIST = (function(){
         tr.style.setProperty('--ql-r', curR);
       }
     }catch(_e){}
+    // 未选行提交选中时将柔光切至主题选中底色，与行底过渡自然融为一体
+    if(committed && st.kind === 'unselected' && tr.style){
+      tr.style.setProperty('--ql-active-glow', 'var(--tbl-sel-bg)');
+    }
     if(st.animOp){ try{ st.animOp.cancel(); }catch(_e){} }
     var fadeAnim = null;
     try{
+      // delay 必须为 0 且 fill 用 both：cancel 旧动画后若带 delay+forwards，空窗帧会跌回 --ql-op:0 闪露底色再跳回
       fadeAnim = tr.animate(
         [{ '--ql-op': curOp }, { '--ql-op': 0 }],
         {
-          delay: committed ? Math.min(remain * 0.28, 70) : 0,
+          delay: 0,
           duration: fadeDur,
           easing: 'cubic-bezier(0.12, 0.90, 0.24, 1)',
-          fill: 'forwards'
+          fill: 'both'
         }
       );
     }catch(_e){

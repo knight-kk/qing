@@ -129,11 +129,11 @@ function bpBodyPaneHTML(p, d){
   const isForm = p.phase === 'request' && cur === 'form';
   const showTextActs = !!(d.bodyLoaded && !isForm);
   const textActs = showTextActs
-    ? `<button class="re-link${state.bpBodyWrap === false ? ' off' : ''}" id="bpBodyWrap" data-bpact="wrap" type="button" data-tip="${esc(QI18N.t('re.wrap_default_tip'))}">${esc(QI18N.t('ds.word_wrap'))}</button>`
-      + `<button class="re-link" data-bpact="copy" type="button">${esc(QI18N.t('common.copy'))}</button>`
+    ? `<button class="btn sm${state.bpBodyWrap === false ? '' : ' on'}" id="bpBodyWrap" data-bpact="wrap" type="button" aria-pressed="${state.bpBodyWrap === false ? 'false' : 'true'}" data-tip="${esc(QI18N.t('re.wrap_default_tip'))}">${esc(QI18N.t('ds.word_wrap'))}</button>`
+      + `<button class="btn sm" data-bpact="copy" type="button">${esc(QI18N.t('common.copy'))}</button>`
     : '';
   const dlAct = size > 0
-    ? `<button class="re-link" data-bpact="download" data-part="-1" type="button">${esc(QI18N.t('be.download'))}</button>`
+    ? `<button class="btn sm" data-bpact="download" data-part="-1" type="button">${esc(QI18N.t('be.download'))}</button>`
     : '';
   const sel = `<div class="edx-head u-mb8"><select data-qsel class="bpsel" id="bpBodyType">`
     + types.map(t => `<option value="${t[0]}"${cur === t[0] ? ' selected' : ''}>${t[1]}</option>`).join('')
@@ -521,7 +521,8 @@ function bindBpExec(){
     if(act === 'download'){ bpDownloadBody(p, part); return; }
     if(act === 'wrap'){
       state.bpBodyWrap = !(state.bpBodyWrap !== false);
-      btn.classList.toggle('off', !state.bpBodyWrap);
+      btn.classList.toggle('on', state.bpBodyWrap);
+      btn.setAttribute('aria-pressed', state.bpBodyWrap ? 'true' : 'false');
       const ta = document.getElementById('bpBodyEdit');
       if(window.EDX && ta){ EDX.setWrap(ta, state.bpBodyWrap); EDX.focus(ta); }
       return;

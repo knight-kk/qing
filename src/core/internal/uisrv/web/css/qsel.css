@@ -10,7 +10,8 @@ select.qsel-hidden{display:none !important}
   background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);color:var(--fg);
   font:13px/1.35 var(--font-ui);cursor:pointer;box-sizing:border-box;text-align:left;
   transition:border-color var(--m-micro) var(--ease-enter),background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),box-shadow var(--m-micro) var(--ease-enter)}
-.qsel-btn.qsel-btn:hover:not(.is-dis){border-color:var(--hb);background-color:var(--hover)}
+.qsel-btn.qsel-btn:hover:not(.is-dis):not(.on){border-color:var(--hb);background-color:var(--hover)}
+.qsel-btn.qsel-btn.on:hover:not(.is-dis){border-color:var(--accent);background-color:var(--hover)}
 .qsel-btn.qsel-btn:active:not(.is-dis){background-color:var(--btn-press)}
 .qsel-btn.qsel-btn.on,.qsel-btn.qsel-btn:focus-visible{border-color:var(--accent);box-shadow:var(--btn-ring-inset);outline:none}
 /* 紧凑变体：统计工具条 / AI 控件行等高密度区域（24 高） */

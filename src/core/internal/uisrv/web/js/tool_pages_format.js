@@ -8,16 +8,6 @@
   const { t, esc, copy, fmtStat, prefLoad, prefSave, consumePreset,
           bindSeg, syncSeg, enhanceAll, pasteInto, ensureEditorBundle, bindSplits, register } = Q;
 
-  function sortJsonKeys(v) {
-    if (Array.isArray(v)) return v.map(sortJsonKeys);
-    if (v && typeof v === 'object') {
-      const out = {};
-      Object.keys(v).sort().forEach(k => { out[k] = sortJsonKeys(v[k]); });
-      return out;
-    }
-    return v;
-  }
-
   function formatXmlString(xml, indentStr) {
     const cleaned = String(xml || '').replace(/>\s*</g, '><').trim();
     const lines = cleaned.replace(/></g, '>\n<').split('\n');
@@ -67,6 +57,7 @@
       <div class="tp-shell">
         <div class="tp-bar">
           <button class="btn sm primary" id="jsFmt" type="button">${esc(t('tp.format'))}</button>
+          <button class="btn sm" id="jsDeep" type="button" data-tip="${esc(t('df.kv_deep_fmt_tip'))}">${esc(t('df.kv_deep_fmt'))}</button>
           <button class="btn sm" id="jsMin" type="button">${esc(t('tp.minify'))}</button>
           <button class="btn sm" id="jsSort" type="button">${esc(t('tp.sort_keys'))}</button>
           <button class="btn sm" id="jsEsc" type="button">${esc(t('tp.escape'))}</button>
@@ -103,7 +94,7 @@
     let editor = null;
 
     const getIndent = () => indSel.value === 'tab' ? '\t' : Number(indSel.value || 2);
-    const setStatus = (ok, msg) => {
+    const setStatus = (ok, msg, tone) => {
       if (!ok) {
         statusEl.hidden = true;
         errEl.textContent = msg;
@@ -111,9 +102,35 @@
       } else {
         errEl.hidden = true;
         statusEl.hidden = !msg;
-        statusEl.className = 'tp-badge ok';
+        statusEl.className = 'tp-badge ' + (tone || 'ok');
         statusEl.textContent = msg;
       }
+    };
+
+    const formatErr = (err) => {
+      if (err && err.line > 0) {
+        return t('df.kv_json_err', { line: err.line, col: err.column || 1, msg: err.msg || '' });
+      }
+      return (err && err.msg) ? String(err.msg) : String(err || '');
+    };
+
+    const updateLiveStatus = (val, extraNote) => {
+      if (!val.trim()) { setStatus(true, ''); return; }
+      const qj = window.QJSONCore;
+      if (qj && typeof qj.validate === 'function') {
+        const res = qj.validate(val, { stripPrefix: true });
+        if (!res.ok) {
+          setStatus(false, formatErr(res));
+          return;
+        }
+        const notes = [t('tp.valid_ok')];
+        if (extraNote) notes.push(extraNote);
+        if (res.riskyNumbers && res.riskyNumbers.length) notes.push(t('df.kv_json_bigint'));
+        setStatus(true, notes.join(' · '), (res.riskyNumbers && res.riskyNumbers.length) ? 'warn' : 'ok');
+        return;
+      }
+      try { JSON.parse(val); setStatus(true, extraNote ? (t('tp.valid_ok') + ' · ' + extraNote) : t('tp.valid_ok')); }
+      catch (e) { setStatus(false, e.message || String(e)); }
     };
 
     const doAct = (act) => {
@@ -121,21 +138,62 @@
       const raw = editor.getValue();
       statEl.textContent = fmtStat(raw);
       if (!raw.trim()) { setStatus(true, ''); return; }
+      const qj = window.QJSONCore;
       try {
+        let extraNote = '';
         if (act === 'fmt') {
-          editor.setValue(JSON.stringify(JSON.parse(raw), null, getIndent()));
+          if (qj) {
+            const r = qj.format(raw, { indent: getIndent(), stripPrefix: true });
+            if (!r.ok) { setStatus(false, formatErr(r.error)); return; }
+            editor.setValue(r.text);
+          } else {
+            editor.setValue(JSON.stringify(JSON.parse(raw), null, getIndent()));
+          }
+        } else if (act === 'deep') {
+          if (!qj) return;
+          const r = qj.deepFormat(raw, { indent: getIndent(), stripPrefix: true });
+          if (!r.ok) { setStatus(false, formatErr(r.error)); return; }
+          editor.setValue(r.text);
+          if (r.expandedCount > 0) {
+            const k = r.maxDepthHit ? 'df.kv_json_deep_capped' : 'df.kv_json_deep_ok';
+            extraNote = t(k, { count: r.expandedCount, layers: r.expandedLayers });
+          } else {
+            extraNote = t('df.kv_json_deep_none');
+          }
         } else if (act === 'min') {
-          editor.setValue(JSON.stringify(JSON.parse(raw)));
+          if (qj) {
+            const r = qj.minify(raw, { stripPrefix: true });
+            if (!r.ok) { setStatus(false, formatErr(r.error)); return; }
+            editor.setValue(r.text);
+          } else {
+            editor.setValue(JSON.stringify(JSON.parse(raw)));
+          }
         } else if (act === 'sort') {
-          editor.setValue(JSON.stringify(sortJsonKeys(JSON.parse(raw)), null, getIndent()));
+          if (qj) {
+            const r = qj.sortKeys(raw, { indent: getIndent(), stripPrefix: true });
+            if (!r.ok) { setStatus(false, formatErr(r.error)); return; }
+            editor.setValue(r.text);
+          } else {
+            editor.setValue(JSON.stringify(JSON.parse(raw), null, getIndent()));
+          }
         } else if (act === 'esc') {
-          editor.setValue(JSON.stringify(raw).slice(1, -1));
+          editor.setValue(qj ? qj.escape(raw) : JSON.stringify(raw).slice(1, -1));
+          statEl.textContent = fmtStat(editor.getValue());
+          setStatus(true, t('tp.escape'));
+          return;
         } else if (act === 'unesc') {
-          const v = raw.trim();
-          editor.setValue(JSON.parse(v.startsWith('"') ? v : '"' + v.replace(/"/g, '\\"') + '"'));
+          if (qj) {
+            const r = qj.unescape(raw);
+            if (!r.changed) { setStatus(true, t('df.kv_no_escape')); return; }
+            editor.setValue(r.text);
+          } else {
+            const v = raw.trim();
+            editor.setValue(JSON.parse(v.startsWith('"') ? v : '"' + v.replace(/"/g, '\\"') + '"'));
+          }
         }
-        statEl.textContent = fmtStat(editor.getValue());
-        setStatus(true, t('tp.valid_ok'));
+        const nextVal = editor.getValue();
+        statEl.textContent = fmtStat(nextVal);
+        updateLiveStatus(nextVal, extraNote);
       } catch (e) {
         setStatus(false, e.message || String(e));
       }
@@ -143,9 +201,7 @@
 
     mountCodeSurface(document.getElementById('jsHost'), 'json', (val) => {
       statEl.textContent = fmtStat(val);
-      if (!val.trim()) { setStatus(true, ''); return; }
-      try { JSON.parse(val); setStatus(true, t('tp.valid_ok')); }
-      catch (e) { setStatus(false, e.message || String(e)); }
+      updateLiveStatus(val, '');
     }).then((ed) => {
       editor = ed;
       editor.focus();
@@ -154,6 +210,7 @@
 
     indSel.onchange = () => { prefSave('json', { indent: indSel.value }); };
     document.getElementById('jsFmt').onclick = () => doAct('fmt');
+    document.getElementById('jsDeep').onclick = () => doAct('deep');
     document.getElementById('jsMin').onclick = () => doAct('min');
     document.getElementById('jsSort').onclick = () => doAct('sort');
     document.getElementById('jsEsc').onclick = () => doAct('esc');

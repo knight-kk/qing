@@ -62,7 +62,7 @@ function toggleDNSCache(){
         if(_menuCfg) _menuCfg.dnsCacheEnabled = next;
         const box = document.getElementById('setDnsCacheEnabled');
         if(box) box.checked = next;
-        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
         if(typeof scheduleMacMenuStateSync === 'function') scheduleMacMenuStateSync();
         toast(QI18N.t(next ? 'up.dns_cache_on' : 'up.dns_cache_off'));
       });
@@ -134,7 +134,7 @@ function toggleAutoDebug(){
         if(_menuCfg) _menuCfg.autoDebug = next;
         const box = document.getElementById('setAutoDebug');
         if(box) box.checked = next;
-        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
         toast(QI18N.t(next ? 'up.autodebug_on' : 'up.autodebug_off'));
       });
     })
@@ -397,7 +397,7 @@ async function postUpstreamPatch(body, okMsg){
       return null;
     }
     applyUpstreamFromCfg(j);
-    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('upstream');
     if(okMsg) toast(okMsg);
     return j;
   }catch(e){

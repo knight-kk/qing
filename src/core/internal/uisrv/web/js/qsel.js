@@ -29,13 +29,14 @@ function qsPopEl(){
   return d;
 }
 
-// 挂载入口：root 内所有 [data-qsel] 的原生 select 换成自绘壳（幂等）
+// 挂载入口：root 内所有 [data-qsel] 的原生 select 换成自绘壳（幂等），同时绑定 [data-qseg-for] 分段器
 function qsEnhance(root){
   var scope = root || document;
   if(!scope.querySelectorAll) return;
   var list = scope.querySelectorAll('select[data-qsel]');
   for(var i = 0; i < list.length; i++) qsMount(list[i]);
   qsHookValue();
+  if(window.QSEGSEL && window.QSEGSEL.mountAll) window.QSEGSEL.mountAll(scope);
 }
 window.qsEnhance = qsEnhance;
 
@@ -131,7 +132,11 @@ function qsSync(st){
   }
 }
 
-function qsSyncEl(sel){ var st = _qsReg.get(sel); if(st) qsSync(st); }
+function qsSyncEl(sel){
+  var st = _qsReg.get(sel);
+  if(st) qsSync(st);
+  if(window.QSEGSEL && window.QSEGSEL.syncBySelect) window.QSEGSEL.syncBySelect(sel, false);
+}
 window.qsSyncEl = qsSyncEl;
 
 // 真源同步的最后一块拼图：代码里 `$('#x').value = v` 不会触发任何事件，
@@ -1173,6 +1178,78 @@ var QCOLOR = (function(){
 })();
 window.QCOLOR = QCOLOR;
 
+// 4.5) 隐藏 <select> 驱动的分段控件绑定原语（QSEGSEL）：
+// 保留原 <select id="..."> 作为数据与事件真源，点击 .qseg-btn[data-val] 写回并派发 change，
+// 业务 JS 改 .value 或调 qsSyncEl(sel) 时反向同步滑块态，实现零侵入渐进升级。
+var QSEGSEL = (function(){
+  var _bySel = new WeakMap();
+  var _bound = new WeakSet();
+  function syncSeg(seg, sel, animate){
+    if(!seg || !sel) return;
+    var val = String(sel.value || '');
+    var btns = seg.querySelectorAll('.qseg-btn[data-val]');
+    var matched = null;
+    for(var i = 0; i < btns.length; i++){
+      var on = btns[i].getAttribute('data-val') === val;
+      btns[i].classList.toggle('on', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      if(on) matched = btns[i];
+    }
+    if(matched && typeof syncTabIndicator === 'function'){
+      syncTabIndicator(seg, { variant: 'seg', activeSel: '.qseg-btn.on', keyAttr: 'data-val', animate: !!animate });
+    }
+  }
+  function mount(seg){
+    if(!seg || _bound.has(seg)) return;
+    var targetId = seg.getAttribute('data-qseg-for');
+    if(!targetId) return;
+    var sel = document.getElementById(targetId);
+    if(!sel) return;
+    _bound.add(seg);
+    var arr = _bySel.get(sel);
+    if(!arr){ arr = []; _bySel.set(sel, arr); }
+    arr.push(seg);
+    seg.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('.qseg-btn[data-val]') : null;
+      if(!b || b.disabled) return;
+      var nextVal = b.getAttribute('data-val');
+      if(String(sel.value) === String(nextVal)){
+        syncSeg(seg, sel, false);
+        return;
+      }
+      sel.value = nextVal;
+      syncSeg(seg, sel, true);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    sel.addEventListener('change', function(){ syncSeg(seg, sel, true); });
+    syncSeg(seg, sel, false);
+  }
+  function mountAll(root){
+    var scope = root || document;
+    if(!scope.querySelectorAll) return;
+    var segs = scope.querySelectorAll('.qseg[data-qseg-for]');
+    for(var i = 0; i < segs.length; i++) mount(segs[i]);
+  }
+  function syncBySelect(sel, animate){
+    if(!sel) return;
+    var arr = _bySel.get(sel);
+    if(!arr) return;
+    for(var i = 0; i < arr.length; i++) syncSeg(arr[i], sel, !!animate);
+  }
+  function realignAll(root, animate){
+    var scope = root || document;
+    if(!scope.querySelectorAll) return;
+    var segs = scope.querySelectorAll('.qseg[data-qseg-for]');
+    for(var i = 0; i < segs.length; i++){
+      var tid = segs[i].getAttribute('data-qseg-for');
+      var sel = tid ? document.getElementById(tid) : null;
+      if(sel) syncSeg(segs[i], sel, !!animate);
+    }
+  }
+  return { mount: mount, mountAll: mountAll, syncBySelect: syncBySelect, realignAll: realignAll };
+})();
+window.QSEGSEL = QSEGSEL;
+
 // 5) 自动挂载全站固定位点（#rpdMethod 组合框、#setAiTaskDailyAt 时间选择器）
 (function bootUnifiedNativeControls(){
   function run(){
@@ -1181,6 +1258,7 @@ window.QCOLOR = QCOLOR;
     var dailyAt = document.getElementById('setAiTaskDailyAt');
     if(dailyAt) QTIME.mount(dailyAt);
     QRANGE.scan(document);
+    QSEGSEL.mountAll(document);
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
   else run();

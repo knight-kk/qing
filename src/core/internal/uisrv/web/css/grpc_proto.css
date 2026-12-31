@@ -715,11 +715,7 @@ html body.protobufwin #protoPage {
   flex: 0 0 auto;
   min-width: 0;
 }
-.grpc-subreqbar .btn.sm.on {
-  background: var(--btn-sel-bg);
-  border-color: var(--btn-sel-bd);
-  color: var(--btn-sel-fg);
-}
+/* .grpc-subreqbar .btn.sm.on 选中/悬停/按压态统一复用 qbtn.css 的 .btn.on 唯一真源 */
 .grpc-web-tls {
   display: inline-flex;
   align-items: center;
@@ -1125,6 +1121,16 @@ html body.protobufwin #protoPage {
 }
 .grpc-msg-mode-btn.on {
   background: var(--btn-sel-bg);
+  border-color: var(--btn-sel-bd);
+  color: var(--btn-sel-fg);
+}
+.grpc-msg-mode-btn.on:hover {
+  background: var(--btn-sel-bg-hover);
+  border-color: var(--btn-sel-bd);
+  color: var(--btn-sel-fg);
+}
+.grpc-msg-mode-btn.on:active {
+  background: var(--btn-sel-bg-active);
   border-color: var(--btn-sel-bd);
   color: var(--btn-sel-fg);
 }

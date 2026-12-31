@@ -546,6 +546,8 @@ window.QKVOverlay = (function(){
   const PREF_KEY = 'qing_kv_viewer_prefs';
   const PREF_VERSION = 4;
   const CODE_PREVIEW_MAX = 256 * 1024;
+  const JSON_CORE_MAX = 1024 * 1024;
+  const NARROW_TOOLBAR_W = 460;
   const HEX_PREVIEW_MAX = 64 * 1024;
   const DEFAULT_MAX_BODY_H_RATIO = 0.62;
   const DEFAULT_MAX_BODY_H_CAP = 520;
@@ -641,6 +643,10 @@ window.QKVOverlay = (function(){
   function parseJsonContainer(raw){
     const s = String(raw == null ? '' : raw).trim();
     if(s.length < 2) return null;
+    if(window.QJSONCore && typeof QJSONCore.parseContainer === 'function' && s.length <= JSON_CORE_MAX){
+      const res = QJSONCore.parseContainer(s, { stripPrefix: true });
+      return res.ok ? res : null;
+    }
     const c0 = s[0], c1 = s[s.length - 1];
     if(!((c0 === '{' && c1 === '}') || (c0 === '[' && c1 === ']'))) return null;
     try{
@@ -648,6 +654,15 @@ window.QKVOverlay = (function(){
       if(obj && typeof obj === 'object') return obj;
     }catch(_e){}
     return null;
+  }
+
+  function hasLikelyEscape(raw){
+    return typeof raw === 'string' && raw.indexOf('\\') >= 0;
+  }
+
+  function syncNarrowClass(widthPx){
+    if(!ov) return;
+    ov.classList.toggle('qkv-narrow', Number(widthPx || 0) > 0 && Number(widthPx) < NARROW_TOOLBAR_W);
   }
 
   function looksLikeXmlValue(raw){
@@ -1059,6 +1074,7 @@ window.QKVOverlay = (function(){
       ov.style.setProperty('width', targetW + 'px');
       ov.style.setProperty('height', targetH + 'px');
       ov.style.setProperty('min-height', '0px');
+      syncNarrowClass(targetW);
       if(bodyEl) bodyEl.style.setProperty('max-height', bodyH + 'px');
       return;
     }
@@ -1083,6 +1099,7 @@ window.QKVOverlay = (function(){
     ov.style.setProperty('left', left + 'px');
     ov.style.setProperty('width', targetW + 'px');
     ov.style.setProperty('min-height', '0px');
+    syncNarrowClass(targetW);
     ov.classList.remove('qkv-custom-h');
     ov.style.removeProperty('height');
 
@@ -1216,6 +1233,7 @@ window.QKVOverlay = (function(){
         ov.innerHTML = '';
       }
     }
+    const closedOpts = curOpts;
     if(anchorTd){
       anchorTd.removeAttribute('data-qkv-anchor');
       anchorTd.classList.remove('rh-sel', 'rh-edit');
@@ -1227,6 +1245,9 @@ window.QKVOverlay = (function(){
     roState = null;
     roShell = null;
     fmtBtnEl = null;
+    if(closedOpts && typeof closedOpts.onClose === 'function'){
+      try{ closedOpts.onClose(); }catch(_e){}
+    }
   }
 
   function selectAllInside(el){
@@ -1252,14 +1273,67 @@ window.QKVOverlay = (function(){
     return base;
   }
 
-  function computeRoPayload(rawStr, fmt, prefs, opts){
+  function computeRoPayload(rawStr, fmt, prefs, opts, state){
     const wrap = !!prefs.wrap;
     const pretty = !!prefs.pretty;
+    const deep = !!(state && state.deepMode);
     if(fmt === 'binary') return renderBinaryView(rawStr);
 
     if(fmt === 'json'){
-      const parsed = parseJsonContainer(rawStr);
-      const fullText = (parsed !== null && pretty) ? JSON.stringify(parsed, null, 2) : rawStr;
+      const qj = window.QJSONCore;
+      const tooLarge = rawStr.length > JSON_CORE_MAX;
+      let fullText = rawStr;
+      let jsonMeta = {
+        tooLarge,
+        checked: false,
+        ok: false,
+        empty: !String(rawStr || '').trim(),
+        line: 0,
+        column: 0,
+        msg: '',
+        riskyNumbers: [],
+        expandedCount: 0,
+        expandedLayers: 0,
+        maxDepthHit: false,
+        deepActive: false,
+      };
+      if(qj && !tooLarge){
+        jsonMeta.checked = true;
+        if(deep){
+          const dRes = qj.deepFormat(rawStr, { indent: 2, stripPrefix: true });
+          if(dRes.ok){
+            fullText = dRes.text;
+            jsonMeta.ok = true;
+            jsonMeta.riskyNumbers = dRes.riskyNumbers || [];
+            jsonMeta.expandedCount = dRes.expandedCount || 0;
+            jsonMeta.expandedLayers = dRes.expandedLayers || 0;
+            jsonMeta.maxDepthHit = !!dRes.maxDepthHit;
+            jsonMeta.deepActive = true;
+          } else {
+            jsonMeta.ok = false;
+            jsonMeta.empty = !!dRes.empty;
+            jsonMeta.line = (dRes.error && dRes.error.line) || 0;
+            jsonMeta.column = (dRes.error && dRes.error.column) || 0;
+            jsonMeta.msg = (dRes.error && dRes.error.msg) || '';
+            jsonMeta.riskyNumbers = dRes.riskyNumbers || [];
+          }
+        } else {
+          const vRes = qj.validate(rawStr, { stripPrefix: true });
+          jsonMeta.ok = !!vRes.ok;
+          jsonMeta.empty = !!vRes.empty;
+          jsonMeta.line = vRes.line || 0;
+          jsonMeta.column = vRes.column || 0;
+          jsonMeta.msg = vRes.msg || '';
+          jsonMeta.riskyNumbers = vRes.riskyNumbers || [];
+          if(vRes.ok && !vRes.empty && pretty){
+            const fRes = qj.format(rawStr, { indent: 2, stripPrefix: true });
+            if(fRes.ok) fullText = fRes.text;
+          }
+        }
+      } else if(!tooLarge){
+        const parsed = parseJsonContainer(rawStr);
+        fullText = (parsed !== null && pretty) ? JSON.stringify(parsed, null, 2) : rawStr;
+      }
       const clipped = fullText.length > CODE_PREVIEW_MAX;
       const shown = clipped ? fullText.slice(0, CODE_PREVIEW_MAX) : fullText;
       const rendered = renderNumberedLines(shown, hlJsonLine);
@@ -1277,6 +1351,7 @@ window.QKVOverlay = (function(){
         isRich: true,
         measureText: shown,
         hasLn: rendered.multi,
+        jsonMeta,
       };
     }
 
@@ -1363,6 +1438,95 @@ window.QKVOverlay = (function(){
     return base;
   }
 
+  function applyUnescapeStep(){
+    if(!roState || roState.fmt === 'binary' || !window.QJSONCore || typeof QJSONCore.unescape !== 'function') return;
+    const res = QJSONCore.unescape(roState.rawStr);
+    if(!res.ok || !res.changed){
+      if(typeof toast === 'function') toast(QI18N.t('df.kv_no_escape'));
+      return;
+    }
+    roState.rawStr = res.text;
+    roState.unescDepth = (roState.unescDepth || 0) + 1;
+    roState.deepMode = false;
+    const nextFmt = detectDefaultFmt(roState.rawStr);
+    if(nextFmt !== 'text' || roState.fmt !== 'json'){
+      roState.fmt = nextFmt;
+      if(nextFmt === 'json' && typeof roState.prettyOverride === 'boolean'){
+        roState.prettyOverride = true;
+      }
+    }
+    roState.userCustomH = false;
+    roState.customH = null;
+    closeFmtMenu(true);
+    renderReadonlyBody(false, false);
+  }
+
+  function resetToOrigin(){
+    if(!roState) return;
+    roState.rawStr = roState.origRawStr;
+    roState.unescDepth = 0;
+    roState.deepMode = false;
+    roState.fmt = (roState.opts && roState.opts.initialFmt) ? roState.opts.initialFmt : detectDefaultFmt(roState.rawStr);
+    if(roState.opts && typeof roState.opts.defaultPretty === 'boolean'){
+      roState.prettyOverride = roState.opts.defaultPretty;
+    }
+    roState.userCustomH = false;
+    roState.customH = null;
+    closeFmtMenu(true);
+    renderReadonlyBody(false, true);
+  }
+
+  function toggleDeepMode(){
+    if(!roState || roState.fmt !== 'json') return;
+    roState.deepMode = !roState.deepMode;
+    if(roState.deepMode){
+      if(typeof roState.prettyOverride === 'boolean'){
+        roState.prettyOverride = true;
+      }
+    }
+    roState.userCustomH = false;
+    roState.customH = null;
+    closeFmtMenu(true);
+    renderReadonlyBody(false, false);
+  }
+
+  function buildMetaHtml(opts, fmt, payload, state){
+    const parts = [];
+    if(opts && opts.flagsHtml) parts.push(opts.flagsHtml);
+    if(fmt === 'json' && payload && payload.jsonMeta){
+      const jm = payload.jsonMeta;
+      if(jm.tooLarge){
+        parts.push(`<span class="qkv-st muted">${esc(QI18N.t('df.kv_json_too_large'))}</span>`);
+      } else if(jm.checked && !jm.empty){
+        if(jm.ok){
+          parts.push(`<span class="qkv-st ok">${esc(QI18N.t('df.kv_json_valid'))}</span>`);
+        } else {
+          const errSummary = QI18N.t('df.kv_json_err', { line: jm.line, col: jm.column, msg: jm.msg });
+          parts.push(`<span class="qkv-st err" data-tip="${esc(errSummary)}">${esc(errSummary)}</span>`);
+        }
+        if(jm.riskyNumbers && jm.riskyNumbers.length){
+          const sample = jm.riskyNumbers.slice(0, 3).join(', ');
+          parts.push(`<span class="qkv-st warn" data-tip="${esc(QI18N.t('df.kv_json_bigint_tip', { sample }))}">${esc(QI18N.t('df.kv_json_bigint'))}</span>`);
+        }
+        if(jm.deepActive && jm.ok){
+          if(jm.expandedCount > 0){
+            const key = jm.maxDepthHit ? 'df.kv_json_deep_capped' : 'df.kv_json_deep_ok';
+            parts.push(`<span class="qkv-st info">${esc(QI18N.t(key, { count: jm.expandedCount, layers: jm.expandedLayers }))}</span>`);
+          } else {
+            parts.push(`<span class="qkv-st muted">${esc(QI18N.t('df.kv_json_deep_none'))}</span>`);
+          }
+        }
+      }
+    }
+    if(state && state.unescDepth > 0){
+      parts.push(`<span class="qkv-st info">${esc(QI18N.t('df.kv_unesc_count', { n: state.unescDepth }))}</span>`);
+    }
+    if(state && (state.unescDepth > 0 || state.deepMode)){
+      parts.push(`<button type="button" class="qkv-reset-btn" data-qkv-act="reset-raw">${esc(QI18N.t('df.kv_reset_raw'))}</button>`);
+    }
+    return parts.join('');
+  }
+
   function openFmtMenu(btn){
     if(!roState) return;
     const m = ensureFmtMenu();
@@ -1383,6 +1547,22 @@ window.QKVOverlay = (function(){
         + (k === 'binary' ? '<span class="sc">Hex</span>' : '')
         + `</button>`;
     }).join('');
+    let extraOps = '';
+    if(curFmt === 'json'){
+      extraOps += `<button type="button" class="item${roState.deepMode ? ' is-checked' : ''}" role="menuitemcheckbox" aria-checked="${roState.deepMode ? 'true' : 'false'}" data-qkv-opt="deep">`
+        + `<span class="tick">${roState.deepMode ? '✓' : ''}</span><span>${esc(QI18N.t('df.kv_deep_fmt'))}</span>`
+      + `</button>`;
+    }
+    if(curFmt !== 'binary'){
+      extraOps += `<button type="button" class="item" role="menuitem" data-qkv-act-item="unesc">`
+        + `<span class="tick"></span><span>${esc(QI18N.t('df.kv_unesc_step'))}</span>`
+      + `</button>`;
+    }
+    if(roState.unescDepth > 0 || roState.deepMode){
+      extraOps += `<button type="button" class="item" role="menuitem" data-qkv-act-item="reset">`
+        + `<span class="tick"></span><span>${esc(QI18N.t('df.kv_reset_raw'))}</span>`
+      + `</button>`;
+    }
     m.innerHTML = items
       + `<div class="sep"></div>`
       + `<button type="button" class="item${prefs.wrap ? ' is-checked' : ''}" role="menuitemcheckbox" aria-checked="${prefs.wrap ? 'true' : 'false'}" data-qkv-opt="wrap">`
@@ -1390,7 +1570,8 @@ window.QKVOverlay = (function(){
       + `</button>`
       + `<button type="button" class="item${prefs.pretty ? ' is-checked' : ''}" role="menuitemcheckbox" aria-checked="${prefs.pretty ? 'true' : 'false'}" data-qkv-opt="pretty">`
         + `<span class="tick">${prefs.pretty ? '✓' : ''}</span><span>${esc(QI18N.t('df.kv_auto_fmt'))}</span>`
-      + `</button>`;
+      + `</button>`
+      + (extraOps ? `<div class="sep"></div>${extraOps}` : '');
 
     m.querySelectorAll('[data-qkv-fmt]').forEach(it => {
       it.onclick = (e) => {
@@ -1399,6 +1580,7 @@ window.QKVOverlay = (function(){
         const nextFmt = it.getAttribute('data-qkv-fmt') || 'text';
         const fmtChanged = nextFmt !== roState.fmt;
         roState.fmt = nextFmt;
+        if(nextFmt !== 'json') roState.deepMode = false;
         roState.userCustomH = false;
         roState.customH = null;
         closeFmtMenu(true);
@@ -1410,8 +1592,18 @@ window.QKVOverlay = (function(){
         e.stopPropagation();
         if(!roState) return;
         const optKey = it.getAttribute('data-qkv-opt');
-        if(optKey === 'pretty' && typeof roState.prettyOverride === 'boolean'){
-          roState.prettyOverride = !roState.prettyOverride;
+        if(optKey === 'deep'){
+          toggleDeepMode();
+          return;
+        }
+        if(optKey === 'pretty'){
+          if(roState.deepMode) roState.deepMode = false;
+          if(typeof roState.prettyOverride === 'boolean'){
+            roState.prettyOverride = !roState.prettyOverride;
+          } else {
+            const nextPrefs = loadPrefs();
+            savePrefs({ pretty: !nextPrefs.pretty });
+          }
         } else {
           const nextPrefs = loadPrefs();
           savePrefs({ [optKey]: !nextPrefs[optKey] });
@@ -1420,6 +1612,14 @@ window.QKVOverlay = (function(){
         roState.customH = null;
         closeFmtMenu(true);
         renderReadonlyBody(false, false);
+      };
+    });
+    m.querySelectorAll('[data-qkv-act-item]').forEach(it => {
+      it.onclick = (e) => {
+        e.stopPropagation();
+        const act = it.getAttribute('data-qkv-act-item');
+        if(act === 'unesc') applyUnescapeStep();
+        else if(act === 'reset') resetToOrigin();
       };
     });
 
@@ -1491,6 +1691,7 @@ window.QKVOverlay = (function(){
             const maxW = Math.max(minW, vw - startLeft - VIEWPORT_PAD);
             curW = Math.min(Math.max(startW + dx, minW), maxW);
             ov.style.setProperty('width', Math.round(curW) + 'px');
+            syncNarrowClass(curW);
             movedW = true;
           }
         } else if(dir === 'l'){
@@ -1500,6 +1701,7 @@ window.QKVOverlay = (function(){
             curLeft = Math.max(VIEWPORT_PAD, Math.round(startRight - curW));
             ov.style.setProperty('left', curLeft + 'px');
             ov.style.setProperty('width', Math.round(curW) + 'px');
+            syncNarrowClass(curW);
             movedW = true;
           }
         }
@@ -1619,6 +1821,8 @@ window.QKVOverlay = (function(){
       + `</div>`
       + `<div class="qkv-acts">`
       + `<button type="button" class="qkv-toggle-btn" data-qkv-act="pretty" data-tip="${esc(QI18N.t('df.kv_fmt_toggle'))}">${esc(QI18N.t('df.kv_fmt_toggle'))}</button>`
+      + `<button type="button" class="qkv-toggle-btn qkv-inline-opt" data-qkv-act="deep" data-tip="${esc(QI18N.t('df.kv_deep_fmt_tip'))}">${esc(QI18N.t('df.kv_deep_short'))}</button>`
+      + `<button type="button" class="qkv-toggle-btn qkv-inline-opt" data-qkv-act="unesc" data-tip="${esc(QI18N.t('df.kv_unesc_tip'))}">${esc(QI18N.t('df.kv_unesc_short'))}</button>`
       + `<button type="button" class="qkv-fmt-btn" data-qkv-act="fmt" data-tip="${esc(QI18N.t('df.kv_fmt_tip'))}"><span class="qkv-fmt-ico"></span><span class="qkv-fmt-lbl"></span><span class="qkv-chev">${qkvIcon('ui_chevron_down')}</span></button>`
       + `<button type="button" class="qkv-ico-btn" data-qkv-act="find" aria-expanded="false" data-tip="${esc(QI18N.t('detail.find_tip'))}" data-tip-k="Ctrl+F">${qkvIcon('ui_search')}</button>`
       + `<button type="button" class="qkv-ico-btn" data-qkv-act="expand"></button>`
@@ -1677,6 +1881,8 @@ window.QKVOverlay = (function(){
     });
 
     const prettyBtn = head.querySelector('[data-qkv-act="pretty"]');
+    const deepBtn = head.querySelector('[data-qkv-act="deep"]');
+    const unescBtn = head.querySelector('[data-qkv-act="unesc"]');
     const fmtBtn = head.querySelector('[data-qkv-act="fmt"]');
     const findBtn = head.querySelector('[data-qkv-act="find"]');
     const expandBtn = head.querySelector('[data-qkv-act="expand"]');
@@ -1699,7 +1905,9 @@ window.QKVOverlay = (function(){
     prettyBtn.onclick = (e) => {
       e.stopPropagation();
       if(!roState) return;
-      if(typeof roState.prettyOverride === 'boolean'){
+      if(roState.deepMode){
+        roState.deepMode = false;
+      } else if(typeof roState.prettyOverride === 'boolean'){
         roState.prettyOverride = !roState.prettyOverride;
       } else {
         const nextPrefs = loadPrefs();
@@ -1710,6 +1918,24 @@ window.QKVOverlay = (function(){
       closeFmtMenu(true);
       renderReadonlyBody(false, false);
     };
+    if(deepBtn){
+      deepBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleDeepMode();
+      };
+    }
+    if(unescBtn){
+      unescBtn.onclick = (e) => {
+        e.stopPropagation();
+        applyUnescapeStep();
+      };
+    }
+    metaEl.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-qkv-act="reset-raw"]') : null;
+      if(!btn) return;
+      e.stopPropagation();
+      resetToOrigin();
+    });
     fmtBtn.onclick = (e) => {
       e.stopPropagation();
       openFmtMenu(fmtBtn);
@@ -1850,6 +2076,8 @@ window.QKVOverlay = (function(){
       titleEl: head.querySelector('.qkv-title'),
       subtagEl: head.querySelector('.qkv-subtag'),
       prettyBtn,
+      deepBtn,
+      unescBtn,
       fmtBtn,
       findBtn,
       fmtIcoEl: head.querySelector('.qkv-fmt-ico'),
@@ -2326,21 +2554,33 @@ window.QKVOverlay = (function(){
     const { rawStr, title, fmt, opts } = roState;
     const prefs = effectivePrefs();
     const meta = fmtMetaOf(fmt);
-    const payload = computeRoPayload(rawStr, fmt, prefs, opts);
+    const payload = computeRoPayload(rawStr, fmt, prefs, opts, roState);
     roState.lastPayload = payload;
     const sizeText = fmtByteSize(utf8BytesOf(rawStr).length);
 
     const sh = ensureRoShell();
     const expanded = !!roState.expanded;
     const canPretty = fmt === 'json' || fmt === 'xml';
+    const isPrettyActive = !!(prefs.pretty || (fmt === 'json' && roState.deepMode));
+    const showDeep = fmt === 'json';
+    const showUnesc = fmt !== 'binary' && (hasLikelyEscape(rawStr) || (roState.unescDepth || 0) > 0);
     const prevTop = sh.ro.scrollTop;
     const prevLeft = sh.ro.scrollLeft;
 
     sh.titleEl.textContent = title;
     sh.subtagEl.textContent = sizeText;
     sh.prettyBtn.hidden = !canPretty;
-    sh.prettyBtn.classList.toggle('is-on', !!prefs.pretty);
-    sh.prettyBtn.setAttribute('aria-pressed', prefs.pretty ? 'true' : 'false');
+    sh.prettyBtn.classList.toggle('is-on', isPrettyActive);
+    sh.prettyBtn.setAttribute('aria-pressed', isPrettyActive ? 'true' : 'false');
+    if(sh.deepBtn){
+      sh.deepBtn.hidden = !showDeep;
+      sh.deepBtn.classList.toggle('is-on', !!roState.deepMode);
+      sh.deepBtn.setAttribute('aria-pressed', roState.deepMode ? 'true' : 'false');
+    }
+    if(sh.unescBtn){
+      sh.unescBtn.hidden = !showUnesc;
+      sh.unescBtn.classList.toggle('is-on', (roState.unescDepth || 0) > 0);
+    }
     sh.fmtIcoEl.innerHTML = meta.icon;
     sh.fmtLblEl.textContent = meta.label;
     sh.expandBtn.classList.toggle('is-on', expanded);
@@ -2381,9 +2621,10 @@ window.QKVOverlay = (function(){
     if(sh.findBar) sh.findBar.classList.toggle('show', !!roState.findOpen);
     syncFindModeBtns();
 
-    if(opts && opts.flagsHtml){
+    const metaHtml = buildMetaHtml(opts, fmt, payload, roState);
+    if(metaHtml){
       sh.metaEl.hidden = false;
-      sh.metaEl.innerHTML = opts.flagsHtml;
+      sh.metaEl.innerHTML = metaHtml;
     } else {
       sh.metaEl.hidden = true;
       sh.metaEl.innerHTML = '';
@@ -2432,10 +2673,14 @@ window.QKVOverlay = (function(){
 
     const rawStr = String(text == null ? '' : text);
     const title = inferTitleFromTd(td, opts);
+    const initFmt = (opts && opts.initialFmt) ? opts.initialFmt : detectDefaultFmt(rawStr);
     roState = {
+      origRawStr: rawStr,
       rawStr,
       title,
-      fmt: detectDefaultFmt(rawStr),
+      fmt: initFmt,
+      deepMode: false,
+      unescDepth: 0,
       expanded: false,
       prettyOverride: (opts && typeof opts.defaultPretty === 'boolean') ? opts.defaultPretty : null,
       userCustomW: false,

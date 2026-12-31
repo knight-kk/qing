@@ -12,8 +12,9 @@
   var IS_TPL  = P === '/scripttpl';
 
   var API = {
-    inter:    CORE + '/api/interceptors',
-    file:     CORE + '/api/script/file',
+    inter:       CORE + '/api/interceptors',
+    interUpsert: CORE + '/api/interceptors/upsert',
+    file:        CORE + '/api/script/file',
     fileCopy: CORE + '/api/script/file/copy',
     env:      CORE + '/api/script/env',
     tpl:      CORE + '/api/script/tpl',
@@ -97,6 +98,9 @@
   function getInter(){ return reqJSON(API.inter); }
   function putInter(patch){
     return reqJSON(API.inter, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
+  }
+  function upsertInter(payload){
+    return reqJSON(API.interUpsert, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
   }
   function getFile(name){ return reqJSON(API.file + '?name=' + encodeURIComponent(name)); }
   function getFileByRule(ruleId){ return reqJSON(API.file + '?ruleId=' + encodeURIComponent(ruleId)); }
@@ -319,7 +323,7 @@
     root.id = 'qsRoot';
     root.innerHTML =
       '<div class="qs-toolbar">' +
-        '<label class="qs-master"><input type="checkbox" class="qs-chk" id="qsMaster">' + esc(QI18N.t('sc.enable_script')) + '</label>' +
+        '<label class="q-master-sw qs-master"><span class="switch sm"><input type="checkbox" id="qsMaster"><span class="slider"></span></span><span>' + esc(QI18N.t('sc.enable_script')) + '</span></label>' +
         '<span class="qs-sp"></span>' +
         '<div class="qs-search" id="qsSearch">' +
           '<button class="qs-tool" id="qsSearchBtn" data-tip="' + esc(QI18N.t('common.search')) + '">' +
@@ -2678,10 +2682,77 @@
     });
   }
 
-  function saveEditorAll(){
-    return flushRule().then(function(ok){
-      if(ok) return flushCode();
+  function buildCurrentRuleItem(){
+    return Object.assign({}, E.rule, {
+      id: E.rule.id,
+      kind: 'script',
+      name: E.rule.name,
+      method: E.rule.method,
+      url: E.matchMode === 'url' ? E.urlDraft : '',
+      filter: E.matchMode === 'filter' ? E.filterDraft : '',
+      phase: E.rule.phase || 'both',
+      runtime: 'python',
+      enabled: E.rule.enabled,
+      folder: E.rule.folder,
+      script: E.rule.script
     });
+  }
+
+  function saveEditorAll(){
+    if(!E.rule) return Promise.resolve(false);
+    var runSave = function(){
+      var seq = E.loadSeq;
+      clearTimeout(ruleTimer);
+      clearTimeout(E.timer);
+      var enabled = E.rule.enabled !== false;
+      var matchStr = activeMatchText();
+      if(enabled && !matchStr){
+        qtoast(QI18N.t('sc.fill_match_save'));
+        E.ruleDirty = true; setSavedState(); syncUrlGuard();
+        return Promise.resolve(false);
+      }
+      if(typeof EDX === 'object' && EDX && typeof EDX.flush === 'function'){
+        EDX.flush(document.getElementById('qsCode'));
+      }
+      var ta = document.getElementById('qsCode');
+      if(ta && window.EDX && typeof EDX.getValue === 'function'){
+        E.code = String(EDX.getValue(ta) || '');
+      }
+      // 单跳合并保存：1 次请求同步校验过滤表达式 + 写入脚本源码 + 原子更新规则，将原先 4 跳串行请求压成 1 跳。
+      var body = {
+        item: buildCurrentRuleItem(),
+        prevId: E.rule.id
+      };
+      var withScript = !E.external && !!E.file;
+      if(withScript){
+        body.scriptFile = E.file;
+        body.scriptContent = E.code;
+      }
+      return upsertInter(body).then(function(res){
+        if(seq !== E.loadSeq) return false;
+        if(res && res.item) E.rule = Object.assign({}, E.rule, res.item);
+        E.ruleDirty = false;
+        if(withScript) E.codeDirty = false;
+        if(E.matchMode === 'filter'){ E.filterValid = true; E.filterErr = ''; }
+        setSavedState();
+        syncUrlGuard();
+        bump();
+        return true;
+      }).catch(function(e){
+        if(seq === E.loadSeq){
+          E.ruleDirty = true;
+          if(withScript) E.codeDirty = true;
+          setSavedState();
+          syncUrlGuard();
+          qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+        }
+        return false;
+      });
+    };
+    if(window.QSAVE && typeof QSAVE.run === 'function'){
+      return QSAVE.run('qsEditor', runSave, { coalesce: true, btn: '#qsSaveBtn' });
+    }
+    return runSave();
   }
 
   function syncUrlGuard(){
@@ -2754,37 +2825,21 @@
       E.ruleDirty = true; setSavedState(); syncUrlGuard();
       return Promise.resolve(false);
     }
-    var saveWithFilterCheck = E.matchMode === 'filter' && matchStr
-      ? runFilterValidation(E.filterDraft)
-      : Promise.resolve(true);
-    return saveWithFilterCheck.then(function(valid){
+    // 单跳增量 upsert：服务端校验过滤表达式并合并本条规则，免去先 GET 整表再全量 PUT。
+    return upsertInter({ item: buildCurrentRuleItem(), prevId: E.rule.id }).then(function(res){
       if(seq !== E.loadSeq) return false;
-      if(!valid){
-        E.ruleDirty = true; setSavedState(); syncUrlGuard();
-        return false;
-      }
-      var patch = {
-        name: E.rule.name,
-        method: E.rule.method,
-        url: E.matchMode === 'url' ? E.urlDraft : '',
-        filter: E.matchMode === 'filter' ? E.filterDraft : '',
-        phase: E.rule.phase || 'both',
-        runtime: 'python',
-        enabled: E.rule.enabled,
-        folder: E.rule.folder,
-        script: E.rule.script
-      };
-      return persistCurrentRulePatch(patch).then(function(){
-        if(seq !== E.loadSeq) return false;
-        E.ruleDirty = false;
-        setSavedState();
-        syncUrlGuard();
-        return true;
-      });
+      if(res && res.item) E.rule = Object.assign({}, E.rule, res.item);
+      E.ruleDirty = false;
+      if(E.matchMode === 'filter'){ E.filterValid = true; E.filterErr = ''; }
+      setSavedState();
+      syncUrlGuard();
+      bump();
+      return true;
     }).catch(function(e){
       if(seq === E.loadSeq){
         E.ruleDirty = true;
         setSavedState();
+        syncUrlGuard();
         qtoast(QI18N.t('common.save_failed', { msg: e.message }));
       }
       return false;
@@ -3364,7 +3419,7 @@
           return putInter({ rulesKind: 'script', rules: freshScripts }).then(function(res){
             if(res && Array.isArray(res.rules)) allRules = res.rules;
             else allRules = freshScripts;
-            if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+            if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('script');
             qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
             return r.enabled;
           });

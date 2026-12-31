@@ -299,7 +299,7 @@ async function gwSave(silent){
     });
     if(!r.ok){ toast(QI18N.t('gw.save_http', { status: r.status })); return false; }
     // 广播给主窗口：顶栏图标与 tooltip 要跟着变（对齐断点/重写的跨窗口同步做法）
-    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('gateway');
     return true;
   }catch(e){ toastError(QI18N.t('gw.save_msg', { msg: coreErrText(e) }), e); return false; }
 }
@@ -2630,7 +2630,7 @@ async function init(){
   bindCrossWindowSync();                       // 跨窗口同步（独立设置窗口改动 → 主窗口刷新）
   if(typeof window.subscribeConfigChanges === 'function'){
     // 按 domain 独立订阅并定向刷新：既避免单域变动引发全量拉取，也避免多域 100ms 内并发到达时互相覆盖防抖定时器。
-    ['rewrite', 'breakpoint', 'gateway', 'throttle', 'mirror', 'script', 'ssl', 'upstream'].forEach(function(dom){
+    ['rewrite', 'breakpoint', 'gateway', 'throttle', 'mirror', 'script', 'ssl', 'upstream', 'proxy_config', 'persist_error'].forEach(function(dom){
       window.subscribeConfigChanges(dom, function(){
         if(typeof refreshUIFromServer === 'function') refreshUIFromServer({ domains: [dom] });
       });

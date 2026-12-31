@@ -101,8 +101,8 @@ async function bpSave(silent){
       body: JSON.stringify(state.bp),
     });
     if(!r.ok){ toast(QI18N.t('bp.save_fail_http', { status: r.status })); return false; }
-    // 写成功后广播，让主界面顶栏图标与其它窗口跟着刷新
-    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    // 写成功后广播，让主界面顶栏图标与其它窗口按 breakpoint 域定向刷新
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('breakpoint');
     return true;
   }catch(e){ toastError(QI18N.t('bp.save_fail_msg', { msg: coreErrText(e) }), e); return false; }
 }
@@ -674,61 +674,64 @@ function bpDlgCollect(){
 }
 
 async function bpDlgSubmit(closeWin){
+  const keep = (closeWin === false);
+  const runSave = async () => {
   const wasEdit = !!state.bpDlgId;
-  const prevDlgId = state.bpDlgId;
-  const prevFolder = state.bpDlgFolder;
   const { name, method, pattern, onReq, onResp, filter } = bpDlgCollect();
+  const errEl = document.getElementById('bpDlgFilterErr');
+  if(errEl){ errEl.textContent = ''; errEl.hidden = true; }
   if(!pattern && !filter){ toast(QI18N.t('bp.fill_url')); return; }
   if(!onReq && !onResp){ toast(QI18N.t('bp.pick_req_or_resp')); return; }
-  if(filter && !(await filterValidate(filter, 'bpDlgFilterErr'))) return;
 
-  // 多窗口编辑同一份全量断点配置时，提交前先拉最新快照再合并本条变更，避免旧窗口覆盖别窗保存。
+  const existing = wasEdit ? bpFind(state.bpDlgId) : null;
+  const item = {
+    id: wasEdit ? state.bpDlgId : bpNewId(),
+    name,
+    enabled: wasEdit ? (existing ? existing.enabled !== false : true) : true,
+    method,
+    urlPattern: pattern,
+    filter,
+    onRequest: onReq,
+    onResponse: onResp,
+    folder: wasEdit ? (existing ? (existing.folder || '') : '') : (state.bpDlgFolder || ''),
+  };
+
+  // 单跳增量 upsert：一次请求完成过滤表达式校验 + 原子合并 + 异步落盘 + SSE 推送。
+  let savedItem = item;
   try{
-    const rr = await coreFetch(CORE + '/api/breakpoints', { cache: 'no-store' });
-    if(rr.ok){
-      const rd = await rr.json();
-      state.bp.enabled = !!rd.enabled;
-      state.bp.folders = Array.isArray(rd.folders) ? rd.folders.slice() : [];
-      state.bp.items   = Array.isArray(rd.items)   ? rd.items.slice()   : [];
-      state.bpLoaded = true;
-    }
-  }catch(e){}
-  const itemsBackup = JSON.parse(JSON.stringify((state.bp && state.bp.items) || []));
-
-  let savedId = state.bpDlgId || '';
-  if(wasEdit){
-    const b = bpFind(state.bpDlgId);
-    if(b){
-      b.name = name;
-      b.method = method;
-      b.urlPattern = pattern;
-      b.filter = filter;
-      b.onRequest = onReq;
-      b.onResponse = onResp;
-    }
-  }else{
-    savedId = bpNewId();
-    state.bp.items.push({
-      id: savedId, name, enabled: true,
-      method, urlPattern: pattern, filter,
-      onRequest: onReq, onResponse: onResp, folder: state.bpDlgFolder || '',
+    const r = await coreFetch(CORE + '/api/breakpoints/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item, prevId: wasEdit ? state.bpDlgId : '' }),
     });
-    state.bpDlgFolder = '';     // 一次性：下一条新断点不再落进该夹
-  }
-
-  // 独立详情窗：Ctrl+S 保存不关、「保存」按钮保存并关。
-  const keep = (closeWin === false);
-  if(BPEDIT_WIN){
-    const ok = await bpSave();
-    if(!ok){
-      state.bp.items = itemsBackup;
-      state.bpDlgId = prevDlgId;
-      state.bpDlgFolder = prevFolder;
-      bpRender();
+    if(!r.ok){
+      const msg = (await r.text().catch(() => '')) || ('HTTP ' + r.status);
+      if(r.status === 400 && filter && errEl){
+        errEl.textContent = msg;
+        errEl.hidden = false;
+      }
+      toast(QI18N.t('bp.save_fail_msg', { msg: msg.slice(0, 160) }));
       return;
     }
+    const d = await r.json().catch(() => ({}));
+    if(d && d.item) savedItem = d.item;
+  }catch(e){
+    toastError(QI18N.t('bp.save_fail_msg', { msg: coreErrText(e) }), e);
+    return;
+  }
+
+  if(!state.bp) state.bp = { enabled: false, folders: [], items: [] };
+  if(!Array.isArray(state.bp.items)) state.bp.items = [];
+  const idx = state.bp.items.findIndex(x => x && (x.id === (wasEdit ? state.bpDlgId : savedItem.id) || x.id === savedItem.id));
+  if(idx >= 0) state.bp.items[idx] = savedItem;
+  else state.bp.items.push(savedItem);
+  if(!wasEdit) state.bpDlgFolder = '';
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('breakpoint');
+
+  const savedId = savedItem.id;
+  if(BPEDIT_WIN){
     bpEditCurrentId = savedId;
-    state.bpDlgId = savedId;   // 保存后再改不会重复新增一条
+    state.bpDlgId = savedId;
     markBpBaseline();
     syncBpEditTitle(name);
     { const ob = document.getElementById('bpDlgOk'); if(ob) ob.textContent = QI18N.t('common.save'); }
@@ -738,22 +741,18 @@ async function bpDlgSubmit(closeWin){
     return;
   }
 
-  // 列表页对话框：先落盘，成功再关（失败保持打开，不丢已填内容）
-  bpRender();
-  const ok = await bpSave();
-  if(!ok){
-    state.bp.items = itemsBackup;
-    state.bpDlgId = prevDlgId;
-    state.bpDlgFolder = prevFolder;
-    bpRender();
-    return;
-  }
   state.bpDlgId = savedId;
   bpEditBaseline = JSON.stringify(bpEditSnapshot());
   { const ob = document.getElementById('bpDlgOk'); if(ob) ob.textContent = QI18N.t('common.save'); }
   { const tt = document.getElementById('bpDlgTitle'); if(tt) tt.textContent = QI18N.t('bp.edit_bp'); }
+  bpRender();
   toast(wasEdit ? QI18N.t('bp.saved') : QI18N.t('bp.added'));
   if(!keep) bpDlgClose();
+  };
+  if(window.QSAVE && typeof QSAVE.run === 'function'){
+    return QSAVE.run('bpDlg', runSave, { coalesce: keep, btn: '#bpDlgOk' });
+  }
+  return runSave();
 }
 
 // ---------- 通用输入框（新建文件夹 / 重命名） ----------

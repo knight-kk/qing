@@ -289,69 +289,6 @@
   border-color: var(--accent);
 }
 
-#qdDecodePopover {
-  position: fixed;
-  z-index: calc(var(--z-pop) + 2);
-  width: 440px;
-  max-width: calc(100vw - 16px);
-  max-height: min(320px, 60vh);
-  display: none;
-  flex-direction: column;
-  color: var(--fg);
-  overflow: hidden;
-  -webkit-user-select:none;user-select:none;
-  -webkit-user-select: none;
-}
-#qdDecodePopover.show {
-  display: flex;
-}
-#qdDecodePopover .qd-dec-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0;
-  padding: 7px 10px;
-  background: transparent;
-  border-bottom: 1px solid var(--glass-div, var(--line));
-  font-family: var(--font-ui);
-  font-size: 11.5px;
-  color: var(--fg2);
-  flex: 0 0 auto;
-}
-#qdDecodePopover .qd-dec-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-weight: 600;
-  color: var(--fg);
-}
-#qdDecodePopover .qd-dec-acts {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-}
-#qdDecodePopover .qd-dec-body {
-  margin: 6px;
-  padding: 8px 10px;
-  border-radius: var(--r-md, 6px);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  border: 1px solid var(--glass-div, var(--line));
-  overflow: auto;
-  flex: 1 1 auto;
-  min-height: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-1);
-  line-height: 1.55;
-  color: var(--fg);
-  white-space: pre-wrap;
-  word-break: break-all;
-  -webkit-user-select:text;user-select:text;
-  -webkit-user-select: text;
-}
-
 .qd-dec-box {
   margin-top: 6px;
   padding: 8px 10px;
@@ -676,16 +613,31 @@
 .qd-hxb.hov,
 .qd-hxa.hov { background: var(--bg3); color: var(--fg); }
 .qd-hxb.hit,
-.qd-hxa.hit { background: var(--hitbg); color: var(--hitfg); }
+.qd-hxa.hit { background: var(--find-hit-bg); color: var(--find-hit-ink); }
 .qd-hxb.hit-cur,
-.qd-hxa.hit-cur { background: var(--accent); color: var(--accent-ink); outline: 1px solid var(--accent); }
+.qd-hxa.hit-cur { background: var(--find-hit-cur-bg); color: var(--find-hit-cur-ink); outline: 1.5px solid var(--accent); }
 .qd-hxb.sel,
-.qd-hxa.sel { background: var(--accent); color: var(--accent-ink); }
-/* 联动预览侧用柔和选区底色区分主起手列，明确提示 Ctrl+C 复制哪一侧 */
+.qd-hxa.sel { background: var(--text-sel-bg); color: var(--text-sel-ink); }
+.qd-hxb.hit.sel,
+.qd-hxa.hit.sel { background: var(--find-hit-sel-bg); color: var(--find-hit-sel-ink); }
+.qd-hxb.hit-cur.sel,
+.qd-hxa.hit-cur.sel { background: var(--text-sel-bg); color: var(--text-sel-ink); outline: 1.5px solid var(--accent); }
+/* 联动预览侧用柔和同色系底色区分主起手列，明确提示 Ctrl+C 复制哪一侧 */
 .qd-hex-wrap[data-hx-active-col="bytes"] .qd-hxa.sel,
 .qd-hex-wrap[data-hx-active-col="ascii"] .qd-hxb.sel {
-  background: var(--sel);
+  background: var(--text-sel-soft-bg);
   color: var(--fg);
+}
+.qd-hex-wrap[data-hx-active-col="bytes"] .qd-hxa.hit.sel,
+.qd-hex-wrap[data-hx-active-col="ascii"] .qd-hxb.hit.sel {
+  background: var(--find-hit-sel-bg);
+  color: var(--find-hit-sel-ink);
+}
+.qd-hex-wrap[data-hx-active-col="bytes"] .qd-hxa.hit-cur.sel,
+.qd-hex-wrap[data-hx-active-col="ascii"] .qd-hxb.hit-cur.sel {
+  background: var(--text-sel-bg);
+  color: var(--text-sel-ink);
+  outline: 1.5px solid var(--accent);
 }
 .qd-hex-wrap[data-hx-dragging="1"] .qd-hxb,
 .qd-hex-wrap[data-hx-dragging="1"] .qd-hxa { cursor: text; }
@@ -790,16 +742,12 @@
   padding: 0 8px;
   font-size: 11.5px;
 }
-.qd-preview-bar .btn.sm:not(:disabled):not([aria-disabled="true"]):active {
+.qd-preview-bar .btn.sm:not(.on):not(:disabled):not([aria-disabled="true"]):active {
   background: var(--btn-press);
   color: var(--fg);
   box-shadow: none;
 }
-.qd-preview-bar .btn.sm.on {
-  background: var(--tabsel);
-  color: var(--fg);
-  border-color: var(--hb);
-}
+/* .qd-preview-bar .btn.sm.on 选中/悬停/按压态统一复用 qbtn.css 的 .btn.on 唯一真源 */
 .qd-preview-banner {
   display: flex;
   align-items: center;
@@ -1849,14 +1797,27 @@ body.motion-reduced .qal-act-btn:hover .qal-act-arrow {
   padding-left: 16px;
 }
 .qd-cm-hit {
-  background: var(--hitbg);
-  color: var(--hitfg);
+  background: var(--find-hit-bg);
+  color: var(--find-hit-ink);
   border-radius: 2px;
 }
+.qd-cm-hit * {
+  color: inherit;
+}
 .qd-cm-hit.qd-cm-hit-cur {
-  background: var(--accent);
-  color: var(--accent-ink);
-  outline: 1px solid var(--accent);
+  background: var(--find-hit-cur-bg);
+  color: var(--find-hit-cur-ink);
+  outline: 1.5px solid var(--accent);
+}
+.qd-cm-hit::selection,
+.qd-cm-hit *::selection {
+  background: var(--find-hit-sel-bg);
+  color: var(--find-hit-sel-ink);
+}
+.qd-cm-hit.qd-cm-hit-cur::selection,
+.qd-cm-hit.qd-cm-hit-cur *::selection {
+  background: var(--text-sel-bg);
+  color: var(--text-sel-ink);
 }
 .qd-cm-shell > .det-note {
   flex: 0 0 auto;
@@ -1929,4 +1890,185 @@ body.motion-reduced .qal-act-btn:hover .qal-act-arrow {
   line-height: 0;
   font-size: 0;
   pointer-events: none;
+}
+
+/* ---------- 15. 下载文件结构化卡片（大体积二进制 / 应用安装包 / 206 分段下载） ---------- */
+.qd-dl-wrap {
+  padding: 16px;
+  display: flex;
+  justify-content: center;
+}
+.qd-dl-card {
+  width: 100%;
+  max-width: 680px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.qd-dl-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.qd-dl-ico {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  background: var(--accent-a10);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qd-dl-ico svg {
+  width: 20px;
+  height: 20px;
+}
+.qd-dl-title-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qd-dl-name {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--fg);
+  word-break: break-all;
+  line-height: 1.35;
+  user-select: text;
+}
+.qd-dl-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qd-dl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-0);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg3);
+  color: var(--fg2);
+  white-space: nowrap;
+}
+.qd-dl-badge.is-ext {
+  color: var(--accent-text);
+  background: var(--accent-a10);
+  border-color: var(--accent-a15);
+  font-family: var(--font-mono);
+}
+.qd-dl-badge.is-range {
+  color: var(--orange);
+  background: var(--warn-bg);
+  border-color: var(--warn-bd);
+}
+.qd-dl-badge.is-ok {
+  color: var(--green);
+  background: var(--ok-bg);
+  border-color: var(--ok-bd);
+}
+.qd-dl-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+}
+.qd-dl-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: var(--fs-1);
+  line-height: 1.45;
+}
+.qd-dl-k {
+  color: var(--fg3);
+  white-space: nowrap;
+}
+.qd-dl-v {
+  color: var(--fg);
+  word-break: break-word;
+  user-select: text;
+}
+.qd-dl-v.is-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-0);
+}
+.qd-dl-url-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qd-dl-url-label {
+  font-size: var(--fs-0);
+  color: var(--fg3);
+}
+.qd-dl-url {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: var(--fs-0);
+  color: var(--fg2);
+  word-break: break-all;
+  line-height: 1.45;
+  max-height: 84px;
+  overflow: auto;
+  user-select: text;
+}
+.qd-dl-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qd-dl-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: var(--info-bg);
+  color: var(--fg2);
+  font-size: var(--fs-0);
+  line-height: 1.45;
+}
+.qd-dl-tip-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--accent-text);
+  margin-top: 1px;
+}
+.qd-dl-tip-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.qd-dl-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+.qd-dl-acts .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.qd-dl-acts .btn svg {
+  width: 14px;
+  height: 14px;
 }

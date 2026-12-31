@@ -897,3 +897,14 @@ body.rewritewin .bptable{
 }
 
 /* 旧 .bpresizer 已由 QLIST(.qlist-resizer) 全面取代 */
+
+/* 标注见 docs/ui/UI-基础控件与动效规范.md：规则/功能子窗顶栏总开关与分组竖分隔线 */
+.q-master-sw{
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:var(--fs-2);font-weight:500;color:var(--fg);
+  cursor:pointer;-webkit-user-select:none;user-select:none;
+  white-space:nowrap;flex:0 0 auto;
+}
+.qbar-sep{
+  width:1px;height:16px;background:var(--line);flex:0 0 auto;
+}

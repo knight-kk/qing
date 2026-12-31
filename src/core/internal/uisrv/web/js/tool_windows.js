@@ -271,15 +271,21 @@ function decodeJwtParts(tok){
 
 // runCodecView 是「视图」二级的本地实现（JSON/XML 格式化、转义、时间戳）。
 function runCodecView(algo, input){
+  const qj = window.QJSONCore;
   switch(algo){
     case 'json_fmt': {
+      if(qj){
+        const r = qj.format(input, { indent: 2, stripPrefix: true });
+        if(!r.ok) throw new Error(QI18N.t('df.kv_json_err', { line: r.error.line, col: r.error.column, msg: r.error.msg }));
+        return r.text;
+      }
       const o = JSON.parse(input);
       return JSON.stringify(o, null, 2);
     }
     case 'json_esc':
-      return JSON.stringify(input).slice(1, -1);
+      return qj ? qj.escape(input) : JSON.stringify(input).slice(1, -1);
     case 'json_unesc':
-      return JSON.parse('"' + input.replace(/"/g, '\\"') + '"');
+      return qj ? qj.unescape(input).text : JSON.parse('"' + input.replace(/"/g, '\\"') + '"');
     case 'xml_fmt': {
       // 极简 XML 缩进：按标签切分后重排，不引入解析器（XML 太宽松，解析器容易直接抛错）
       let depth = 0;

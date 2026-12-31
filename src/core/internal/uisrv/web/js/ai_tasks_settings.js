@@ -185,37 +185,45 @@ async function setAiTaskSubmitEditor(opts){
   if(!prompt){ setAiTaskHint(QI18N.t('ait.err_prompt_req'), true); return; }
   if(mode === 'daily' && !/^\d{2}:\d{2}$/.test(dailyAt)){ setAiTaskHint(QI18N.t('ait.err_daily_fmt'), true); return; }
   if(mode === 'every' && !(every > 0)){ setAiTaskHint(QI18N.t('ait.err_every_pos'), true); return; }
-  const rec = {id: setAiS.taskEditingId || '', name: name, prompt: prompt, profileId: profileId,
-               model: model, permission: permission, dailyAt: dailyAt, everyMinutes: (every > 0 ? every : 0), enabled: enabled};
-  const list = (setAiS.tasks || []).slice();
-  const prevIds = new Set(list.map(function(x){ return x && x.id; }));
-  let hit = -1;
-  if(setAiS.taskEditingId){
-    for(let i = 0; i < list.length; i++){ if(list[i].id === setAiS.taskEditingId){ hit = i; break; } }
-  }
-  if(hit >= 0) list[hit] = Object.assign({}, list[hit], rec); else list.push(rec);
-  setAiTaskHint(QI18N.t('ho.saving'), false);
-  try{
-    const j = await setAiPost({tasks: list.map(setAiTaskPayload)});
-    setAiApplyPayload(j);
-    if(keepOpen){
-      if(!setAiS.taskEditingId){
-        const saved = (setAiS.tasks || []).find(function(x){ return x && x.id && !prevIds.has(x.id); });
-        if(saved){
-          setAiS.taskEditingId = saved.id;
-          const title = setAiById('setAiTaskEditorTitle'); if(title) title.textContent = QI18N.t('ait.edit_task');
-        }
+  const runSave = async function(){
+    const rec = {id: setAiS.taskEditingId || '', name: name, prompt: prompt, profileId: profileId,
+                 model: model, permission: permission, dailyAt: dailyAt, everyMinutes: (every > 0 ? every : 0), enabled: enabled};
+    const list = (setAiS.tasks || []).slice();
+    const prevIds = new Set(list.map(function(x){ return x && x.id; }));
+    let merged = rec;
+    if(setAiS.taskEditingId){
+      for(let i = 0; i < list.length; i++){
+        if(list[i].id === setAiS.taskEditingId){ merged = Object.assign({}, list[i], rec); break; }
       }
-      setAiS.taskBaseline = setAiTaskEditorSnapshot();
-      setAiTaskHint(QI18N.t('fx.saved'), false);
-    }else{
-      setAiTaskCloseEditor();
     }
-    setAiStatus(QI18N.t('ait.task_saved'), false);
-    if(typeof toast === 'function') toast(QI18N.t('ait.task_saved_toast'));
-  }catch(e){
-    setAiTaskHint(QI18N.t('ais.save_fail', { msg: (e && e.message) || e }), true);
+    setAiTaskHint(QI18N.t('ho.saving'), false);
+    try{
+      // 单条增量 upsert，避免提交整张 tasks 列表。
+      const j = await setAiPost({upsertTask: setAiTaskPayload(merged)});
+      setAiApplyPayload(j);
+      if(keepOpen){
+        if(!setAiS.taskEditingId){
+          const saved = (setAiS.tasks || []).find(function(x){ return x && x.id && !prevIds.has(x.id); });
+          if(saved){
+            setAiS.taskEditingId = saved.id;
+            const title = setAiById('setAiTaskEditorTitle'); if(title) title.textContent = QI18N.t('ait.edit_task');
+          }
+        }
+        setAiS.taskBaseline = setAiTaskEditorSnapshot();
+        setAiTaskHint(QI18N.t('fx.saved'), false);
+      }else{
+        setAiTaskCloseEditor();
+      }
+      setAiStatus(QI18N.t('ait.task_saved'), false);
+      if(typeof toast === 'function') toast(QI18N.t('ait.task_saved_toast'));
+    }catch(e){
+      setAiTaskHint(QI18N.t('ais.save_fail', { msg: (e && e.message) || e }), true);
+    }
+  };
+  if(typeof QSAVE !== 'undefined' && QSAVE.run){
+    return QSAVE.run('aiTaskEd', runSave, { coalesce: true });
   }
+  return runSave();
 }
 async function setAiTaskDelete(id){
   if(!id) return;
@@ -552,11 +560,12 @@ function setSyncPaneControls(pane){
       try{ qsSyncEl(sel); }catch(e){}
     });
   }
-  if(pane.querySelector('#themeRow') || pane.querySelector('#surfaceRow')){
+  if(pane.querySelector('#themeRow') || pane.querySelector('#surfaceRow') || pane.querySelector('.qseg[data-qseg-for]')){
     requestAnimationFrame(function(){
       try{
         if(pane.querySelector('#themeRow') && typeof syncThemeButtons === 'function') syncThemeButtons(false);
         if(pane.querySelector('#surfaceRow') && typeof syncSurfaceRow === 'function') syncSurfaceRow(document.body.getAttribute('data-surface') || 'glass', false);
+        if(window.QSEGSEL && window.QSEGSEL.realignAll) window.QSEGSEL.realignAll(pane, false);
       }catch(e){}
     });
   }

@@ -62,6 +62,234 @@ function copyAsCurl(target){
   copyText(cmds.join('\n\n'), msg);
 }
 
+// ==================== 下载请求识别与完整下载链接/cURL 生成 ====================
+const _DL_EXT_RE = /\.(?:ipa|apk|aab|xapk|apks|exe|msi|msix|appx|dmg|pkg|appimage|deb|rpm|zip|7z|rar|tar|gz|tgz|bz2|xz|zst|iso|img|bin|wasm|jar|war|so|dll|dylib|obb|mp4|mkv|mov|avi|flv|m4v|webm|ts|mp3|flac|wav|aac|m4a|ogg|pdf|psd|sketch|unitypackage|pak)$/i;
+const _DL_MIME_RE = /^(?:application\/(?:octet-stream|zip|gzip|x-gzip|x-7z-compressed|x-rar-compressed|x-tar|x-bzip2|x-xz|x-msdownload|vnd\.microsoft\.portable-executable|x-msi|vnd\.android\.package-archive|x-apple-diskimage|x-debian-package|x-rpm|x-iso9660-image|java-archive|wasm|x-shockwave-flash))/i;
+const _DL_SIGNED_QUERY_RE = /(?:^|[?&])(?:sign|signature|sig|x-amz-signature|x-oss-signature|x-cos-signature|q-signature|auth_key|token|expires|policy|hmac)=/i;
+const _DL_URL_RANGE_RE = /(?:^|[?&])(?:range|start|end|offset|byte_start|byte_end)=/i;
+const _DL_RANGE_STRIP_HDR_RE = /^(?:content-length|host|range|if-range|if-match|if-none-match|if-modified-since|if-unmodified-since)$/i;
+const _DL_AUTH_HDR_RE = /^(?:cookie|authorization|proxy-authorization|referer|x-auth-token|x-access-token|x-api-key)$/i;
+
+function parseContentRangeHeader(raw){
+  const s = String(raw || '').trim();
+  if(!s) return null;
+  let m = /^([a-zA-Z]+)\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(s);
+  if(m){
+    const start = Number(m[2]), end = Number(m[3]);
+    const total = m[4] === '*' ? 0 : Number(m[4]);
+    return { unit: m[1].toLowerCase(), start, end, chunkSize: end >= start ? (end - start + 1) : 0, total, hasSpan: true };
+  }
+  m = /^([a-zA-Z]+)\s+\*\/(\d+)$/i.exec(s);
+  if(m){
+    return { unit: m[1].toLowerCase(), start: 0, end: 0, chunkSize: 0, total: Number(m[2]), hasSpan: false };
+  }
+  return null;
+}
+
+function _sanitizeDownloadName(name){
+  const s = String(name || '').replace(/[\r\n\0]/g, '').replace(/^.*[/\\]/, '').trim();
+  return s.replace(/[<>:"|?*]/g, '_');
+}
+
+function _extractDispositionName(cd){
+  const s = String(cd || '');
+  if(!s) return '';
+  const mStar = /filename\*\s*=\s*(?:UTF-8''|utf-8''|[^']*''?)([^;\r\n]+)/i.exec(s);
+  if(mStar && mStar[1]){
+    const raw = mStar[1].trim().replace(/^["']|["']$/g, '');
+    try{ return _sanitizeDownloadName(decodeURIComponent(raw)); }catch(_e){ return _sanitizeDownloadName(raw); }
+  }
+  const mPlain = /filename\s*=\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^;\r\n]+))/i.exec(s);
+  const picked = mPlain ? (mPlain[1] || mPlain[2] || mPlain[3] || '') : '';
+  if(!picked) return '';
+  try{ return _sanitizeDownloadName(decodeURIComponent(picked.trim())); }catch(_e){ return _sanitizeDownloadName(picked.trim()); }
+}
+
+function extractDownloadFilename(f){
+  if(!f) return 'download.bin';
+  const cd = typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-disposition') : '';
+  const fromCd = _extractDispositionName(cd);
+  if(fromCd) return fromCd;
+  const rawUrl = (typeof flowURL === 'function' ? flowURL(f) : '') || f.url || f.path || '';
+  try{
+    const u = /^https?:\/\//i.test(rawUrl) ? new URL(rawUrl) : new URL(rawUrl, 'https://placeholder.local');
+    const segs = (u.pathname || '').split('/').filter(Boolean);
+    if(segs.length){
+      let last = segs[segs.length - 1];
+      try{ last = decodeURIComponent(last); }catch(_e){}
+      const clean = _sanitizeDownloadName(last);
+      if(clean && clean !== '/' && clean !== '.') return clean;
+    }
+  }catch(_e){}
+  const ct = String(f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '').toLowerCase();
+  if(ct.includes('android.package-archive')) return 'download.apk';
+  if(ct.includes('apple-diskimage')) return 'download.dmg';
+  if(ct.includes('zip')) return 'download.zip';
+  if(ct.includes('pdf')) return 'download.pdf';
+  if(ct.includes('mp4')) return 'download.mp4';
+  return 'download.bin';
+}
+
+function _downloadMimeShort(ct){
+  const s = String(ct || '').trim().toLowerCase();
+  if(!s) return '';
+  const semi = s.indexOf(';');
+  return semi >= 0 ? s.slice(0, semi).trim() : s;
+}
+
+function detectDownloadMeta(f){
+  if(!f) return { isDownloadCard: false, isDownloadableFlow: false };
+  const url = (typeof flowURL === 'function' ? flowURL(f) : '') || f.url || '';
+  const isHttp = /^https?:\/\//i.test(url);
+  const method = String(f.method || 'GET').toUpperCase();
+  const status = Number(f.statusCode || 0);
+  const ctFull = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
+  const ct = _downloadMimeShort(ctFull);
+  const cd = typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-disposition') : '';
+  const isAttachment = /\battachment\b/i.test(cd);
+  const filename = extractDownloadFilename(f);
+  const hasBinExt = _DL_EXT_RE.test(filename);
+  const isExplicitText = typeof isExplicitTextCT === 'function' ? isExplicitTextCT(ct) : (/^text\/|json|xml|javascript/i.test(ct));
+  const reqRange = typeof headerVal === 'function' ? headerVal(f.reqHeaders, 'range') : '';
+  const contentRange = parseContentRangeHeader(typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-range') : '');
+  const isRange = status === 206 || !!reqRange || !!contentRange;
+  const omit = String(f.respBodyOmitted || '');
+  const isLargeBinarySkipped = omit === 'large_binary';
+  const sniff = String(f.respBodySniff || '').toLowerCase();
+  const isTextSniffed = sniff === 'json' || sniff === 'text' || sniff === 'xml' || sniff === 'html' || sniff === 'svg';
+  const size = Math.max(Number(f.respBodySize || 0), Number(f.respSize || 0), Number(f.respBodyFileSize || 0));
+  const totalSize = (contentRange && contentRange.total > 0) ? contentRange.total : size;
+  const keptSize = Number(f.respBodyKept || 0);
+  const isMediaInline = /^(?:image\/(?!svg\+xml)|audio\/|video\/|application\/pdf)/i.test(ct);
+  const isBinMime = _DL_MIME_RE.test(ct);
+  const isHeadProbe = method === 'HEAD' && (isAttachment || hasBinExt || isBinMime);
+
+  // 下载文件卡片触发判据：排除非 HTTP 正文会话与常规内联可读文本/小图预览，
+  // 覆盖：大二进制跳过缓存、安装包/附件下载、206 分段下载与明确非文本的二进制响应。
+  const canHaveRespCard = !f.isWebSocket && !f.tunnel && !f.isSSE && status !== 101 && status !== 204 && method !== 'HEAD';
+  let isDownloadCard = false;
+  if(canHaveRespCard && !isExplicitText){
+    if(isLargeBinarySkipped){
+      isDownloadCard = true;
+    } else if(isAttachment && !isTextSniffed){
+      isDownloadCard = true;
+    } else if(isRange && (isBinMime || hasBinExt || isMediaInline || sniff === 'binary' || omit !== '')){
+      isDownloadCard = true;
+    } else if(!isMediaInline && !isTextSniffed){
+      if(hasBinExt && (size > 0 || !!f.respBodyFile || omit !== '')){
+        isDownloadCard = true;
+      } else if(isBinMime && ct !== 'application/octet-stream' && (size > 0 || !!f.respBodyFile || omit !== '')){
+        isDownloadCard = true;
+      } else if(ct === 'application/octet-stream' && (sniff === 'binary' || omit === 'binary_type' || omit === 'too_large' || omit === 'spool_failed' || omit === 'spool_evicted' || size > 64 * 1024)){
+        isDownloadCard = true;
+      }
+    }
+  }
+  const hasMemFull = !omit && !f.respTruncated && size > 0 && (!!f.respBody || !!f.respBodyBase64 || !!(f._respBytes && f._respBytes.length));
+  const hasCompleteFile = !isLargeBinarySkipped && ((!!f.respBodyFile && !f.respBodyFileCapped) || hasMemFull);
+  const hasHeadPreview = isLargeBinarySkipped && (keptSize > 0 || !!f.respBodyBase64 || !!(f._respBytes && f._respBytes.length) || !!f.respBodyLite);
+  const hasHexData = hasHeadPreview || !!f.respBodyFile || !!f.respBodyBase64 || !!(f._respBytes && f._respBytes.length) || !!f.respBody || !!f.respBodyLite;
+  const hasSignedQuery = _DL_SIGNED_QUERY_RE.test(url);
+  const hasUrlRangeParam = _DL_URL_RANGE_RE.test(url);
+  const hasAuthHeaders = (f.reqHeaders || []).some(h => h && h.length === 2 && _DL_AUTH_HDR_RE.test(String(h[0] || '').trim()));
+  const extMatch = /\.([a-z0-9]{1,12})$/i.exec(filename);
+  const ext = extMatch ? extMatch[1].toUpperCase() : '';
+  const isDownloadableFlow = isHttp && (isDownloadCard || isHeadProbe || isRange || (isAttachment && !isExplicitText));
+
+  return {
+    url, isHttp, method, status, ct, ctFull, cd, isAttachment, filename, ext,
+    reqRange, contentRange, isRange, isHeadProbe, omit, isLargeBinarySkipped,
+    size, totalSize, keptSize, hasCompleteFile, hasHeadPreview, hasHexData,
+    hasSignedQuery, hasUrlRangeParam, hasAuthHeaders, isDownloadCard, isDownloadableFlow,
+  };
+}
+
+function isDownloadableFlow(f){
+  return !!detectDownloadMeta(f).isDownloadableFlow;
+}
+
+// buildDownloadCurlCommand 生成完整文件下载 cURL（POSIX 格式）：
+// 自动剔除 Range/If-Range 等分片与条件请求头，保留 Cookie/Authorization/Referer/UA，HEAD 探测自动转 GET。
+function buildDownloadCurlCommand(f){
+  const meta = detectDownloadMeta(f);
+  if(!meta.isHttp) return '';
+  const lines = ['curl -L -o ' + shq(meta.filename || 'download.bin') + ' ' + shq(meta.url)];
+  if(meta.method !== 'GET' && meta.method !== 'HEAD'){
+    lines.push('-X ' + meta.method);
+  }
+  (f.reqHeaders || []).forEach(h => {
+    if(!h || h.length !== 2) return;
+    const name = String(h[0] || '').trim();
+    if(!name || _DL_RANGE_STRIP_HDR_RE.test(name)) return;
+    lines.push('-H ' + shq(name + ': ' + h[1]));
+  });
+  if(f.reqBody && meta.method !== 'GET' && meta.method !== 'HEAD'){
+    lines.push('--data-raw ' + shq(f.reqBody));
+  }
+  return lines.join(' \\\n  ');
+}
+
+function copyDownloadUrl(target){
+  const list = Array.isArray(target) ? target.filter(Boolean) : (target ? [target] : []);
+  if(!list.length) return;
+  if(list.length === 1){
+    const meta = detectDownloadMeta(list[0]);
+    if(!meta.isHttp){ toast(QI18N.t('fg.no_http_url')); return; }
+    let msg = QI18N.t('dl.copied_url');
+    if(meta.hasSignedQuery || meta.hasAuthHeaders){
+      msg = QI18N.t('dl.copied_url_auth_hint');
+    } else if(meta.isRange){
+      msg = QI18N.t('dl.copied_url_range_hint');
+    }
+    copyText(meta.url, msg);
+    return;
+  }
+  const seen = new Set();
+  const urls = [];
+  let rawCount = 0;
+  list.forEach(item => {
+    const meta = detectDownloadMeta(item);
+    if(!meta.isHttp) return;
+    rawCount++;
+    if(!seen.has(meta.url)){
+      seen.add(meta.url);
+      urls.push(meta.url);
+    }
+  });
+  if(!urls.length){ toast(QI18N.t('fg.no_http_url_multi')); return; }
+  const suffix = urls.length < rawCount ? QI18N.t('fg.deduped_suffix') : '';
+  copyText(urls.join('\n'), QI18N.t('fg.copied_field_multi', { n: urls.length, label: QI18N.t('dl.copy_url_btn'), suffix }));
+}
+
+function copyDownloadCurl(target){
+  const list = Array.isArray(target) ? target.filter(Boolean) : (target ? [target] : []);
+  if(!list.length) return;
+  if(list.length === 1){
+    const meta = detectDownloadMeta(list[0]);
+    const cmd = buildDownloadCurlCommand(list[0]);
+    if(!cmd){ toast(QI18N.t('fg.no_http_url')); return; }
+    let msg = QI18N.t('dl.copied_curl');
+    if(meta.isRange){
+      msg = QI18N.t('dl.copied_curl_range');
+    } else if(meta.isHeadProbe){
+      msg = QI18N.t('dl.copied_curl_head');
+    }
+    copyText(cmd, msg);
+    return;
+  }
+  const seen = new Set();
+  const cmds = [];
+  list.forEach(item => {
+    const meta = detectDownloadMeta(item);
+    if(!meta.isHttp || seen.has(meta.url)) return;
+    seen.add(meta.url);
+    const cmd = buildDownloadCurlCommand(item);
+    if(cmd) cmds.push(cmd);
+  });
+  if(!cmds.length){ toast(QI18N.t('fg.no_http_url_multi')); return; }
+  copyText(cmds.join('\n\n'), QI18N.t('fg.copied_curl_multi', { n: cmds.length, skipPart: '' }));
+}
+
 // 见 SPEC/ref §10
 // 目标是「把当前会话的真实请求翻译成一段可直接用的代码」：method / url / 请求头 / 请求体。
 const CODEGEN_TARGETS = [
@@ -909,6 +1137,8 @@ async function copyFlowPart(target, kind){
   const hdrs = (hs) => (hs || []).filter(h => h && h.length === 2)
     .map(h => h[0] + ': ' + h[1]).join('\n');
   if(kind === 'selUrls'){ kind = 'url'; }
+  if(kind === 'downloadUrl'){ copyDownloadUrl(list); return; }
+  if(kind === 'downloadCurl'){ copyDownloadCurl(list); return; }
   if(list.length > 1){
     const label = COPY_FIELD_LABELS[kind] || QI18N.t('fg.content_fallback');
     if(kind === 'summary'){

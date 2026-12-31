@@ -1048,6 +1048,10 @@ function bodyCompletenessInfo(f){
   if(file){
     return null;
   }
+  if(omitted === 'large_binary'){
+    // 大体积二进制下载跳过全量落盘属正常节流策略，由下载文件卡片中性说明，不点亮红/黄告警胶囊与圆点。
+    return null;
+  }
   if(omitted === 'spool_evicted'){
     return { lvl: 'warn', kind: 'evicted', html: QI18N.t('ds.resp_evicted', { total: esc(fmtSize(total)) }) };
   } else if(omitted === 'binary_type'){
@@ -1086,12 +1090,13 @@ window.bodyCompletenessHTML = bodyCompletenessHTML;   // 供自验断言直接�
 // 按钮走文档级委托：提示条每次渲染都会重建，逐个绑定必然漏绑。
 // ⚠ e.target 可能不是 Element（断言里派发到 document 的合成事件），必须先判 closest 存在。
 // 「另存为」：取原始文件再走统一导出（原生另存为对话框）。 起不再用浏览器下载。
-async function saveBodyFile(id){
+async function saveBodyFile(id, suggestedName){
   if(!id) return;
   try{
     const r = await coreFetch(flowApiBase(id) + '/body');
     if(!r.ok){ toast(QI18N.t('df.read_raw_fail_cleaned')); return; }
-    qingDownload('qing-' + id + '.bin', await r.blob());
+    const fname = (suggestedName && String(suggestedName).trim()) || ('qing-' + id + '.bin');
+    qingDownload(fname, await r.blob());
   }catch(err){ toast(QI18N.t('ds.read_raw_fail_msg', { msg: err && err.message || err })); }
 }
 document.addEventListener('click', function(e){
@@ -1719,12 +1724,16 @@ function renderReqRawText(f){
   const proto = f.protocol || 'HTTP/1.1';
   const headHtml = [];
   const headRawLines = [];
-  headHtml.push(`<span class="rh-method">${esc(f.method)}</span> <span class="rh-path">${esc(f.path || pathOf(f.url))}</span> ` +
+  const _reqTarget = f.path || pathOf(f.url);
+  const _reqTargetCls = (window.QHLCore && typeof QHLCore.qhlIsRawUrl === 'function' && QHLCore.qhlIsRawUrl(_reqTarget))
+    ? 'qd-cm-tok-link' : 'rh-path';
+  headHtml.push(`<span class="rh-method">${esc(f.method)}</span> <span class="${_reqTargetCls}">${esc(_reqTarget)}</span> ` +
     `<span class="rh-proto">${esc(proto)}</span>`);
-  headRawLines.push(`${f.method} ${f.path || pathOf(f.url)} ${proto}`);
+  headRawLines.push(`${f.method} ${_reqTarget} ${proto}`);
   (f.reqHeaders || []).forEach(([k, v]) => {
-    const vHtml = (typeof isDisplayUrl === 'function' && isDisplayUrl(String(v || '')) && typeof renderHighlightUrlHtml === 'function')
-      ? renderHighlightUrlHtml(v) : esc(v);
+    // 降级 HTML 路径与 CM6 主路径保持一致：头值内 URL 统一走单色 .qd-cm-tok-link
+    const vHtml = (window.QHLCore && typeof QHLCore.qhlLinkifyHeaderVal === 'function')
+      ? QHLCore.qhlLinkifyHeaderVal(v) : esc(v);
     headHtml.push(`<span class="rh-hname">${esc(k)}</span><span class="rh-hval">: ${vHtml}</span>`);
     headRawLines.push(`${k}: ${v}`);
   });

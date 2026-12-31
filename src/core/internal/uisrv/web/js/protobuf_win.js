@@ -315,6 +315,7 @@
   }
 
   async function pbSaveConfig(silent){
+    const runSave = async () => {
     pbSyncEditorsToState();
     try{
       const res = await pbFetchJSON('/api/proto/config', {
@@ -326,8 +327,13 @@
       }
       if(res.status) pbState.status = res.status;
       pbSetDirty(false);
-      const treeRes = await pbFetchJSON('/api/proto/tree').catch(() => ({}));
-      if(treeRes.tree) pbState.tree = treeRes.tree;
+      // 优先消费 POST 响应直接附带的 tree，省去二次串行 GET /api/proto/tree。
+      if(res.tree){
+        pbState.tree = res.tree;
+      } else {
+        const treeRes = await pbFetchJSON('/api/proto/tree').catch(() => ({}));
+        if(treeRes.tree) pbState.tree = treeRes.tree;
+      }
       pbSyncNavFoot();
       if(!silent){
         if(pbState.status.errors && pbState.status.errors.length){
@@ -347,6 +353,11 @@
     }catch(e){
       PB_TOAST(String(e && e.message || e));
     }
+    };
+    if(window.QSAVE && typeof QSAVE.run === 'function'){
+      return QSAVE.run('pbSave', runSave, { coalesce: true });
+    }
+    return runSave();
   }
 
   async function pbPickPath(kind, exts){

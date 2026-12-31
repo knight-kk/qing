@@ -1194,8 +1194,81 @@ var QFINDBAR = (function(){
 // 「哪个弹窗在最上面」的作用域语义，不是全局命令。
 const QSAVE = (function(){
   const regs = [];
+  const locks = new Map();
   let seq = 0;
   let bound = false;
+
+  function resolveBtn(btn){
+    if(!btn) return null;
+    if(typeof btn === 'string') return document.querySelector(btn);
+    return btn;
+  }
+
+  // run 为所有点击保存与 Ctrl+S 提供统一防重入与尾部合并：
+  // - 同一 id 在途保存期间再次触发：coalesce=true 时登记末次回调等当前完成后自动补跑（不丢修改且不并发竞态）；
+  //   coalesce=false 时直接复用在途 Promise 防止重复点击发出双请求；
+  // - 超过 120ms 才轻置按钮禁用态，毫秒级完成零闪烁。
+  function run(id, fn, opts){
+    const key = String(id || 'default');
+    const o = opts || {};
+    const coalesce = !!o.coalesce;
+    const busyDelay = typeof o.busyDelayMs === 'number' ? o.busyDelayMs : 120;
+    let st = locks.get(key);
+    if(st && st.promise){
+      if(coalesce) st.pending = { fn, opts: o };
+      return st.promise;
+    }
+    st = { promise: null, pending: null };
+    locks.set(key, st);
+
+    const exec = async (curFn, curOpts) => {
+      const btn = resolveBtn(curOpts && curOpts.btn);
+      let timer = null;
+      let busyMarked = false;
+      let prevDisabled = false;
+      if(btn && busyDelay >= 0){
+        timer = setTimeout(function(){
+          timer = null;
+          if(!btn.isConnected) return;
+          prevDisabled = !!btn.disabled;
+          btn.dataset.qsaveBusy = '1';
+          if(!prevDisabled) btn.disabled = true;
+          busyMarked = true;
+        }, busyDelay);
+      }
+      try{
+        return await curFn();
+      }finally{
+        if(timer) clearTimeout(timer);
+        if(busyMarked && btn){
+          delete btn.dataset.qsaveBusy;
+          if(!prevDisabled) btn.disabled = false;
+        }
+      }
+    };
+
+    st.promise = (async () => {
+      let lastRes;
+      let cur = { fn, opts: o };
+      try{
+        while(cur){
+          st.pending = null;
+          lastRes = await exec(cur.fn, cur.opts);
+          cur = st.pending;
+        }
+        return lastRes;
+      }finally{
+        if(locks.get(key) === st) locks.delete(key);
+      }
+    })();
+    return st.promise;
+  }
+
+  function isSaving(id){
+    const st = locks.get(String(id || 'default'));
+    return !!(st && st.promise);
+  }
+
   function bind(){
     if(bound) return;
     bound = true;
@@ -1216,7 +1289,12 @@ const QSAVE = (function(){
         // 按住不放的自动重复或仅阻断型弹窗（save 为空）：拦下默认保存但不触发保存回调
         if(e.repeat || typeof r.save !== 'function') return;
         if(window.EDX && typeof EDX.flushAll === 'function') EDX.flushAll();
-        try{ r.save(); }catch(err){ console.error('[QSAVE]', r.id, err); }
+        // 外层自动按注册 id 走防重入与尾部合并，防止快速连按 Ctrl+S 堆叠并发保存。
+        run('hotkey:' + r.id, function(){
+          return r.save();
+        }, { coalesce: true }).catch(function(err){
+          console.error('[QSAVE]', r.id, err);
+        });
         return;
       }
     });
@@ -1239,6 +1317,6 @@ const QSAVE = (function(){
     const i = regs.findIndex(r => r.id === id);
     if(i >= 0) regs.splice(i, 1);
   }
-  return { register, unregister };
+  return { register, unregister, run, isSaving };
 })();
 window.QSAVE = QSAVE;

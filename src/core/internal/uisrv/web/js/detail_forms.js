@@ -1317,8 +1317,9 @@ function renderRespRawText(f, opts){
     `<span class="rh-hval">${esc(reason)}</span>`);
   headRawLines.push(`${proto} ${f.statusCode ?? ''} ${reason}`.trimEnd());
   (f.respHeaders || []).forEach(([k, v]) => {
-    const vHtml = (typeof isDisplayUrl === 'function' && isDisplayUrl(String(v || '')) && typeof renderHighlightUrlHtml === 'function')
-      ? renderHighlightUrlHtml(v) : esc(v);
+    // 降级 HTML 路径与 CM6 主路径保持一致：头值内 URL 统一走单色 .qd-cm-tok-link
+    const vHtml = (window.QHLCore && typeof QHLCore.qhlLinkifyHeaderVal === 'function')
+      ? QHLCore.qhlLinkifyHeaderVal(v) : esc(v);
     headHtml.push(`<span class="rh-hname">${esc(k)}</span><span class="rh-hval">: ${vHtml}</span>`);
     headRawLines.push(`${k}: ${v}`);
   });
@@ -1343,6 +1344,11 @@ function renderRespRawText(f, opts){
     rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('di.ws_resp_hint'))}</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
+  if(!_forceResp && String(f.respBodyOmitted || '') === 'large_binary'){
+    const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
+    rows.push(`<div class="rawrow rawrow-state"><span class="rawln"></span><span class="rawtext">${esc(QI18N.t('di.omit_large_binary_short'))}</span></div>`);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
+  }
   if(!_forceResp && (_clsResp.kind === 'binary' || _sniffBin)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     const forceBtn = `<button type="button" class="btn sm rh-binary-btn" data-qd-force-text="resp">${esc(QI18N.t('db.force_view_text'))}</button>`;
@@ -1352,6 +1358,7 @@ function renderRespRawText(f, opts){
   if(!bodyFull && !_respLite && !_respPrev && !f.respBodyFile && !f.respBodyBase64 && !Number(f.respBodyKept || 0)){
     const omit = String(f.respBodyOmitted || '');
     const hint = f.tunnel ? QI18N.t('di.tunnel_resp_hint')
+      : omit === 'large_binary' ? QI18N.t('di.omit_large_binary_short')
       : omit === 'spool_evicted' ? QI18N.t('di.omit_evicted_short')
       : omit === 'spool_failed' ? QI18N.t('di.omit_spool_short')
       : omit === 'binary_type' ? QI18N.t('di.omit_bin_short')
@@ -1376,7 +1383,8 @@ function renderRespRawText(f, opts){
     }
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;
   }
-  if(!_respPrev && !f._largeRawLoaded && respBodyOver(f, LARGE_RAW_MAX)){
+  const _hasRawReadable = !!(bodyFull || f.respBodyFile || _respLite || f.respBodyBase64);
+  if(!_respPrev && !f._largeRawLoaded && _hasRawReadable && respBodyOver(f, LARGE_RAW_MAX)){
     const rows = headHtml.map((inner, i) => `<div class="rawrow"><span class="rawln">${i + 1}</span><span class="rawtext${i === headHtml.length - 1 ? ' hl-sep' : ''}">${inner}</span></div>`);
     rows.push(`<div class="rawrow"><span class="rawln"></span><span class="rawtext rh-oversize" id="respRawLarge" data-tip="${esc(QI18N.t('df.dblclick_big_text'))}">&lt;...&gt;</span></div>`);
     return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view raw-cm-align">${rows.join('')}</div></div>`;

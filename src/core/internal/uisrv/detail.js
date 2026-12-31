@@ -18,6 +18,7 @@
     get urlencode(){ return QI18N.t('rr.v_form'); },
     get multiparts(){ return QI18N.t('rr.v_multipart'); },
     get decoded(){ return QI18N.t('rr.v_decoded'); },
+    get download(){ return QI18N.t('rr.v_download'); },
   };
 
   const ICONS = {
@@ -268,9 +269,13 @@
     const jwtRaw = val.replace(/^Bearer\s+/i, '');
     if(/^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*$/.test(jwtRaw)){
       try{
-        const parts = jwtRaw.split('.');
-        const hdr = JSON.parse(b64UrlToUtf8(parts[0]));
-        const pay = JSON.parse(b64UrlToUtf8(parts[1]));
+        const qj = window.QJSONCore;
+        const hRaw = b64UrlToUtf8(jwtRaw.split('.')[0]);
+        const pRaw = b64UrlToUtf8(jwtRaw.split('.')[1]);
+        const pay = JSON.parse(pRaw);
+        const hOk = qj ? qj.validate(hRaw).ok : (() => { JSON.parse(hRaw); return true; })();
+        const pOk = qj ? qj.validate(pRaw).ok : true;
+        if(!hOk || !pOk) throw new Error('invalid jwt json');
         let expBadge = null;
         if(pay && typeof pay.exp === 'number'){
           const expMs = pay.exp * 1000;
@@ -283,8 +288,19 @@
             text: expired ? QI18N.t('det.jwt_expired', { time: expTime }) : QI18N.t('det.jwt_valid_until', { time: expTime }),
           };
         }
-        const text = '// Header\n' + JSON.stringify(hdr, null, 2) + '\n\n// Payload\n' + JSON.stringify(pay, null, 2);
-        results.push({ kind: 'jwt', label: 'JWT', title: QI18N.t('det.jwt_decode_title'), text, badge: expBadge });
+        // 拼装无损双键 JSON 对象，避免 JSON.parse 改写载荷内 >=16 位整数并直接复用 JSON 校验与深度格式化。
+        const rawText = `{"header":${hRaw.trim()},"payload":${pRaw.trim()}}`;
+        const fmtRes = qj ? qj.format(rawText, { indent: 2 }) : null;
+        const text = (fmtRes && fmtRes.ok) ? fmtRes.text : JSON.stringify({ header: JSON.parse(hRaw), payload: pay }, null, 2);
+        results.push({
+          kind: 'jwt',
+          label: 'JWT',
+          title: QI18N.t('det.jwt_decode_title'),
+          rawText,
+          text,
+          initialFmt: 'json',
+          badge: expBadge
+        });
         return saveCache(results);
       }catch(_e){}
     }
@@ -294,21 +310,27 @@
       const sec = Number(val);
       if(sec >= 1000000000 && sec <= 4102444800){
         const ms = sec * 1000;
+        const text = QI18N.t('det.ts_detail', { local: fmtLocalDate(ms).slice(0, 19), utc: new Date(ms).toISOString() });
         results.push({
           kind: 'ts',
           label: QI18N.t('di.col_time'),
           title: QI18N.t('det.ts_sec_title'),
-          text: QI18N.t('det.ts_detail', { local: fmtLocalDate(ms).slice(0, 19), utc: new Date(ms).toISOString() }),
+          rawText: text,
+          text,
+          initialFmt: 'text',
         });
       }
     } else if(/^\d{13}$/.test(val)){
       const ms = Number(val);
       if(ms >= 1000000000000 && ms <= 4102444800000){
+        const text = QI18N.t('det.ts_detail', { local: fmtLocalDate(ms), utc: new Date(ms).toISOString() });
         results.push({
           kind: 'ts',
           label: QI18N.t('di.col_time'),
           title: QI18N.t('det.ts_ms_title'),
-          text: QI18N.t('det.ts_detail', { local: fmtLocalDate(ms), utc: new Date(ms).toISOString() }),
+          rawText: text,
+          text,
+          initialFmt: 'text',
         });
       }
     }
@@ -318,12 +340,19 @@
       try{
         const dec = decodeURIComponent(val.replace(/\+/g, ' '));
         if(dec && dec !== val){
+          const qj = window.QJSONCore;
           let out = dec;
-          try{
-            const parsed = JSON.parse(dec);
-            if(parsed && typeof parsed === 'object') out = JSON.stringify(parsed, null, 2);
-          }catch(_e){}
-          results.push({ kind: 'url', label: 'URL', title: QI18N.t('det.url_decode_title'), text: out });
+          let initialFmt = '';
+          if(qj && qj.parseContainer(dec).ok){
+            const fRes = qj.format(dec, { indent: 2 });
+            if(fRes.ok){ out = fRes.text; initialFmt = 'json'; }
+          } else {
+            try{
+              const parsed = JSON.parse(dec);
+              if(parsed && typeof parsed === 'object'){ out = JSON.stringify(parsed, null, 2); initialFmt = 'json'; }
+            }catch(_e){}
+          }
+          results.push({ kind: 'url', label: 'URL', title: QI18N.t('det.url_decode_title'), rawText: dec, text: out, initialFmt });
         }
       }catch(_e){}
     }
@@ -333,12 +362,19 @@
       try{
         const dec = b64UrlToUtf8(val);
         if(dec && dec !== val && looksReadableText(dec)){
+          const qj = window.QJSONCore;
           let out = dec;
-          try{
-            const parsed = JSON.parse(dec);
-            if(parsed && typeof parsed === 'object') out = JSON.stringify(parsed, null, 2);
-          }catch(_e){}
-          results.push({ kind: 'b64', label: 'Base64', title: QI18N.t('det.b64_decode_title'), text: out });
+          let initialFmt = '';
+          if(qj && qj.parseContainer(dec).ok){
+            const fRes = qj.format(dec, { indent: 2 });
+            if(fRes.ok){ out = fRes.text; initialFmt = 'json'; }
+          } else {
+            try{
+              const parsed = JSON.parse(dec);
+              if(parsed && typeof parsed === 'object'){ out = JSON.stringify(parsed, null, 2); initialFmt = 'json'; }
+            }catch(_e){}
+          }
+          results.push({ kind: 'b64', label: 'Base64', title: QI18N.t('det.b64_decode_title'), rawText: dec, text: out, initialFmt });
         }
       }catch(_e){}
     }
@@ -357,13 +393,19 @@
   let _decActiveIdx = -1;
   let _popDismissBound = false;
 
+  function isDecodeOverlayOpen(){
+    return !!(window.QKVOverlay && QKVOverlay.isOpen && QKVOverlay.isOpen() && _decAnchorBtn && QKVOverlay.anchor && QKVOverlay.anchor() === _decAnchorBtn);
+  }
+
   function closeDecodePopover(){
-    const el = $id('qdDecodePopover');
-    if(el) el.classList.remove('show');
-    if(_decAnchorBtn){
-      try{ _decAnchorBtn.classList.remove('active'); }catch(_e){}
-      _decAnchorBtn = null;
+    const anchor = _decAnchorBtn;
+    if(window.QKVOverlay && QKVOverlay.isOpen && QKVOverlay.isOpen() && anchor && QKVOverlay.anchor && QKVOverlay.anchor() === anchor){
+      QKVOverlay.close(true);
     }
+    if(anchor){
+      try{ anchor.classList.remove('active'); }catch(_e){}
+    }
+    _decAnchorBtn = null;
     _decActiveIdx = -1;
   }
 
@@ -382,15 +424,14 @@
   }
 
   function hasOpenDetailPopover(){
-    const dec = $id('qdDecodePopover');
     const ip = $id('qdIpPopover');
-    return !!((dec && dec.classList.contains('show')) || (ip && ip.classList.contains('show')));
+    return !!(isDecodeOverlayOpen() || (ip && ip.classList.contains('show')));
   }
 
   function inDetailPopover(target, path){
-    const dec = $id('qdDecodePopover');
-    if(dec && dec.classList.contains('show')){
-      if((path && path.indexOf(dec) >= 0) || (target && dec.contains(target))) return true;
+    if(isDecodeOverlayOpen()){
+      const ov = $id('qkvOverlay');
+      if(ov && ((path && path.indexOf(ov) >= 0) || (target && ov.contains(target)))) return true;
     }
     const ip = $id('qdIpPopover');
     if(ip && ip.classList.contains('show')){
@@ -404,12 +445,6 @@
     _popDismissBound = true;
     if(window.LAYER && typeof LAYER.reg === 'function'){
       LAYER.reg({
-        id: 'qdDecodePopover',
-        els: [() => $id('qdDecodePopover')],
-        anchors: [() => _decAnchorBtn],
-        close: () => closeDecodePopover()
-      });
-      LAYER.reg({
         id: 'qdIpPopover',
         els: [() => $id('qdIpPopover')],
         anchors: [() => _ipAnchorBtn],
@@ -418,74 +453,40 @@
     }
   }
 
-  function ensureDecodePopover(){
-    let el = $id('qdDecodePopover');
-    if(!el){
-      el = document.createElement('div');
-      el.id = 'qdDecodePopover';
-      el.className = 'qd-dec-pop';
-      el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-label', QI18N.t('det.smart_decode_aria'));
-      document.body.appendChild(el);
-    }
-    bindDetailPopoverDismiss();
-    return el;
-  }
-
-  function positionDecodePopover(el, anchor){
-    if(!el || !anchor || !anchor.getBoundingClientRect) return;
-    const r = anchor.getBoundingClientRect();
-    const pw = Math.min(440, window.innerWidth - 16);
-    el.style.width = pw + 'px';
-    const ph = el.offsetHeight || 180;
-    let left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8));
-    let top = r.bottom + 6;
-    if(top + ph > window.innerHeight - 8){
-      const above = r.top - ph - 6;
-      top = above >= 8 ? above : Math.max(8, window.innerHeight - ph - 8);
-    }
-    el.style.left = Math.round(left) + 'px';
-    el.style.top = Math.round(top) + 'px';
-  }
-
+  // 智能解码结果统一委托全功能 QKVOverlay 展示，复用格式切换、高亮、查找、缩放、保存与 JSON 校验/深度格式化。
   function toggleSmartDecodeBox(btn, decodes){
     const idx = Number(btn.getAttribute('data-qd-dec') || 0);
     const item = decodes && decodes[idx];
-    if(!item) return;
-    const el = ensureDecodePopover();
-    if(el.classList.contains('show') && _decAnchorBtn === btn && _decActiveIdx === idx){
+    if(!item || !window.QKVOverlay || typeof QKVOverlay.openReadonly !== 'function') return;
+    bindDetailPopoverDismiss();
+    if(isDecodeOverlayOpen() && _decAnchorBtn === btn && _decActiveIdx === idx){
       closeDecodePopover();
       return;
     }
     closeIpPopover();
-    if(window.QKVOverlay) window.QKVOverlay.close(true);
-    if(_decAnchorBtn && _decAnchorBtn !== btn){
-      try{ _decAnchorBtn.classList.remove('active'); }catch(_e){}
-    }
-    _decAnchorBtn = btn;
-    _decActiveIdx = idx;
-    btn.classList.add('active');
-    const badgeHtml = item.badge
+    const flagsHtml = item.badge
       ? `<span class="qd-dec-tag ${item.badge.expired ? 'exp' : 'ok'}">${esc(item.badge.text)}</span>`
       : '';
-    el.innerHTML =
-      `<div class="qd-dec-head"><span class="qd-dec-title">${esc(item.title)} ${badgeHtml}</span>` +
-      `<span class="qd-dec-acts">` +
-        `<button type="button" class="qd-mini-btn" data-dec-copy="1" data-tip="${esc(QI18N.t('det.copy_decode_tip'))}">${ICONS.copy}</button>` +
-        `<button type="button" class="qd-mini-btn" data-dec-close="1" data-tip="${esc(QI18N.t('common.close'))}" aria-label="${esc(QI18N.t('common.close'))}">${ICONS.close}</button>` +
-      `</span></div>` +
-      `<div class="qd-dec-body">${esc(item.text)}</div>`;
-    el.querySelector('[data-dec-copy]')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      clickCopy(e.currentTarget, item.text, QI18N.t('det.copied_decode'));
+    const sourceText = item.rawText != null ? item.rawText : item.text;
+    const ownerBtn = btn;
+    const ownerIdx = idx;
+    QKVOverlay.openReadonly(ownerBtn, sourceText, {
+      title: item.title,
+      flagsHtml,
+      initialFmt: item.initialFmt || undefined,
+      // 解码入口仅在当次浮层默认启用格式化，不改写表格单元格查看器的全局偏好。
+      defaultPretty: item.kind !== 'ts',
+      onClose: () => {
+        try{ ownerBtn.classList.remove('active'); }catch(_e){}
+        if(_decAnchorBtn === ownerBtn && _decActiveIdx === ownerIdx){
+          _decAnchorBtn = null;
+          _decActiveIdx = -1;
+        }
+      }
     });
-    el.querySelector('[data-dec-close]')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeDecodePopover();
-    });
-    el.classList.add('show');
-    positionDecodePopover(el, btn);
-    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+    _decAnchorBtn = ownerBtn;
+    _decActiveIdx = ownerIdx;
+    ownerBtn.classList.add('active');
   }
 
   // ==================== 4. 扁平总览（全量字段对齐 + 三段耗时瀑布图 + IP 查询浮窗） ====================

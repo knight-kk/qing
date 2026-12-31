@@ -108,7 +108,7 @@ async function sslSave(){
   if(d && Array.isArray(d.profiles)) sslCfg = sslNormCfg(d);
   sslSyncGlobal();
   sslRender();
-  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('ssl');
   return sslCfg;
 }
 
@@ -610,7 +610,7 @@ async function toggleAutoDecrypt(enable, opts){
         toast(QI18N.t('ssl.disabled'));
       }
     }
-    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('ssl');
     return true;
   }catch(e){
     toastError(QI18N.t('ssl.toggle_fail_msg', { msg: coreErrText(e) }), e);
@@ -1181,7 +1181,7 @@ async function sslAutoBypassClearAll(){
   }
 }
 
-// 「静默断连检测」子开关：index.html 已内置统一样式 .switch，这里保留幂等兜底。
+// 「静默断连检测」子策略：index.html 已内置统一样式复选框，这里保留幂等兜底。
 function sslEnsureAutoBypassSilentPinToggle(){
   const head = document.querySelector('#sslAbPage .ssl-ab-head');
   if(!head || document.getElementById('sslAutoBypassSilentPin')) return;
@@ -1190,19 +1190,13 @@ function sslEnsureAutoBypassSilentPinToggle(){
   label.id = 'sslAutoBypassSilentPinWrap';
   label.setAttribute('data-i18n-tip', 'ssl.silent_tip_on');
   label.setAttribute('data-tip', QI18N.t('ssl.silent_tip_on'));
-  const sw = document.createElement('span');
-  sw.className = 'switch';
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.id = 'sslAutoBypassSilentPin';
-  const sl = document.createElement('span');
-  sl.className = 'slider';
-  sw.appendChild(box);
-  sw.appendChild(sl);
   const txt = document.createElement('span');
   txt.setAttribute('data-i18n', 'ssl.silent_lbl');
   txt.textContent = QI18N.t('ssl.silent_lbl');
-  label.appendChild(sw);
+  label.appendChild(box);
   label.appendChild(txt);
   const promoteWrap = document.getElementById('sslAutoBypassPromoteParentWrap') || head.querySelector('.ssl-ab-hint');
   if(promoteWrap && promoteWrap.parentNode === head) head.insertBefore(label, promoteWrap);
@@ -1234,7 +1228,7 @@ async function sslAutoBypassToggleSilentPin(next){
   }
 }
 
-// 「同父域自动联动」开关：index.html 已内置统一样式 .switch，这里保留幂等兜底。
+// 「同父域自动联动」子策略：index.html 已内置统一样式复选框，这里保留幂等兜底。
 function sslEnsureAutoBypassPromoteToggle(){
   const head = document.querySelector('#sslAbPage .ssl-ab-head');
   if(!head || document.getElementById('sslAutoBypassPromoteParent')) return;
@@ -1242,19 +1236,13 @@ function sslEnsureAutoBypassPromoteToggle(){
   label.className = 'ssl-ab-toggle';
   label.setAttribute('data-i18n-tip', 'ssl.parent_tip_on');
   label.setAttribute('data-tip', QI18N.t('ssl.parent_tip_on'));
-  const sw = document.createElement('span');
-  sw.className = 'switch';
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.id = 'sslAutoBypassPromoteParent';
-  const sl = document.createElement('span');
-  sl.className = 'slider';
-  sw.appendChild(box);
-  sw.appendChild(sl);
   const txt = document.createElement('span');
   txt.setAttribute('data-i18n', 'ssl.parent_lbl');
   txt.textContent = QI18N.t('ssl.parent_lbl');
-  label.appendChild(sw);
+  label.appendChild(box);
   label.appendChild(txt);
   const hint = head.querySelector('.ssl-ab-hint');
   if(hint && hint.parentNode === head) head.insertBefore(label, hint);

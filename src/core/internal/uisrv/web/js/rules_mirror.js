@@ -585,51 +585,73 @@ async function itcValidateFilter(expr){
 }
 async function itcDlgSubmit(opts){
   const keepOpen = !!(opts && opts.close === false);
+  const runSave = async () => {
   const kind = itcS.dlgKind;
   const filter = ($('#itcDlgFilter').value || '').trim();
   const target = ($('#itcDlgTarget').value || '').trim();
   const script = ($('#itcDlgScript').value || '').trim();
   const errEl = $('#itcDlgFilterErr');
+  if(errEl){ errEl.hidden = true; errEl.innerHTML = ''; }
   const fail = (msg) => { if(errEl){ errEl.hidden = false; errEl.innerHTML = qSvg('ic_warning') + ' ' + esc(msg); } toast(msg); };
   if(!filter) return fail(QI18N.t('mr.fill_filter'));
-  if(!await itcValidateFilter(filter)) return;
   if(kind === 'mirror'){
     if(!target) return fail(QI18N.t('mr.fill_target'));
     if(!/^https?:\/\/[^/\s]+/i.test(target)) return fail(QI18N.t('mr.target_http'));
   } else {
     if(!script) return fail(QI18N.t('mr.pick_script'));
   }
+  const existing = itcS.dlgId ? itcFind(itcS.dlgId) : null;
   const rule = {
     id: itcS.dlgId || itcNewId(),
     kind,
-    enabled: true,
+    enabled: existing ? existing.enabled !== false : true,
     name: ($('#itcDlgName').value || '').trim(),
     filter,
     folder: $('#itcDlgFolder').value || '',
     target: kind === 'mirror' ? target : '',
-      // ：三组策略只在镜像下有意义；CN 一律 preserve（唯一可实现，见 proxy/mirror.go）
-      headerHost: kind === 'mirror' ? (($('#itcDlgHeaderHost') || {}).value || 'mirror') : '',
-      sni: kind === 'mirror' ? (($('#itcDlgSNI') || {}).value || 'mirror') : '',
-      certCN: kind === 'mirror' ? 'preserve' : '',
+    headerHost: kind === 'mirror' ? (($('#itcDlgHeaderHost') || {}).value || 'mirror') : '',
+    sni: kind === 'mirror' ? (($('#itcDlgSNI') || {}).value || 'mirror') : '',
+    certCN: kind === 'mirror' ? 'preserve' : '',
     script: kind === 'script' ? script : '',
     runtime: kind === 'script' ? ($('#itcDlgRuntime').value || 'auto') : '',
     phase: kind === 'script' ? ($('#itcDlgPhase').value || 'both') : '',
   };
-  if(itcS.dlgId){
-    const old = itcFind(itcS.dlgId);
-    if(old) Object.assign(old, rule);
-  } else {
-    itcS.rules.push(rule);
-  }
-  if(!itcS.dlgId) itcNewFolder = '';   // 一次性：下一条新规则不再落进该夹
   const wasNew = !itcS.dlgId;
-  const ok = await itcSaveRules(wasNew ? QI18N.t('mr.created_rule') : QI18N.t('mr.saved_changes'));
-  if(!ok) return;
+  // 单跳增量 upsert：一次请求完成过滤表达式与策略校验 + 原子合并 + 异步落盘 + SSE 推送。
+  let saved = rule;
+  try{
+    const r = await coreFetch(CORE + '/api/interceptors/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item: rule, prevId: itcS.dlgId || '' }),
+    });
+    if(!r.ok){
+      const msg = (await r.text().catch(() => '')) || ('HTTP ' + r.status);
+      return fail(msg.slice(0, 160));
+    }
+    const d = await r.json().catch(() => ({}));
+    if(d && d.item) saved = d.item;
+  }catch(e){
+    return fail(coreErrText(e));
+  }
+  if(!Array.isArray(itcS.rules)) itcS.rules = [];
+  const idx = itcS.rules.findIndex(x => x && x.kind === saved.kind && (x.id === (itcS.dlgId || saved.id) || x.id === saved.id));
+  if(idx >= 0) itcS.rules[idx] = saved;
+  else itcS.rules.push(saved);
+  if(wasNew) itcNewFolder = '';
+  itcRender();
+  toast(wasNew ? QI18N.t('mr.created_rule') : QI18N.t('mr.saved_changes'));
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync(kind || 'mirror');
   // 保存后保留编辑态：Ctrl+S 连按不会变成「又新建一条」
-  itcS.dlgId = rule.id;
+  itcS.dlgId = saved.id;
   { const ob = $('#itcDlgOk'); if(ob) ob.textContent = QI18N.t('common.save'); }
   itcDlgBase = itcDlgSnapshot();
   if(!keepOpen) itcDlgClose();
+  };
+  if(window.QSAVE && typeof QSAVE.run === 'function'){
+    return QSAVE.run('itcDlg', runSave, { coalesce: keepOpen, btn: '#itcDlgOk' });
+  }
+  return runSave();
 }
 
 // ---------- 右键菜单 ----------
@@ -1425,7 +1447,7 @@ function openInterceptWin(kind){
         const pj = await pr.json();
         if(pj && Array.isArray(pj.rules)) allRules = pj.rules;
         else allRules = freshKindRules;
-        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync(itcS.kind || 'mirror');
         toast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
         return r.enabled;
       }catch(e){

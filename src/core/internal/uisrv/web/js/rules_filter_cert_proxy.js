@@ -31,11 +31,11 @@ function resetDraft(){
   renderRePane();
 }
 
-// 需求7：通配符开关旁边那行字要跟着开关走（原来写死「通配符已启用」，关掉也不变）。
+// 通配符复选框保持定长标签，避免勾选/取消导致 URL 行宽度抖动，详述写入悬停提示。
 function syncWildText(){
-  const box = $('#reWildcard'), txt = $('#reWildText');
-  if(!txt) return;
-  txt.textContent = QI18N.t((box && !box.checked) ? 'fcp.wildcard_off' : 'fcp.wildcard_on');
+  const box = $('#reWildcard'), txt = $('#reWildText'), wrap = $('#reWildWrap');
+  if(txt) txt.textContent = QI18N.t('fcp.wildcard_lbl');
+  if(wrap) wrap.setAttribute('data-tip', QI18N.t((box && !box.checked) ? 'fcp.wildcard_off' : 'fcp.wildcard_on'));
 }
 
 // 需求9：编辑既有规则时默认停在**第一个已启用的部分**（有响应体就停在响应体）。
@@ -188,12 +188,12 @@ function bindAddRule(){
   QSAVE.register('reDlg', rulesEditorOpen, function(){ window.__qingSaveRewriteHotkey(); });
   async function saveRewriteRule(opts){
     opts = opts || {};
+    const keepOpen = (opts.close === false);
+    const runSave = async () => {
     const url = $('#reUrl').value.trim();
     const filter = currentRuleFilter();
-    // 条件表达式非空时它**完全取代**「方法 + URL」，此时 URL 可以不填。
-    // 语法校验交给内核（filterValidate → /api/filter/validate），前端不重复实现一套，
-    // 否则迟早出现「界面说合法、内核说不合法」这种最难排查的分歧。
-    if(filter && !(await filterValidate(filter, 'reFilterErr'))) return;
+    const errEl = document.getElementById('reFilterErr');
+    if(errEl){ errEl.textContent = ''; errEl.hidden = true; }
     if(!url && !filter){ toast(QI18N.t('fcp.err_url_match')); return; }
     // 「三部分至少启用一项」只对非直出的替换类成立；开启直接响应时默认 200 OK 空体可直出。
     if(isReplaceType(reType)){
@@ -275,35 +275,27 @@ function bindAddRule(){
     if(reType === 'redirect' && String(reDraft.redirectTo || '').trim() === ''){
       toast(QI18N.t('fcp.err_redirect_url')); return;
     }
-    // （多实例）：PUT /api/rules 是全量数组 ⇒ 先取最新全量（别的窗口可能刚存过别的规则）
-    try{
-      const rr = await coreFetch(CORE + '/api/rules', { cache: 'no-store' });
-      if(rr.ok){ const rd = await rr.json(); if(Array.isArray(rd)){ state.rules = rd; state.rulesLoaded = true; } }
-    }catch(e){}
-    const rulesBackup = JSON.parse(JSON.stringify(state.rules || []));
-    const prevFolder = state.rwNewFolder;
-    const existingRule = editingRuleId ? state.rules.find(x => x.id === editingRuleId) : null;
+
+    const wasEdit = !!editingRuleId;
+    const existingRule = wasEdit ? (state.rules || []).find(x => x && x.id === editingRuleId) : null;
     const payload = {
-      type: reType,                    // 重写类型；后端按 type 分派（空 = 旧版单目标规则）
-      // 编辑态保留原规则启停状态，避免保存时把停用中的规则隐式重新启用；新建默认启用。
-      enabled: editingRuleId ? (existingRule ? existingRule.enabled !== false : true) : true,
-      // 作用阶段：重定向/替换请求/修改请求在**请求侧**，替换响应/修改响应在响应侧。
-      // 内核按 kind 过滤规则 —— 写错就成了「规则存了却不生效」（最难查的一类）。
+      id: wasEdit ? editingRuleId : ('r-' + Date.now()),
+      type: reType,
+      // 编辑态保留原规则启停状态与所属夹，避免保存时把停用中的规则隐式重新启用或移出原夹。
+      enabled: wasEdit ? (existingRule ? existingRule.enabled !== false : true) : true,
+      folder: wasEdit ? (existingRule ? (existingRule.folder || '') : '') : (state.rwNewFolder || ''),
       kind: (reType === 'redirect' || reType === 'replaceRequest' || reType === 'modifyRequest') ? 'request' : 'response',
       method: $('#reMethodSel').value,
       urlPattern: url,
       matchType: 'any',
       wildcardEnabled: $('#reWildcard').checked,
-      filter: filter,                     // A9：非空时后端优先用它，上面两行仅作回退
-      // 旧字段保留默认值：新路径不看它们，但旧版读到时语义安全
+      filter: filter,
       target: 'body',
       op: 'set',
       headerName: '',
       value: '',
       name: $('#reName').value.trim(),
       remark: String(($('#reRemark') && $('#reRemark').value) || '').trim(),
-      // 三部分：启用标志 + 内容（内容即使在停用状态下也保留，便于来回切换不丢草稿；
-      // 后端以启用标志为准，停用的部分一律不参与替换）
       statusOn:  !!reDraft.statusOn,
       queryOn:   !!reDraft.queryOn,
       statusValue:  String(reDraft.status).trim(),
@@ -312,7 +304,6 @@ function bindAddRule(){
       bodyOn:    !!reDraft.bodyOn,
       bodyValue:    reDraft.body,
       bodyType:     reDraft.bodyType,
-      // R3：类型专属字段（与内核 proxy.Rule 的 json 键一一对应）
       redirectTo:      reDraft.redirectTo,
       redirectExclude: reDraft.redirectExclude,
       preserveHost:    !!reDraft.preserveHost,
@@ -322,44 +313,53 @@ function bindAddRule(){
       ...(reType === 'replaceResponse' && reDraft.directResponse ? { directSendUpstream: reDraft.directSendUpstream !== false } : {}),
       mods: isModifyType(reType) ? cleanedMods : [],
     };
-    // （批二）：从「文件夹右键 → 新建规则」进来的，新建的规则落到该夹
-    if(!editingRuleId) payload.folder = state.rwNewFolder || '';
-    const keepOpen = (opts.close === false);
-    const wasEdit = !!editingRuleId;
-    let autoMutedNew = false;
-    if(wasEdit){
-      const r = state.rules.find(x => x.id === editingRuleId);
-      if(r) Object.assign(r, payload);
-    } else {
-      payload.id = 'r-' + Date.now();
-      if(payload.enabled && payload.folder && window.QRFOLDER && Array.isArray(state.rwMutexFolders) && state.rwMutexFolders.length){
-        const fRes = QRFOLDER.filterIncomingToMutex(state.rwMutexFolders, state.rules, [payload], payload.folder, { getFolder: rwFolderOf });
-        autoMutedNew = fRes.autoDisabled.length > 0;
+
+    // 单跳增量 upsert：后端一次请求完成过滤表达式校验 + 互斥文件夹收敛 + 合并落盘 + SSE 推送。
+    let savedRule = payload;
+    let autoMutedCount = 0;
+    try{
+      const r = await coreFetch(CORE + '/api/rules/upsert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rule: payload, prevId: wasEdit ? editingRuleId : '' })
+      });
+      if(!r.ok){
+        const msg = (await r.text().catch(() => '')) || ('HTTP ' + r.status);
+        if(r.status === 400 && filter && errEl){
+          errEl.textContent = msg;
+          errEl.hidden = false;
+        }
+        toast(QI18N.t('rl.save_fail_msg', { msg: msg.slice(0, 160) }));
+        return;
       }
-      state.rules.push(payload);
-      state.rwNewFolder = '';          // 一次性：下一条新规则不再落进该夹
-    }
-    // 必须等内核落盘成功后再更新基线、提示并关闭窗口，避免失败时丢失表单草稿。
-    const ok = await syncRules();
-    if(!ok){
-      state.rules = rulesBackup;
-      state.rwNewFolder = prevFolder;
-      renderRules();
+      const d = await r.json().catch(() => ({}));
+      if(d && d.rule) savedRule = d.rule;
+      autoMutedCount = (d && Number(d.autoMuted)) || 0;
+    }catch(e){
+      toast(QI18N.t('rl.save_fail_msg', { msg: coreErrText(e) }));
       return;
     }
-    if(autoMutedNew){
-      toast(QI18N.t('rl.mutex_new_disabled', { dest: payload.folder }));
+
+    if(!Array.isArray(state.rules)) state.rules = [];
+    const hitIdx = state.rules.findIndex(x => x && (x.id === (wasEdit ? editingRuleId : savedRule.id) || x.id === savedRule.id));
+    if(hitIdx >= 0) state.rules[hitIdx] = savedRule;
+    else state.rules.push(savedRule);
+    if(autoMutedCount > 0 && savedRule.folder){
+      state.rules.forEach(x => {
+        if(x && x.id !== savedRule.id && x.folder === savedRule.folder) x.enabled = false;
+      });
+      toast(QI18N.t('rl.mutex_new_disabled', { dest: savedRule.folder }));
     }
+    if(!wasEdit) state.rwNewFolder = '';
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('rewrite');
+
     if(wasEdit){
-      // （定板）：保存后**保留 editingRuleId** —— 清空它会让「重开这条规则再保存」
-      // 变成新增一条重复规则。保存即更新基线，脏标记归零。
       markRewriteBaseline();
       toast(QI18N.t('fcp.rule_saved'));
       if(!keepOpen) closeAfterSave();
     } else {
       if(keepOpen){
-        // 继续编辑刚添加的规则：转成编辑态，后续保存走更新
-        editingRuleId = payload.id;
+        editingRuleId = savedRule.id;
         const T = reTypeOf(reType);
         $('#reTitle').innerHTML = `<span class="re-type-tag"><span class="rt-ico">${T.ico}</span><span>${esc(QI18N.t('fcp.edit_title', { name: $('#reName').value.trim() || T.name }))}</span></span>`;
         $('#btnAddRule').textContent = QI18N.t('common.save');
@@ -369,10 +369,18 @@ function bindAddRule(){
       } else {
         markRewriteBaseline();
         toast(QI18N.t('fcp.rule_added'));
-        closeAfterSave();              // 独立窗：加完即关，回到规则列表页
+        closeAfterSave();
       }
     }
-    renderRules();
+    // 独立编辑子窗无需重绘主规则列表 DOM，由主窗/列表窗通过 SSE 按 rewrite 域定向刷新。
+    if(typeof REWRITE_EDIT_WIN === 'undefined' || !REWRITE_EDIT_WIN){
+      renderRules();
+    }
+    };
+    if(window.QSAVE && typeof QSAVE.run === 'function'){
+      return QSAVE.run('reDlg', runSave, { coalesce: keepOpen, btn: '#btnAddRule' });
+    }
+    return runSave();
   }
   if(!$('#btnAddRule').dataset.reEditBound){
     $('#btnAddRule').dataset.reEditBound = '1';

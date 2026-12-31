@@ -249,6 +249,7 @@ html body.diffwin #diffPage {
 }
 
 .dw-tabs.qseg {
+  align-self: center;
   padding: 2px;
   gap: 2px;
   background: var(--surface-1);
@@ -309,16 +310,7 @@ html body.diffwin #diffPage {
   padding: 0 9px;
 }
 
-.dw-toggle.on {
-  background: var(--btn-sel-bg);
-  border-color: var(--btn-sel-bd);
-  color: var(--btn-sel-fg);
-}
-
-.dw-toggle.on:hover {
-  background: var(--btn-sel-bg-hover);
-  border-color: var(--btn-sel-bd);
-}
+/* .dw-toggle.on 挂 .btn.sm，选中/悬停/按压态统一复用 qbtn.css 的 .btn.on 唯一真源 */
 
 .dw-noise-grp {
   display: inline-flex;
@@ -603,6 +595,12 @@ html body.diffwin #diffPage {
 
 .dw-noise-chip.on {
   background: var(--btn-sel-bg);
+  border-color: var(--btn-sel-bd);
+  color: var(--btn-sel-fg);
+}
+
+.dw-noise-chip.on:hover {
+  background: var(--btn-sel-bg-hover);
   border-color: var(--btn-sel-bd);
   color: var(--btn-sel-fg);
 }
@@ -1146,16 +1144,32 @@ html body.diffwin #diffPage {
 }
 
 .dw-find-hit {
-  background: var(--hitbg);
-  color: var(--fg);
+  background: var(--find-hit-bg);
+  color: var(--find-hit-ink);
   border-radius: 2px;
   padding: 0 1px;
 }
 
+.dw-find-hit * {
+  color: inherit;
+}
+
 .dw-find-hit.cur {
-  background: var(--accent);
-  color: var(--accent-ink);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--find-hit-cur-bg);
+  color: var(--find-hit-cur-ink);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.dw-find-hit::selection,
+.dw-find-hit *::selection {
+  background: var(--find-hit-sel-bg);
+  color: var(--find-hit-sel-ink);
+}
+
+.dw-find-hit.cur::selection,
+.dw-find-hit.cur *::selection {
+  background: var(--text-sel-bg);
+  color: var(--text-sel-ink);
 }
 
 /* 复用站内 codethemes.css 高亮变量 */

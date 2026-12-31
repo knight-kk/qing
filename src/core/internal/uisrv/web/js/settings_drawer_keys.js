@@ -228,37 +228,57 @@ function bindSettingsDrawer(){
   }
 
   // applySettingsNow 把当前面板值立即写回内核。失败用 toast 报错（不静默吞掉）。
-  async function applySettingsNow(opts){
+  // 通过 QSAVE.run 串行化并尾部合并连续修改，防止连点多个开关产生乱序覆盖。
+  function applySettingsNow(opts){
     const o = opts || {};
-    const hint = $('#setHint');
-    if(hint){ hint.textContent = t('settings.saving'); hint.style.color = 'var(--fg3)'; }
-    try{
-      const res = await coreFetch(CORE+'/api/proxy/config',{
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify(collectSettingsBody())
-      });
-      const d = await res.json().catch(()=>({}));
-      if(d.ok){
-        if(hint){ hint.textContent = t('settings.saved'); hint.style.color = 'var(--green)'; }
-        const ptEl = $('#setProxyType');
-        updateProxyPill(d.listen, (ptEl && ptEl.value === 'socks5') ? 'socks5' : 'http');
-        if(o.label) toast(t('settings.label_saved', { label: o.label }));
-        // 设置窗口场景：通知主窗口重新拉配置刷新界面
-        if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(d);
-        signalCrossWindowSync();
-        if(typeof refreshStoragePathEffective === 'function') refreshStoragePathEffective();
-        if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
-      }else{
-        const msg = d.error || t('settings.save_failed');
+    const doSave = async () => {
+      const hint = $('#setHint');
+      let hintTimer = null;
+      if(hint){
+        hintTimer = setTimeout(() => {
+          hintTimer = null;
+          hint.textContent = t('settings.saving');
+          hint.style.color = 'var(--fg3)';
+        }, 120);
+      }
+      try{
+        const res = await coreFetch(CORE+'/api/proxy/config',{
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify(collectSettingsBody())
+        });
+        const d = await res.json().catch(()=>({}));
+        if(hintTimer){ clearTimeout(hintTimer); hintTimer = null; }
+        if(d.ok){
+          if(hint){ hint.textContent = t('settings.saved'); hint.style.color = 'var(--green)'; }
+          const ptEl = $('#setProxyType');
+          updateProxyPill(d.listen, (ptEl && ptEl.value === 'socks5') ? 'socks5' : 'http');
+          if(o.label) toast(t('settings.label_saved', { label: o.label }));
+          // 直接复用 POST 响应里的 effectiveStoragePath，不再多发一次 GET /api/proxy/config。
+          if(typeof d.effectiveStoragePath === 'string' && typeof renderStoragePathEffective === 'function'){
+            _lastStorageEff = d.effectiveStoragePath;
+            renderStoragePathEffective(d.effectiveStoragePath);
+          }
+          if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(d);
+          // 仅通知主窗口按 proxy_config 单域同步，避免触发 8 接口全量重拉。
+          signalCrossWindowSync('proxy_config');
+          if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+        }else{
+          const msg = d.error || t('settings.save_failed');
+          if(hint){ hint.textContent = msg; hint.style.color = 'var(--red)'; }
+          toast(t('settings.save_failed_msg', { msg: msg }));
+          refillSettingsFromCore();   // 回填服务端真实当前值
+        }
+      }catch(e){
+        if(hintTimer){ clearTimeout(hintTimer); hintTimer = null; }
+        const msg = coreErrText(e);
         if(hint){ hint.textContent = msg; hint.style.color = 'var(--red)'; }
         toast(t('settings.save_failed_msg', { msg: msg }));
-        refillSettingsFromCore();   // 回填服务端真实当前值
       }
-    }catch(e){
-      const msg = coreErrText(e);
-      if(hint){ hint.textContent = msg; hint.style.color = 'var(--red)'; }
-      toast(t('settings.save_failed_msg', { msg: msg }));
+    };
+    if(window.QSAVE && typeof QSAVE.run === 'function'){
+      return QSAVE.run('settingsDrawer', doSave, { coalesce: true });
     }
+    return doSave();
   }
   window.applySettingsNow = applySettingsNow;   // 设置窗口的实时同步逻辑也要用
   window.collectSettingsBody = collectSettingsBody;   // 供自验断言直接读取（maxFlows 设置项）
@@ -346,8 +366,11 @@ function bindSettingsDrawer(){
     }
     if(st.routeWarning) bits.push(st.routeWarning);
     if(st.error) bits.push(t('tun.error_prefix', { msg: st.error }));
-    stEl.textContent = bits.join(' · ');
-    stEl.style.color = st.running ? 'var(--green)' : (st.staleRoutes ? 'var(--red)' : 'var(--fg3)');
+    const stTxtEl = document.getElementById('setTunStatusText');
+    if(stTxtEl) stTxtEl.textContent = bits.join(' · ');
+    else stEl.textContent = bits.join(' · ');
+    stEl.classList.toggle('is-running', !!st.running);
+    stEl.classList.toggle('is-warn', !st.running && !!st.staleRoutes);
     if(incEl && document.activeElement !== incEl) incEl.value = (cfg.includeProcesses || []).join(', ');
     if(excEl && document.activeElement !== excEl) excEl.value = (cfg.excludeProcesses || []).join(', ');
     if(ipv6El && document.activeElement !== ipv6El) ipv6El.checked = cfg.ipv6Enabled !== false;
@@ -900,7 +923,7 @@ function bindSettingsDrawer(){
         });
         const d = await res.json().catch(()=>({}));
         if(d.ok){
-          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
           toast(t(enable ? 'settings.auto_debug_on' : 'settings.auto_debug_off'));
         } else {
           e.target.checked = !enable;
@@ -1066,7 +1089,7 @@ async function resetSystemProxyDirect(){
     const addr = sysProxyMeta.server || sysProxyMeta.pac || '';
     toast(t('cap.sysproxy_reset_still_active', { addr }));
   }
-  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
 }
 
 // setCapturing 统一的抓包启停入口（顶栏胶囊 / 右上角「▶ 调试」/ 设置「自动调试」都走这里）
@@ -1162,7 +1185,7 @@ async function setSystemProxy(enable){
   }
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
   if(typeof syncSysProxyState === 'function') await syncSysProxyState(true);
-  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
 }
 
 // 抓包开关交互

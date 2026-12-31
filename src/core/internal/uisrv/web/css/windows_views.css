@@ -78,7 +78,8 @@
   }
   .set-nav-ico{width:16px;height:16px;flex:none;color:var(--fg3);transition:color var(--m-micro) var(--ease-enter)}
   .set-nav-item:hover:not(.active){background:var(--qm-hover);color:var(--fg)}
-  .set-nav-item:hover:not(.active) .set-nav-ico{color:var(--fg2)}
+  /* 子项激活时父项图标保持主题高亮色，避免悬停被降级回中性灰 */
+  .set-nav-item:hover:not(.active):not(.is-child-active) .set-nav-ico{color:var(--fg2)}
   .set-nav-item.active{
     background:var(--surface-2);color:var(--fg);border-color:var(--hairline);
   }
@@ -151,6 +152,8 @@
   }
   .set-ai-subbar-btn:hover:not(.on){background:var(--qm-hover);color:var(--fg)}
   .set-ai-subbar-btn.on{background:var(--btn-sel-bg);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
+  .set-ai-subbar-btn.on:hover{background:var(--btn-sel-bg-hover);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
+  .set-ai-subbar-btn.on:active{background:var(--btn-sel-bg-active);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
   .set-ai-subbar-btn:focus-visible{outline:none;box-shadow:var(--btn-ring-inset)}
   #setDrawer .drawer-body.set-content{
     flex:1;min-width:0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;
@@ -269,6 +272,13 @@
   .set-tun-warn-text{flex:1 1 220px;line-height:1.5}
   .set-tun-adv-body{display:flex;flex-direction:column;gap:8px}
   .set-tun-chk-row{font-size:var(--fs-2);color:var(--fg2);cursor:pointer}
+  /* 标注见 docs/ui/UI-基础控件与动效规范.md：TUN 异步提权按钮状态指示点 */
+  .set-tun-status{display:inline-flex;align-items:center;gap:6px;color:var(--fg3)}
+  .set-tun-dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);flex:0 0 auto}
+  .set-tun-status.is-running{color:var(--green)}
+  .set-tun-status.is-running .set-tun-dot{background:var(--green)}
+  .set-tun-status.is-warn{color:var(--red)}
+  .set-tun-status.is-warn .set-tun-dot{background:var(--red)}
   .set-hcc-list{display:flex;flex-direction:column;gap:6px}
   .set-jank-meta{font-size:var(--fs-1);color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* 搜索态：显示多分类来源标签，高亮命中行 */

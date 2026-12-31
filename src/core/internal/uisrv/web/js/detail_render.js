@@ -465,15 +465,17 @@
       const reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
       const reqSniff = String((f && f.reqBodySniff) || '').toLowerCase();
       const forceReqPlan = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'req');
-      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + (reqLite ? 1 : 0) + ':' + reqSniff + ':' + (f._mpPartsReq ? 1 : 0) + ':' + (forceReqPlan ? 1 : 0);
+      const reqBodySz = Number((f && f.reqBodySize) || 0);
+      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + reqBodySz + ':' + (f.reqBodyFile ? 1 : 0) + ':' + (reqLite ? 1 : 0) + ':' + reqSniff + ':' + (f._mpPartsReq ? 1 : 0) + ':' + (forceReqPlan ? 1 : 0);
       if(f._qdPlanReq && f._qdPlanReqKey === cacheKey) return f._qdPlanReq;
       const saveReq = (plan) => { f._qdPlanReqKey = cacheKey; f._qdPlanReq = plan; return plan; };
       const ct = f.reqContentType || (typeof headerVal === 'function' ? (headerVal(f.reqHeaders, 'content-type') || '') : '');
       const cs = typeof kvCharset === 'function' ? kvCharset(ct) : '';
       const body = f.reqBody || '';
-      const pvKind = detectPreviewKind('req', f);
-      if(pvKind === 'svg' || reqSniff === 'svg') return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
-      if(reqSniff === 'image' || (typeof hasReqImage === 'function' && hasReqImage(f))) return saveReq({ views: ['image', 'hex'], spec: null });
+      const hasReqBody = !!(body || (f._reqBytes && f._reqBytes.length) || f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile || reqBodySz > 0);
+      // 仅在请求真实存在正文时推导预览类型，避免空请求体或 URL 后缀误触「预览」。
+      const pvKind = hasReqBody ? detectPreviewKind('req', f) : '';
+      if(pvKind !== 'svg' && reqSniff !== 'svg' && !/image\/svg\+xml/i.test(ct) && (reqSniff === 'image' || (typeof hasReqImage === 'function' && hasReqImage(f)))) return saveReq({ views: ['image', 'hex'], spec: null });
       if(/multipart\/form-data/i.test(ct)){
         if(reqLite) return saveReq({ views: ['multiparts', 'text', 'hex'], spec: null });
         const rawSz = Math.max(body.length, (f._reqBytes && f._reqBytes.byteLength) || 0, Number(f.reqBodySize) || 0);
@@ -498,10 +500,13 @@
       if(reqSniff === 'json' || (typeof isJsonText === 'function' && isJsonText(ct, body))){
         return saveReq({ views: ['json', 'tree', 'text', 'hex'], spec: null });
       }
-      if(pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video' || pvKind === 'font'){
+      if(hasReqBody && (pvKind === 'svg' || reqSniff === 'svg')){
+        return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
+      }
+      if(hasReqBody && (pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video' || pvKind === 'font')){
         return saveReq({ views: ['hex', 'preview'], spec: null });
       }
-      if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || reqSniff === 'html' || reqSniff === 'xml'){
+      if(hasReqBody && (pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || reqSniff === 'html' || reqSniff === 'xml')){
         return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
       }
       const reqExplicitText = typeof isExplicitTextCT === 'function' && isExplicitTextCT(ct);
@@ -514,13 +519,26 @@
     const respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
     const respSniff = String((f && f.respBodySniff) || '').toLowerCase();
     const forceRespPlan = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
-    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0) + ':' + respSniff + ':' + (f._mpPartsResp ? 1 : 0) + ':' + (forceRespPlan ? 1 : 0);
+    const respOmitPlan = String((f && f.respBodyOmitted) || '');
+    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0) + ':' + respSniff + ':' + (f._mpPartsResp ? 1 : 0) + ':' + (forceRespPlan ? 1 : 0) + ':' + respOmitPlan + ':' + (f.respBodyFile ? 1 : 0) + ':' + (f.statusCode || 0);
     if(f._qdPlanResp && f._qdPlanRespKey === cacheKey) return f._qdPlanResp;
     const saveResp = (plan) => { f._qdPlanRespKey = cacheKey; f._qdPlanResp = plan; return plan; };
     const ct = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
     const cs = typeof kvCharset === 'function' ? kvCharset(ct) : '';
     const body = f.respBody || '';
     const pvKind = detectPreviewKind('resp', f);
+    const dlMeta = typeof detectDownloadMeta === 'function' ? detectDownloadMeta(f) : null;
+    // 大体积二进制跳过缓存 / 安装包下载 / 206 分段二进制下载：优先展示结构化下载文件卡片，避免误进大文本闸门或破图。
+    if(!forceRespPlan && dlMeta && dlMeta.isDownloadCard){
+      const dlViews = ['download'];
+      if(!dlMeta.isLargeBinarySkipped && !dlMeta.isAttachment && (pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video')){
+        dlViews.push('preview');
+      }
+      if(dlMeta.hasHexData){
+        dlViews.push('hex');
+      }
+      return saveResp({ views: dlViews, spec: null });
+    }
     // 先判图片（SVG 除外）—— 避免图片响应白跑 decBodyBytes 全量解码
     if(pvKind !== 'svg' && respSniff !== 'svg' && (respSniff === 'image' || (typeof hasRespImage === 'function' && hasRespImage(f)))){
       return saveResp({ views: ['image', 'hex'], spec: null });
@@ -591,6 +609,7 @@
     if(tab === 'raw') return 'raw';
     if(!views || !views.length) return 'text';
     if(views.includes('decoded')) return 'decoded';
+    if(views.includes('download')) return 'download';
     if(views.includes('image')) return 'image';
     if(views.includes('multiparts')) return 'formMultipart';
     if(views.includes('urlencode')) return 'formUrlencode';
@@ -741,6 +760,7 @@
     // 工具按钮按当前子视图智能显隐
     const isCode = curView === 'json' || curView === 'text' || curView === 'raw' || curView === 'decoded';
     const isHex = curView === 'hex';
+    const isDl = curView === 'download';
     const canFind = isCode || isHex;
     const isImg = curView === 'image';
     const findBtn = $id(findBtnId);
@@ -779,7 +799,7 @@
       };
     }
     if(copyBtn){
-      copyBtn.style.display = views.length ? '' : 'none';
+      copyBtn.style.display = (views.length && !isDl) ? '' : 'none';
       copyBtn.onclick = () => {
         if(isImg){
           if(side === 'req' && typeof copyReqImage === 'function'){ copyReqImage(f); copyBtn.blur(); return; }
@@ -791,7 +811,7 @@
       };
     }
     if(downBtn){
-      downBtn.style.display = (views.length && (tab === 'raw' || tab === 'body')) ? '' : 'none';
+      downBtn.style.display = (views.length && !isDl && (tab === 'raw' || tab === 'body')) ? '' : 'none';
       downBtn.onclick = () => {
         if(isImg){
           if(side === 'req' && typeof reqImgSave === 'function'){ reqImgSave(f); return; }
@@ -816,6 +836,147 @@
   }
 
   // ==================== 11. 单侧渲染器（彻底告别双侧连坐重绘） ====================
+  function _dlFormatRangeSpan(meta){
+    const cr = meta && meta.contentRange;
+    if(cr && cr.hasSpan){
+      const start = fmtSize(cr.start);
+      const end = fmtSize(cr.end);
+      const chunk = fmtSize(cr.chunkSize || meta.size || 0);
+      if(cr.total > 0){
+        return QI18N.t('dl.chunk_span', { start, end, chunk, total: fmtSize(cr.total) });
+      }
+      return QI18N.t('dl.chunk_span_nototal', { start, end, chunk });
+    }
+    if(meta && meta.reqRange){
+      return meta.reqRange + (meta.size > 0 ? ' (' + fmtSize(meta.size) + ')' : '');
+    }
+    return meta && meta.size > 0 ? fmtSize(meta.size) : '';
+  }
+
+  function renderDownloadCardHTML(f){
+    const meta = typeof detectDownloadMeta === 'function' ? detectDownloadMeta(f) : null;
+    if(!meta) return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('di.empty_resp_body'))}</div></div>`;
+    const isPkg = /\.(?:ipa|apk|aab|xapk|apks|exe|msi|msix|appx|dmg|pkg|appimage|deb|rpm|zip|7z|rar|tar|gz|tgz|bz2|xz|zst|iso|img|jar|war|unitypackage|pak)$/i.test(meta.filename || '');
+    const ico = typeof qSvg === 'function' ? qSvg(isPkg ? 'ic_editor_zip' : 'ic_editor_binary') : '';
+    const badges = [];
+    if(meta.ext) badges.push(`<span class="qd-dl-badge is-ext">${esc(meta.ext)}</span>`);
+    if(meta.isRange) badges.push(`<span class="qd-dl-badge is-range">${esc(QI18N.t('dl.badge_range'))}</span>`);
+    if(meta.isLargeBinarySkipped){
+      badges.push(`<span class="qd-dl-badge is-neutral">${esc(QI18N.t('dl.badge_skipped'))}</span>`);
+    } else if(meta.hasCompleteFile){
+      badges.push(`<span class="qd-dl-badge is-ok">${esc(QI18N.t('dl.badge_cached'))}</span>`);
+    } else {
+      badges.push(`<span class="qd-dl-badge is-neutral">${esc(QI18N.t('dl.badge_uncached'))}</span>`);
+    }
+
+    const sizeText = meta.totalSize > 0 ? fmtSize(meta.totalSize) : QI18N.t('dl.size_unknown');
+    const typeText = meta.ct || 'application/octet-stream';
+    let cacheText = '';
+    if(meta.isLargeBinarySkipped){
+      cacheText = meta.keptSize > 0
+        ? QI18N.t('dl.cache_skipped_head', { kept: fmtSize(meta.keptSize) })
+        : QI18N.t('dl.cache_skipped_nohead');
+    } else if(meta.hasCompleteFile){
+      cacheText = meta.isRange ? QI18N.t('dl.cache_chunk_complete') : QI18N.t('dl.cache_complete');
+    } else {
+      cacheText = QI18N.t('dl.cache_uncached');
+    }
+
+    const rows = [];
+    rows.push(`<div class="qd-dl-row"><span class="qd-dl-k">${esc(QI18N.t('dl.field_size'))}</span><span class="qd-dl-v">${esc(sizeText)}</span></div>`);
+    if(meta.isRange){
+      const spanTxt = _dlFormatRangeSpan(meta);
+      if(spanTxt){
+        rows.push(`<div class="qd-dl-row"><span class="qd-dl-k">${esc(QI18N.t('dl.field_chunk'))}</span><span class="qd-dl-v">${esc(spanTxt)}</span></div>`);
+      }
+    }
+    rows.push(`<div class="qd-dl-row"><span class="qd-dl-k">${esc(QI18N.t('dl.field_type'))}</span><span class="qd-dl-v is-mono">${esc(typeText)}</span></div>`);
+    rows.push(`<div class="qd-dl-row"><span class="qd-dl-k">${esc(QI18N.t('dl.field_cache'))}</span><span class="qd-dl-v">${esc(cacheText)}</span></div>`);
+
+    const tips = [];
+    if(meta.isRange) tips.push(QI18N.t('dl.tip_range'));
+    if(meta.hasSignedQuery || meta.hasAuthHeaders) tips.push(QI18N.t('dl.tip_auth_sign'));
+    if(meta.hasUrlRangeParam) tips.push(QI18N.t('dl.tip_url_range'));
+    const infoIco = typeof qSvg === 'function' ? qSvg('ic_state_info') : '';
+    const tipsHtml = tips.length
+      ? `<div class="qd-dl-tips">${tips.map(t => `<div class="qd-dl-tip"><span class="qd-dl-tip-ico">${infoIco}</span><span>${esc(t)}</span></div>`).join('')}</div>`
+      : '';
+
+    const linkIco = typeof qSvg === 'function' ? qSvg('ic_state_link_on') : '';
+    const copyIco = typeof qSvg === 'function' ? qSvg('ic_action_copy') : '';
+    const saveIco = typeof qSvg === 'function' ? qSvg('ic_action_download') : '';
+    const acts = [];
+    if(meta.isHttp){
+      acts.push(`<button type="button" class="btn sm primary" data-dl-act="copy-url">${linkIco}<span>${esc(QI18N.t('dl.copy_url_btn'))}</span></button>`);
+      acts.push(`<button type="button" class="btn sm" data-dl-act="copy-curl">${copyIco}<span>${esc(QI18N.t('dl.copy_curl_btn'))}</span></button>`);
+    }
+    if(meta.hasCompleteFile){
+      const saveLbl = meta.isRange ? QI18N.t('dl.save_chunk_btn') : QI18N.t('dl.save_btn');
+      acts.push(`<button type="button" class="btn sm" data-dl-act="save">${saveIco}<span>${esc(saveLbl)}</span></button>`);
+    }
+    if(meta.hasHexData){
+      const hexLbl = meta.isLargeBinarySkipped ? QI18N.t('dl.view_hex_head_btn') : QI18N.t('dl.view_hex_btn');
+      acts.push(`<button type="button" class="btn sm" data-dl-act="hex"><span>${esc(hexLbl)}</span></button>`);
+    }
+
+    const urlBlock = meta.url
+      ? `<div class="qd-dl-url-box"><div class="qd-dl-url-label">${esc(QI18N.t('dl.field_url'))}</div><div class="qd-dl-url">${esc(meta.url)}</div></div>`
+      : '';
+
+    return `<div class="det-scroll"><div class="qd-dl-wrap"><div class="qd-dl-card">`
+      + `<div class="qd-dl-head">`
+      +   `<div class="qd-dl-ico">${ico}</div>`
+      +   `<div class="qd-dl-title-col">`
+      +     `<div class="qd-dl-name">${esc(meta.filename || 'download.bin')}</div>`
+      +     `<div class="qd-dl-badges">${badges.join('')}</div>`
+      +   `</div>`
+      + `</div>`
+      + `<div class="qd-dl-grid">${rows.join('')}</div>`
+      + urlBlock
+      + tipsHtml
+      + (acts.length ? `<div class="qd-dl-acts">${acts.join('')}</div>` : '')
+      + `</div></div></div>`;
+  }
+
+  function mountDownloadCard(bodyEl, f){
+    bodyEl.innerHTML = renderDownloadCardHTML(f);
+    const meta = typeof detectDownloadMeta === 'function' ? detectDownloadMeta(f) : null;
+    const copyUrlBtn = bodyEl.querySelector('[data-dl-act="copy-url"]');
+    if(copyUrlBtn){
+      copyUrlBtn.onclick = () => {
+        if(typeof copyDownloadUrl === 'function') copyDownloadUrl(f);
+        copyUrlBtn.blur();
+      };
+    }
+    const copyCurlBtn = bodyEl.querySelector('[data-dl-act="copy-curl"]');
+    if(copyCurlBtn){
+      copyCurlBtn.onclick = () => {
+        if(typeof copyDownloadCurl === 'function') copyDownloadCurl(f);
+        copyCurlBtn.blur();
+      };
+    }
+    const saveBtn = bodyEl.querySelector('[data-dl-act="save"]');
+    if(saveBtn){
+      saveBtn.onclick = () => {
+        const fname = (meta && meta.filename) || ('qing-' + f.id + '.bin');
+        if(f.respBodyFile && typeof saveBodyFile === 'function'){
+          saveBodyFile(f.id, fname);
+        } else if(typeof saveFlowBodyDirect === 'function'){
+          saveFlowBodyDirect(f, 'resp');
+        }
+        saveBtn.blur();
+      };
+    }
+    const hexBtn = bodyEl.querySelector('[data-dl-act="hex"]');
+    if(hexBtn){
+      hexBtn.onclick = () => {
+        setTempViewOnce('resp', 'body', f, 'hex');
+        _subViewAnimSide = 'resp';
+        scheduleRenderSide('resp', f, true);
+      };
+    }
+  }
+
   function getRawBytesForHex(side, f, isFullRaw){
     if(side === 'req'){
       if(isFullRaw && typeof buildReqRawText === 'function'){
@@ -1441,7 +1602,7 @@
         postBindTextViews(bodyEl, 'resp', f);
         const respSniffRaw = String(f.respBodySniff || '').toLowerCase();
         const forceRespRaw = typeof isForceTextEnabled === 'function' && isForceTextEnabled(f, 'resp');
-        const respBinRaw = !forceRespRaw && (respSniffRaw === 'image' || respSniffRaw === 'binary' || (typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw)));
+        const respBinRaw = !forceRespRaw && (String(f.respBodyOmitted || '') === 'large_binary' || respSniffRaw === 'image' || respSniffRaw === 'binary' || (typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw)));
         if(respLite && !respPrev && !f._respBodyLoadErr && !f._respBodyLoading && !respBinRaw && typeof ensureRespBodyLoaded === 'function'){
           loadRespThenRender(false, false, { preview: respOver });
         }
@@ -1452,6 +1613,10 @@
     // tab === 'body'
     const respBody = f.respBody || '';
     const respCt = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
+    if(curView === 'download'){
+      mountDownloadCard(bodyEl, f);
+      return;
+    }
     if(curView === 'preview'){
       mountPreviewViewer(bodyEl, 'resp', f);
       return;
@@ -1522,6 +1687,16 @@
         return;
       }
       mountHexViewer(bodyEl, getRawBytesForHex('resp', f, false));
+      if(String(f.respBodyOmitted || '') === 'large_binary'){
+        const keptN = Number(f.respBodyKept || (f._respBytes && f._respBytes.length) || 0);
+        const totalN = Number(f.respBodySize || f.respSize || 0);
+        if(keptN > 0 && totalN > keptN){
+          const note = document.createElement('div');
+          note.className = 'u-muted-pad6';
+          note.textContent = QI18N.t('dl.hex_head_note', { kept: fmtSize(keptN), total: fmtSize(totalN) });
+          bodyEl.appendChild(note);
+        }
+      }
       { const fs = findStateOf('resp'); if(fs.open && fs.q) applySideFind('resp'); }
       return;
     }

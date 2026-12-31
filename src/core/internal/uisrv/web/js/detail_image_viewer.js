@@ -824,11 +824,14 @@ function renderResponseBody(f){
   const plan = respBodyPlan(f);
   const body = f.respBody || '';
   const view = currentRespViewKey(f);
-  // 响应体超过 10MiB 时不自动渲染，改为灰字提示并支持双击按需加载。
-  // 只拦文本类子视图；Hex/Image/表单/解码走各自通道，不受这条闸门约束。
-  // 去截断：内存副本不完整时自动拉全文（≤10MiB 自动；>10MiB 走下方双击闸门）
-  if((view === 'json' || view === 'tree' || view === 'raw') && autoRespBodyReadable(f) && respPartial(f) && !f._largeBodyLoaded && !f._largeLoading && !f._partialTried && !respBodyOver(f, LARGE_BODY_MAX)){ f._partialTried = true; setTimeout(() => loadLargeRespText(f, state.respTab === 'raw' ? 'raw' : 'body', undefined, { silent: true }), 0); }
-  if((view === 'json' || view === 'tree' || view === 'raw') && !f._largeBodyLoaded && respBodyOver(f, LARGE_BODY_MAX)){
+  const hasB64Early = !!((f._respBytes instanceof Uint8Array && f._respBytes.length) || f.respBodyBase64);
+  const omitEarly = String(f.respBodyOmitted || '');
+  const noSpoolOmitted = !f.respBodyFile && (omitEarly === 'large_binary' || omitEarly === 'spool_failed' || omitEarly === 'spool_evicted' || omitEarly === 'binary_type' || omitEarly === 'too_large');
+  const hasRespPayload = !!(body || hasB64Early || f.respBodyFile || (typeof isRespBodyLite === 'function' && isRespBodyLite(f)));
+  // 响应体超过 2MiB 时不自动渲染，改为灰字提示并支持双击按需加载。
+  // 只拦确实存在可读正文/落盘文件的文本类子视图；已跳过落盘或无正文的二进制下载不得落入文本闸门。
+  if((view === 'json' || view === 'tree' || view === 'raw') && hasRespPayload && !noSpoolOmitted && autoRespBodyReadable(f) && respPartial(f) && !f._largeBodyLoaded && !f._largeLoading && !f._partialTried && !respBodyOver(f, LARGE_BODY_MAX)){ f._partialTried = true; setTimeout(() => loadLargeRespText(f, state.respTab === 'raw' ? 'raw' : 'body', undefined, { silent: true }), 0); }
+  if((view === 'json' || view === 'tree' || view === 'raw') && hasRespPayload && !noSpoolOmitted && !f._largeBodyLoaded && respBodyOver(f, LARGE_BODY_MAX)){
     return `<div class="det-scroll">${largeTextGateHTML('respLargeBody', QI18N.t('df.dblclick_big_text'))}</div>`;
   }
   // 图片视图不依赖 respBody —— 二进制经 JSON 序列化会被 U+FFFD 破坏，它走 respBodyBase64 或 /body/decoded
@@ -872,7 +875,8 @@ function renderResponseBody(f){
       return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('di.resp_head'))}</div></div>`;
     }
     const omit = String(f.respBodyOmitted || '');
-    const omitText = omit === 'spool_evicted' ? QI18N.t('di.omit_evicted_short')
+    const omitText = omit === 'large_binary' ? QI18N.t('di.omit_large_binary_short')
+      : omit === 'spool_evicted' ? QI18N.t('di.omit_evicted_short')
       : omit === 'spool_failed' ? QI18N.t('di.omit_spool_short')
       : omit === 'binary_type' ? QI18N.t('di.omit_bin_short')
       : omit === 'too_large' ? QI18N.t('di.omit_large_short')

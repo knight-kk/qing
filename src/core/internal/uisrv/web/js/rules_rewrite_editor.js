@@ -195,12 +195,13 @@ function setEditorTabs(activeTarget){
     defs = [['url', QI18N.t('re.part_line', { side: side })], ['header', QI18N.t('re.part_hdr', { side: side })], ['body', QI18N.t('re.part_body', { side: side })]];
     if(!defs.some(([t]) => t === activeTarget)) activeTarget = defs[0][0];
   }
+  const partTip = esc(QI18N.t(isModifyType(reType) ? 're.disable_mod_tip' : 're.disable_part_tip'));
   tabs.innerHTML = defs.map(([t, label]) => {
     const badge = isModifyType(reType)
       ? `<span class="re-dot" data-dot="${t}"></span><span class="re-tab-cnt tabular-nums" data-mod-cnt="${t}" hidden>0</span>`
       : `<span class="re-dot" data-dot="${t}"></span>`;
     return `<div class="re-tab ${t===activeTarget?'active':''}" data-target="${t}">${label}${badge}</div>`;
-  }).join('');
+  }).join('') + `<label class="re-part-toggle" id="rePartToggleWrap" data-tip="${partTip}"><span class="re-part-toggle-lbl" data-i18n="re.part_toggle_lbl">${esc(QI18N.t('re.part_toggle_lbl'))}</span><span class="switch sm"><input type="checkbox" id="rePartEnableSw"><span class="slider"></span></span></label>`;
   const syncReInd = (animate) => {
     if(typeof syncTabIndicator === 'function'){
       syncTabIndicator(tabs, { variant:'bar', activeSel:'.re-tab.active', keyAttr:'data-target', barH:2, animate:!!animate });
@@ -214,10 +215,32 @@ function setEditorTabs(activeTarget){
       tabs.querySelectorAll('.re-tab').forEach(x => x.classList.remove('active'));
       el.classList.add('active');
       syncReInd(true);
+      syncRePartToggle();
       renderRePane(true);
     };
   });
+  const partSw = $('#rePartEnableSw');
+  if(partSw){
+    partSw.onchange = () => {
+      const target = currentEditorTarget();
+      setRePartOn(target, !!partSw.checked);
+      renderRePane(true);
+      if(isModifyType(reType) && typeof notifyModChanged === 'function') notifyModChanged();
+      else if(typeof syncRewriteDirtyTitle === 'function') syncRewriteDirtyTitle();
+    };
+  }
   updateReDots();
+}
+
+function syncRePartToggle(){
+  const sw = $('#rePartEnableSw');
+  const wrap = $('#rePartToggleWrap');
+  if(!sw) return;
+  const target = currentEditorTarget();
+  sw.checked = rePartOn(target);
+  if(wrap){
+    wrap.setAttribute('data-tip', QI18N.t(isModifyType(reType) ? 're.disable_mod_tip' : 're.disable_part_tip'));
+  }
 }
 
 function currentEditorTarget(){
@@ -243,6 +266,7 @@ function setRePartOn(t, on){
 
 function updateReDots(){
   document.querySelectorAll('#reTabs .re-dot').forEach(d => d.classList.toggle('on', rePartOn(d.dataset.dot)));
+  syncRePartToggle();
   if(isModifyType(reType)){
     const counts = { query: 0, header: 0, body: 0 };
     (reDraft.mods || []).forEach(m => {
@@ -263,7 +287,7 @@ function reOffHTML(part){
   return `<div class="re-off">
     ${qSvg('ic_page_empty2', 're-off-ico', 'width="54" height="54" aria-hidden="true"')}
     <div class="re-off-t">${esc(QI18N.t('re.part_off'))}</div>
-    <button class="re-link" data-enable="${part}">${esc(QI18N.t('rl.enable'))}</button>
+    <button class="btn primary" type="button" data-enable="${part}">${esc(QI18N.t('rl.enable'))}</button>
   </div>`;
 }
 
@@ -278,7 +302,7 @@ function reStatusPaneHTML(){
       `<input type="radio" name="reSt" value="${c}" ${v===cur?'checked':''}>` +
       `<span class="re-status-code">${c}</span><span>${RE_STATUS_TEXT[c]}</span></label>`;
   }).join('');
-  return `<div class="re-pane-title">${esc(QI18N.t('col.status'))}<button class="re-link" data-disable="url" data-tip="${esc(QI18N.t('re.disable_part_tip'))}">${esc(QI18N.t('rl.stop'))}</button></div>
+  return `<div class="re-pane-title">${esc(QI18N.t('col.status'))}</div>
     <div class="re-status-list">
       ${rows}
       <div class="re-custom ${isCustom?'on':''}">
@@ -393,7 +417,6 @@ function reHeadersPaneHTML(){
       <button class="btn sm" id="reHdrAdd" type="button">${esc(QI18N.t('re.add_side_hdr', { side: side }))}</button>
       <button class="btn sm" id="reHdrPaste" type="button" data-tip="${esc(QI18N.t('re.paste_hdr_tip'))}">${esc(QI18N.t('re.paste'))}</button>
       <button class="btn sm" id="reHdrCopy" type="button" data-tip="${esc(QI18N.t('re.copy_hdr_tip'))}">${esc(QI18N.t('common.copy'))}</button>
-      <button class="re-link" data-disable="header" data-tip="${esc(QI18N.t('re.disable_part_tip'))}">${esc(QI18N.t('rl.stop'))}</button>
     </div>
     <div class="re-hdr-form" id="reHdrForm">${listHTML}</div>`;
 }
@@ -418,9 +441,9 @@ function reBodyPaneHTML(){
               data-tip="${esc(QI18N.t('re.var_assist_tip'))}"${isDyn ? '' : ' hidden'}>${esc(QI18N.t('re.var_assist'))}</button>
       <div class="spacer"></div>
       <span class="edx-acts" id="reBodyActs"></span>
-      <button class="re-link${state.reBodyWrap === false ? ' off' : ''}" id="reBodyWrap" type="button"
+      <button class="btn sm${state.reBodyWrap === false ? '' : ' on'}" id="reBodyWrap" type="button"
+              aria-pressed="${state.reBodyWrap === false ? 'false' : 'true'}"
               data-tip="${esc(QI18N.t('re.wrap_default_tip'))}">${esc(QI18N.t('ds.word_wrap'))}</button>
-      <button class="re-link" data-disable="body" data-tip="${esc(QI18N.t('re.disable_part_tip'))}">${esc(QI18N.t('rl.stop'))}</button>
     </div>
     <div class="code-editor">
       <div class="code-gutter" id="reBodyGutter">1</div>
@@ -555,7 +578,7 @@ function reReqLinePaneHTML(){
     .map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${esc(m || QI18N.t('re.no_replace'))}</option>`).join('');
   // 「请求行」页签布局：「方法」选择行 + 带行号的路径编辑器，
   // 不是两个并排输入框。
-  return `<div class="re-pane-title">${esc(QI18N.t('re.req_line_title'))}<span class="re-pane-note">${esc(QI18N.t('re.req_line_note'))}</span><button class="re-link" data-disable="url" data-tip="${esc(QI18N.t('re.disable_part_tip'))}">${esc(QI18N.t('rl.stop'))}</button></div>
+  return `<div class="re-pane-title">${esc(QI18N.t('re.req_line_title'))}<span class="re-pane-note">${esc(QI18N.t('re.req_line_note'))}</span></div>
     <div class="re-toolbar u-mb8">
       <label class="u-muted-md">${esc(QI18N.t('fl.find_method'))}</label>
       <select data-qsel data-qsel-method class="re-type" id="reReqMethod">${opts}</select>
@@ -900,6 +923,15 @@ function bindJsonPathInputs(root){
 function validateJsonValueText(raw){
   const s = String(raw == null ? '' : raw);
   if(!s.trim()) return { empty: true, ok: true, error: '' };
+  if(window.QJSONCore && typeof QJSONCore.validate === 'function'){
+    const res = QJSONCore.validate(s, { stripPrefix: true });
+    if(res.ok) return { empty: false, ok: true, error: '' };
+    return {
+      empty: false,
+      ok: false,
+      error: QI18N.t('df.kv_json_err', { line: res.line, col: res.column, msg: res.msg || QI18N.t('re.syntax_invalid') })
+    };
+  }
   try{
     JSON.parse(s);
     return { empty: false, ok: true, error: '' };
@@ -911,6 +943,19 @@ function validateJsonValueText(raw){
 function formatJsonValueText(raw, compact){
   const s = String(raw == null ? '' : raw);
   if(!s.trim()) return { ok: false, empty: true, error: QI18N.t('re.enter_json_first') };
+  if(window.QJSONCore && typeof QJSONCore.format === 'function'){
+    const res = compact
+      ? QJSONCore.minify(s, { stripPrefix: true })
+      : QJSONCore.format(s, { indent: 2, stripPrefix: true });
+    if(res.ok) return { ok: true, text: res.text };
+    return {
+      ok: false,
+      empty: false,
+      error: res.error
+        ? QI18N.t('df.kv_json_err', { line: res.error.line, col: res.error.column, msg: res.error.msg || QI18N.t('re.syntax_invalid') })
+        : QI18N.t('re.syntax_invalid')
+    };
+  }
   try{
     const parsed = JSON.parse(s);
     return { ok: true, text: compact ? JSON.stringify(parsed) : JSON.stringify(parsed, null, 2) };
@@ -1310,7 +1355,6 @@ function reModifyPaneHTML(scope){
     + helpEl
     + `<div class="spacer"></div>`
     + `<div class="re-mod-hd-acts">${addBtns}</div>`
-    + `<button class="re-link" data-disable="${scope}" data-tip="${esc(QI18N.t('re.disable_mod_tip'))}">${esc(QI18N.t('rl.stop'))}</button>`
     + `</div>`
     + `<div class="re-mod-filterbar">`
     + `<div class="re-mod-search-wrap"><input data-qsearch class="re-input re-mod-search" id="reModSearch" placeholder="${esc(QI18N.t('re.search_mod_ph'))}" value="${esc(kwVal)}" spellcheck="false"></div>`
@@ -1330,10 +1374,8 @@ function bindModifyPane(scope){
   if(pane && typeof QSEARCH !== 'undefined' && QSEARCH.mount){
     pane.querySelectorAll('input[data-qsearch]').forEach(QSEARCH.mount);
   }
-  const en = document.querySelector('#rePane .re-link[data-enable]');
+  const en = document.querySelector('#rePane [data-enable]');
   if(en) en.onclick = () => { setRePartOn(en.dataset.enable, true); renderRePane(); notifyModChanged(); };
-  const dis = document.querySelector('#rePane .re-link[data-disable]');
-  if(dis) dis.onclick = () => { setRePartOn(dis.dataset.disable, false); renderRePane(); notifyModChanged(); };
   const maBtn = $('#reModAssistBtn');
   if(maBtn) maBtn.onclick = () => { if(typeof openModifyAssist === 'function') openModifyAssist(); };
 
@@ -1688,11 +1730,9 @@ function markStatusOn(el){
 }
 
 function bindRePane(){
-  // 「启用 / 停用」开关（每页签一个，先绑了两者都直接重绘）
-  const en = document.querySelector('#rePane .re-link[data-enable]');
+  // 空态启用按钮（启停滑块统一挂在 #reTabs 右侧 #rePartEnableSw）
+  const en = document.querySelector('#rePane [data-enable]');
   if(en) en.onclick = ()=>{ setRePartOn(en.dataset.enable, true); renderRePane(); };
-  const dis = document.querySelector('#rePane .re-link[data-disable]');
-  if(dis) dis.onclick = ()=>{ setRePartOn(dis.dataset.disable, false); renderRePane(); };
 
   const t = currentEditorTarget();
   // ：面板每次重建 ⇒ 重新观察当前存在的编辑器，尺寸就绪/变化时重算行号
@@ -1866,7 +1906,8 @@ function bindRePane(){
       state.reBodyWrap = !(state.reBodyWrap !== false);
       if(hlWrap) hlWrap.classList.toggle('wrap', state.reBodyWrap);
       if(window.EDX && ta) EDX.setWrap(ta, state.reBodyWrap);
-      wb.classList.toggle('off', !state.reBodyWrap);
+      wb.classList.toggle('on', state.reBodyWrap);
+      wb.setAttribute('aria-pressed', state.reBodyWrap ? 'true' : 'false');
       // （需求）：换行开也保留行号栏（长行续行留空），并**保持视口位置**：
       // 记下「视口顶部是第几行的什么位置」，切完按新排版还原；若已超出底部则自然贴底。
       syncGutter(ta, g);

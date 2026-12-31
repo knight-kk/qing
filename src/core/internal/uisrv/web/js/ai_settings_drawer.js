@@ -442,6 +442,7 @@ function setAiCloseEditor(){
 }
 async function setAiSubmitEditor(opts){
   const keepOpen = !!(opts && opts.close === false);
+  const runSave = async () => {
   const val = function(id){ const e = setAiById(id); return e ? e.value : ''; };
   const name = String(val('setAiPfName')).trim();
   const baseUrl = String(val('setAiPfBase')).trim();
@@ -456,48 +457,33 @@ async function setAiSubmitEditor(opts){
   let model = setAiS.editorDefault || '';
   if(model && models.indexOf(model) < 0) models.unshift(model);
   if(!model && models.length) model = models[0];
-  // 先取服务端最新：只覆盖「正在编辑的这一条」，其余接入点用最新值，
-  // 避免设置页打开后、别处（AI 窗口的模型清单接口）新增的模型被整表覆盖抹掉。
-  let base = (setAiS.profiles || []).slice();
-  try{
-    const rr = await coreFetch(CORE + '/api/ai/config', {cache: 'no-store'});
-    if(rr.ok){ const jj = await rr.json(); base = (((jj || {}).config || {}).profiles || []).map(function(x){ return Object.assign({}, x); }); }
-  }catch(e){ /* 取不到就用本地快照 */ }
-  const prevIds = new Set(base.map(function(x){ return x && x.id; }));
-  const list = base;
+  const prevIds = new Set((setAiS.profiles || []).map(function(x){ return x && x.id; }));
   const visClean = {};
   const rawVis = setAiS.editorVisionOverrides || {};
   Object.keys(rawVis).forEach(function(k){
     if(models.indexOf(k) >= 0) visClean[k] = !!rawVis[k];
   });
-  const rec = {id: setAiS.editingId || '', name: name, baseUrl: baseUrl, model: model, models: models,
-               toolMode: toolMode, hasKey: !!apiKey, modelVisionOverrides: visClean};
-  if(apiKey) rec.apiKey = apiKey;
-  if(clearKey) rec.clearKey = true;
-  rec.reasoning = reasoning;
-  if(reasonEffort) rec.reasoningEffort = reasonEffort;
-  if(setAiS.editingId){
-    let hit = -1;
-    for(let i = 0; i < list.length; i++){ if(list[i].id === setAiS.editingId){ hit = i; break; } }
-    if(hit >= 0){
-      const merged = Object.assign({}, list[hit], {name: name, baseUrl: baseUrl, model: model, models: models, toolMode: toolMode, modelVisionOverrides: visClean});
-      if(apiKey){ merged.apiKey = apiKey; merged.hasKey = true; }
-      if(clearKey){ merged.clearKey = true; merged.hasKey = false; delete merged.apiKey; }
-      merged.reasoning = reasoning;
-      if(reasonEffort) merged.reasoningEffort = reasonEffort; else delete merged.reasoningEffort;
-      list[hit] = merged;
-    }else{
-      // 编辑中但服务端已没有这条（另一端刚删）⇒ 中止；否则会「用无 Key 的新记录重建」。
-      setAiEditorHint(QI18N.t('ais.ep_deleted_reload'), true);
-      setAiStatus(QI18N.t('ais.ep_save_aborted'), true);
-      return;
-    }
-  }else{
-    list.push(rec);
-  }
-  setAiEditorHint(QI18N.t('ho.saving'), false);
+  const existing = setAiS.editingId ? (setAiS.profiles || []).find(function(x){ return x && x.id === setAiS.editingId; }) : null;
+  const rec = Object.assign({}, existing || {}, {
+    id: setAiS.editingId || '',
+    name: name,
+    baseUrl: baseUrl,
+    model: model,
+    models: models,
+    toolMode: toolMode,
+    modelVisionOverrides: visClean,
+    reasoning: reasoning,
+  });
+  if(apiKey){ rec.apiKey = apiKey; rec.hasKey = true; delete rec.clearKey; }
+  else if(clearKey){ rec.clearKey = true; rec.hasKey = false; delete rec.apiKey; }
+  else { delete rec.apiKey; delete rec.clearKey; }
+  if(reasonEffort) rec.reasoningEffort = reasonEffort; else delete rec.reasoningEffort;
+
+  let hintTimer = setTimeout(function(){ hintTimer = null; setAiEditorHint(QI18N.t('ho.saving'), false); }, 120);
   try{
-    const j = await setAiPost({profiles: list.map(setAiProfilePayload)});
+    // 单跳增量 upsertProfile：由服务端持锁合并当前 Profile 并保留其他接入点的密文 Key 与新增模型。
+    const j = await setAiPost({upsertProfile: setAiProfilePayload(rec)});
+    if(hintTimer){ clearTimeout(hintTimer); hintTimer = null; }
     setAiApplyPayload(j);
     if(keepOpen){
       if(!setAiS.editingId){
@@ -520,8 +506,14 @@ async function setAiSubmitEditor(opts){
     setAiStatus(QI18N.t('ais.ep_saved'), false);
     if(typeof toast === 'function') toast(QI18N.t('ais.ep_saved'));
   }catch(e){
+    if(hintTimer){ clearTimeout(hintTimer); hintTimer = null; }
     setAiEditorHint(QI18N.t('ais.save_fail', { msg: (e && e.message) || e }), true);
   }
+  };
+  if(window.QSAVE && typeof QSAVE.run === 'function'){
+    return QSAVE.run('aiProfileEd', runSave, { coalesce: keepOpen, btn: '#setAiEditorOk' });
+  }
+  return runSave();
 }
 async function setAiDeleteProfile(id){
   if(!id) return;

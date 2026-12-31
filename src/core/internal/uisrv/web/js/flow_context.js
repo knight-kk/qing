@@ -103,6 +103,8 @@ function flowCopyField(f, k){
   if(k === 'clientAddr') return f.clientAddr || (f.clientIP ? (f.clientIP + (f.clientPort ? ':' + f.clientPort : '')) : '');
   if(k === 'line') return flowRowText(f) || '';
   if(k === 'remark') return f.remark || '';
+  if(k === 'downloadUrl') return (typeof isDownloadableFlow === 'function' && isDownloadableFlow(f)) ? (flowURL(f) || f.url || '') : '';
+  if(k === 'downloadCurl') return (typeof isDownloadableFlow === 'function' && isDownloadableFlow(f)) ? (typeof buildDownloadCurlCommand === 'function' ? buildDownloadCurlCommand(f) : '') : '';
   return '';
 }
 // 按当前可见列表顺序返回已选中的会话；无多选或不可见时兜底当前右键会话。
@@ -440,7 +442,7 @@ function flowSubSpec(mode, cap){
   const flows = (cap && cap.flows) || (cap && cap.f ? [cap.f] : []);
   const isMulti = !!(cap && cap.isMulti);
   if(mode === 'copy'){
-    const rows = [['url','URL'],['domain',QI18N.t('fx.domain')],['path',QI18N.t('fc.path')],['serverIp',QI18N.t('fc.server_ip')],['clientIp',QI18N.t('fx.client_ip')],
+    const rows = [['url','URL'],['downloadUrl',QI18N.t('dl.copy_url_btn')],['downloadCurl',QI18N.t('dl.copy_curl_btn')],['domain',QI18N.t('fx.domain')],['path',QI18N.t('fc.path')],['serverIp',QI18N.t('fc.server_ip')],['clientIp',QI18N.t('fx.client_ip')],
                   ['serverAddr',QI18N.t('fx.server_addr')],['clientAddr',QI18N.t('fx.client_addr')],['line',QI18N.t('fx.line')],['remark',QI18N.t('fl.find_note')],['summary',QI18N.t('fx.summary')]];
     return rows.map(function(p){
       const k = p[0], label = p[1];
@@ -785,7 +787,7 @@ function bindFlowMenu(){
       qWhenDeferred(() => typeof openInterceptWin === 'function', () => openInterceptWin(a));
       return;
     }
-    if(a==='breakpoint'){ hideFlowMenu(); flowPrefillRequest('breakpoint', flowHost(f) + (f.path || '')); bpCtxOpenNew(); return; }
+    if(a==='breakpoint'){ hideFlowMenu(); flowPrefillRequest('breakpoint', flowBreakpointPattern(f)); bpCtxOpenNew(); return; }
     if(a==='ai'){ hideFlowMenu(); openAIOperation(); return; }
     hideFlowMenu();
     if(a==='curl'){
@@ -1415,6 +1417,36 @@ function curFlow(){
 //   本轮先做「开对应窗口 + 新建」，「按当前会话预填」见 PLAN §6 K7。
 // K7：重写编辑器有两条打开路径（页内抽屉 / 独立窗口）。页内路径下 #reUrl 立刻在 DOM 里 → 直接填；
 // 独立窗口路径下这里没有 #reUrl → 静默跳过（那一路要另建 handoff，见 PLAN §6 K7）。只填不覆盖已有值。
+// flowBreakpointPattern 提取右键创建断点的 URL 匹配串：保留非默认端口，仅剥离 :80 / :443。
+function flowBreakpointPattern(f){
+  if(!f) return '';
+  const rawUrl = flowURL(f) || f.url || '';
+  let auth = '';
+  const schemeEnd = rawUrl.indexOf('://');
+  if(schemeEnd >= 0){
+    const scheme = rawUrl.slice(0, schemeEnd).toLowerCase();
+    const start = schemeEnd + 3;
+    let end = rawUrl.length;
+    for(let i = start; i < rawUrl.length; i++){
+      const ch = rawUrl.charCodeAt(i);
+      if(ch === 47 || ch === 63 || ch === 35){ end = i; break; }
+    }
+    auth = rawUrl.slice(start, end);
+    const at = auth.lastIndexOf('@');
+    if(at >= 0) auth = auth.slice(at + 1);
+    const defPort = (scheme === 'http' || scheme === 'ws') ? ':80' : ((scheme === 'https' || scheme === 'wss') ? ':443' : '');
+    if(defPort && auth.endsWith(defPort)){
+      const prefix = auth.slice(0, -defPort.length);
+      if(prefix.indexOf(':') < 0 || (prefix.startsWith('[') && prefix.endsWith(']'))) auth = prefix;
+    }
+  }
+  if(!auth) auth = flowHost(f);
+  let p = String(f.path || '');
+  const q = p.search(/[?#]/);
+  if(q >= 0) p = p.slice(0, q);
+  return auth + p;
+}
+
 function rwPrefillBestEffort(v){
   try{
     if(!v) return;

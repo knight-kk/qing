@@ -358,7 +358,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <!-- 反向代理 -->
 <div class="tw-page" id="rpPage" hidden>
   <div class="bpbar">
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="rpEnabled"><span data-i18n="rp.enable">Enable Reverse Proxy</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="rpEnabled"><span class="slider"></span></span><span data-i18n="rp.enable">Enable Reverse Proxy</span></label>
     <span class="bpsearchwrap">
       <svg class="bpsearchico" viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><use href="/web/icons/sprite.svg#ui_search"/></svg>
       <input data-qsearch class="bpsearch" id="rpSearch" data-i18n-placeholder="common.search" placeholder="Search" autocomplete="off">
@@ -808,7 +808,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
        / 底部操作栏。表格样式复用断点列表的 .bpbar / .bptable 体系，两个窗口观感一致。 -->
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="rewrite.list_title">Rewrite Rules</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="rwEnabled"><span data-i18n="rewrite.enable_label">Enable Rewrite</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="rwEnabled"><span class="slider"></span></span><span data-i18n="rewrite.enable_label">Enable Rewrite</span></label>
     <div class="sp"></div>
     <button class="btn primary" id="rwNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="rewrite.new_btn">New</span></button>
     <button class="qicon" id="rwMore" type="button" data-i18n-tip="rewrite.more_ops" data-tip="More actions" aria-haspopup="true" aria-expanded="false"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -882,9 +882,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
               </select>
               <input id="reUrl" placeholder="https://qing.com/*">
             </div>
-            <label class="re-wild">
-              <span class="switch sm"><input type="checkbox" id="reWildcard" checked><span class="slider"></span></span>
-              <span id="reWildText" data-i18n="sc.wildcard_on">通配符已启用</span>
+            <label class="re-chk re-wild-chk" id="reWildWrap" data-tip="通配符已启用">
+              <input type="checkbox" id="reWildcard" checked>
+              <span id="reWildText" data-i18n="fcp.wildcard_lbl">通配符</span>
             </label>
           </div>
         </div>
@@ -893,8 +893,8 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           <label for="reDirectResp" data-i18n="re.direct_lbl">直接响应</label>
           <div class="re-direct-wrap">
             <div class="re-direct-line">
-              <label class="re-wild">
-                <span class="switch sm"><input type="checkbox" id="reDirectResp"><span class="slider"></span></span>
+              <label class="re-chk">
+                <input type="checkbox" id="reDirectResp">
                 <span data-i18n="re.direct_switch">秒回（跳过弱网）</span>
               </label>
               <label class="re-chk re-direct-up" id="reDirectUpWrap" hidden>
@@ -1491,7 +1491,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <!-- 网速限制列表（/throttlewin） 需求5 -->
 <div id="throttlePage">
   <div class="thbar">
-    <label><input type="checkbox" id="thEnabled"> <span data-i18n="htmlui.th_enable">启用网络限制</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="thEnabled"><span class="slider"></span></span><span data-i18n="htmlui.th_enable">启用网络限制</span></label>
     <span class="thbar-sep" aria-hidden="true"></span>
     <span class="thdev-field">
       <span class="thdev-lbl" data-i18n="htmlui.th_target_dev">目标设备</span>
@@ -1540,9 +1540,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
             <input id="thHost" placeholder="www.example.com（支持 * 与网段）" autocomplete="off" spellcheck="false" data-i18n-placeholder="tw.host_ph">
             <input id="thPath" placeholder="/g_inn_core/v2/*（不含查询串）" autocomplete="off" spellcheck="false" hidden data-i18n-placeholder="htmlui.th_path_ph">
           </div>
-          <label class="re-wild" id="thWildRow" hidden>
-            <span class="switch sm"><input type="checkbox" id="thWildcard" checked><span class="slider"></span></span>
-            <span id="thWildText" data-i18n="sc.wildcard_on">通配符已启用</span>
+          <label class="re-chk re-wild-chk" id="thWildRow" hidden data-tip="通配符已启用">
+            <input type="checkbox" id="thWildcard" checked>
+            <span id="thWildText" data-i18n="fcp.wildcard_lbl">通配符</span>
           </label>
         </div>
       </div>
@@ -1574,7 +1574,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div id="hostsPage">
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.hostswin">Hosts 管理</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="hostsEnabled"><span data-i18n="htmlui.hosts_enable">启用 Hosts</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="hostsEnabled"><span class="slider"></span></span><span data-i18n="htmlui.hosts_enable">启用 Hosts</span></label>
     <span class="thbar-sep" aria-hidden="true"></span>
     <span class="thdev-field">
       <span class="thdev-lbl" data-i18n="htmlui.hosts_global_scope">全局设备范围</span>
@@ -1944,7 +1944,8 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
             </div>
           </div>
 
-          <div class="set-group" data-setgroup="应用图标" data-i18n-setgroup="settings.icon.group_title">
+          <!-- 暂时回退老鹰图标，隐藏灵鹿图标底色自定义入口 -->
+          <div class="set-group" data-setgroup="应用图标" data-i18n-setgroup="settings.icon.group_title" hidden>
             <h3 class="set-group-title" data-i18n="settings.icon.group_title">应用图标</h3>
             <div class="set-card">
               <div class="set-item set-item-stack" data-setitem>
@@ -1980,10 +1981,14 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <div class="set-item-desc" data-i18n="htmlui.set_layout_desc">水平布局为左列表右详情，垂直布局为上列表下详情，切换即时生效并自动保存</div>
                 </div>
                 <div class="set-item-ctrl">
-                  <select data-qsel class="finput set-ctrl-sel" id="setLayout">
+                  <select id="setLayout" hidden>
                     <option value="horizontal" data-i18n="htmlui.set_layout_h">水平布局（左列表 / 右详情）</option>
                     <option value="vertical" data-i18n="htmlui.set_layout_v">垂直布局（上列表 / 下详情）</option>
                   </select>
+                  <div class="qseg qseg-subtle" id="setLayoutSeg" data-qseg-for="setLayout" role="group" aria-label="界面布局" data-i18n-aria-label="htmlui.set_layout_title">
+                    <button class="qseg-btn on" type="button" data-val="horizontal" aria-pressed="true" data-i18n="htmlui.set_layout_h_short">水平</button>
+                    <button class="qseg-btn" type="button" data-val="vertical" aria-pressed="false" data-i18n="htmlui.set_layout_v_short">垂直</button>
+                  </div>
                 </div>
               </div>
 
@@ -2048,10 +2053,14 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <div class="set-item-desc" data-i18n="htmlui.set_sysproxy_type_desc">一键开启系统代理时，向操作系统写入的代理协议类型</div>
                 </div>
                 <div class="set-item-ctrl">
-                  <select data-qsel class="finput set-ctrl-sel" id="setProxyType" name="proxyType">
+                  <select id="setProxyType" name="proxyType" hidden>
                     <option value="http" data-i18n="htmlui.set_sysproxy_web">Web（HTTP 代理）</option>
                     <option value="socks5" data-i18n="htmlui.set_sysproxy_socks">Socks（SOCKS5 代理）</option>
                   </select>
+                  <div class="qseg qseg-subtle" id="setProxyTypeSeg" data-qseg-for="setProxyType" role="group" aria-label="系统代理类型" data-i18n-aria-label="htmlui.set_sysproxy_type_title">
+                    <button class="qseg-btn on" type="button" data-val="http" aria-pressed="true" data-i18n="htmlui.set_sysproxy_http_short">HTTP</button>
+                    <button class="qseg-btn" type="button" data-val="socks5" aria-pressed="false" data-i18n="htmlui.set_sysproxy_socks_short">SOCKS5</button>
+                  </div>
                 </div>
               </div>
 
@@ -2126,7 +2135,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_device_desktop"/></svg></span>
                   <div class="set-item-info">
                     <div class="set-item-title" data-i18n="htmlui.set_tun_title">Windows TUN 透明抓包（Wintun）</div>
-                    <div class="set-item-desc" id="setTunStatus" data-i18n="htmlui.checking_dots">检测中…</div>
+                    <div class="set-item-desc set-tun-status" id="setTunStatus"><span class="set-tun-dot" aria-hidden="true"></span><span id="setTunStatusText" data-i18n="htmlui.checking_dots">检测中…</span></div>
                   </div>
                   <div class="set-item-ctrl">
                     <button class="btn sm" type="button" id="setTunToggleBtn" data-i18n="tun.btn_start">开启 TUN</button>
@@ -2665,10 +2674,14 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <div class="set-item-desc" data-i18n="htmlui.set_ai_inflight_desc">AI 正在回复时发送新消息的处理方式</div>
                 </div>
                 <div class="set-item-ctrl">
-                  <select data-qsel class="finput ai-set-sel-md" id="setAiSendMode">
+                  <select id="setAiSendMode" hidden>
                     <option value="queue" data-i18n="htmlui.set_ai_inflight_queue">排队等待（推荐）</option>
                     <option value="interrupt" data-i18n="htmlui.set_ai_inflight_interrupt">立即插队</option>
                   </select>
+                  <div class="qseg qseg-subtle" id="setAiSendModeSeg" data-qseg-for="setAiSendMode" role="group" aria-label="生成中发送" data-i18n-aria-label="htmlui.set_ai_inflight_title">
+                    <button class="qseg-btn on" type="button" data-val="queue" aria-pressed="true" data-i18n="htmlui.set_ai_inflight_queue_short">排队等待</button>
+                    <button class="qseg-btn" type="button" data-val="interrupt" aria-pressed="false" data-i18n="htmlui.set_ai_inflight_interrupt">立即插队</button>
+                  </div>
                 </div>
               </div>
 
@@ -3381,6 +3394,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/qdrag_sort.js"></script>
 <script src="/web/js/quickbar_customize.js"></script>
 <script src="/web/js/detail_hl_core.js"></script>
+<script src="/web/js/json_core.js"></script>
 <!-- Tier 1: UI Primitives -->
 <script src="/web/js/layer.js"></script>
 <script src="/web/js/qmenu.js"></script>
@@ -3677,7 +3691,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <div id="gwPage">
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.gatewaywin">网关列表</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="gwEnabled"><span data-i18n="htmlui.gw_enable">启用网关</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="gwEnabled"><span class="slider"></span></span><span data-i18n="htmlui.gw_enable">启用网关</span></label>
     <div class="sp"></div>
     <button class="btn primary" id="gwNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
     <button class="qicon" id="gwMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -3767,7 +3781,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <div id="bpPage">
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.bpwin">断点列表</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="bpEnabled"><span data-i18n="htmlui.bp_enable">启用断点</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="bpEnabled"><span class="slider"></span></span><span data-i18n="htmlui.bp_enable">启用断点</span></label>
     <div class="sp"></div>
     <button class="btn primary" id="bpNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
     <button class="qicon" id="bpMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -3916,7 +3930,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <div id="sslPage">
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.sslwin">SSL代理</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="sslEnabledChk"><span data-i18n="htmlui.ssl_enable">启用SSL</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="sslEnabledChk"><span class="slider"></span></span><span data-i18n="htmlui.ssl_enable">启用SSL</span></label>
     <div class="sp"></div>
     <button class="btn primary" id="sslNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
     <button class="qicon" id="sslMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -3949,7 +3963,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <div id="sslAbPage">
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.sslabwin">SSL 自动绕行</span></div>
-    <label class="bpchklab"><input type="checkbox" class="rwchk" id="sslAutoBypass"><span data-i18n="htmlui.ssl_ab_short_enable">启用自动绕行</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="sslAutoBypass"><span class="slider"></span></span><span data-i18n="htmlui.ssl_ab_short_enable">启用自动绕行</span></label>
     <div class="sp"></div>
     <button class="btn danger" id="sslAutoBypassClear" type="button" data-i18n="ssl.clear_all_btn">清空全部</button>
     <button class="qicon" id="sslAbMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -3966,11 +3980,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   </div>
   <div class="ssl-ab-head">
     <label class="ssl-ab-toggle" id="sslAutoBypassSilentPinWrap" data-tip="默认关闭：仅在开启自动绕行时生效；连续 3 波无 TLS 告警的 0 字节握手/首包中断时视为疑似证书固定" data-i18n-tip="htmlui.ssl_ab_silent_tip">
-      <span class="switch"><input type="checkbox" id="sslAutoBypassSilentPin"><span class="slider"></span></span>
+      <input type="checkbox" id="sslAutoBypassSilentPin">
       <span data-i18n="ssl.silent_lbl">静默断连检测</span>
     </label>
     <label class="ssl-ab-toggle" id="sslAutoBypassPromoteParentWrap" data-tip="默认关闭：同一设备同一父域 60 秒内有 ≥3 个不同子域被明确证书告警拒认时，自动联动绕行 *.父域" data-i18n-tip="ssl.parent_tip_on">
-      <span class="switch"><input type="checkbox" id="sslAutoBypassPromoteParent"><span class="slider"></span></span>
+      <input type="checkbox" id="sslAutoBypassPromoteParent">
       <span data-i18n="ssl.parent_lbl">同父域自动联动</span>
     </label>
     <span class="ssl-ab-hint" data-i18n="htmlui.ssl_ab_master_tip">默认关闭；开启后仅在客户端明确拒认伪造证书时自动直通，关闭即清空（重启清空）</span>
@@ -4042,7 +4056,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
     <div class="bpdlg-h"><span data-i18n="menu.proxy.upstream">二级代理</span><button class="qicon sm dlg-x" id="upModalClose" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-tip="关闭" data-tip-k="Esc" data-i18n-tip="common.close"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button></div>
     <div id="upPage">
       <div class="bpbar">
-        <label class="bpchklab"><input type="checkbox" class="rwchk" id="upEnabled"><span data-i18n="up.enable_btn">启用</span></label>
+        <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="upEnabled"><span class="slider"></span></span><span data-i18n="up.enable_btn">启用</span></label>
+        <span class="qbar-sep" aria-hidden="true"></span>
         <label class="bpchklab" data-tip="二级代理不可达时（2s 超时），自动降级直连并在 15s 后自动探活恢复" data-i18n-tip="htmlui.up_fallback_tip"><input type="checkbox" class="rwchk" id="upFallback" checked><span data-i18n="htmlui.up_fallback_lbl">不可达回退直连</span></label>
         <label class="bpchklab" data-tip="localhost / 127.0.0.1 / ::1 直接访问，不走二级代理" data-i18n-tip="htmlui.up_bypass_local_tip"><input type="checkbox" class="rwchk" id="upBypassLocal" checked><span data-i18n="htmlui.up_bypass_local_lbl">绕行本地回环</span></label>
         <label class="bpchklab" data-tip="手机等局域网远程设备的流量直接访问，不走二级代理（本机流量仍走二级代理）" data-i18n-tip="htmlui.up_bypass_remote_tip"><input type="checkbox" class="rwchk" id="upBypassRemote"><span data-i18n="htmlui.up_bypass_remote_lbl">绕行远程设备</span></label>
@@ -4450,7 +4465,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   <div class="bpbar">
     <div class="ttl"><span class="dot"></span><span data-i18n="win.title.interceptwin">拦截器</span></div>
     <div class="bptabs" id="itcTabs"></div>
-    <label class="bpchklab"><input type="checkbox" class="bpchk" id="itcEnabled"><span data-i18n="up.enable_btn">启用</span></label>
+    <label class="q-master-sw"><span class="switch sm"><input type="checkbox" id="itcEnabled"><span class="slider"></span></span><span data-i18n="up.enable_btn">启用</span></label>
     <div class="sp"></div>
     <button class="btn primary" id="itcNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
     <button class="qicon" id="itcMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
@@ -4576,7 +4591,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   </div>
 </div>
 
-<div class="bpdlgmask" id="iconCustomDlg">
+<div class="bpdlgmask" id="iconCustomDlg" hidden>
   <div class="bpdlg icon-dlg-box" role="dialog" aria-modal="true" aria-labelledby="iconDlgTitle">
     <div class="bpdlg-h"><span id="iconDlgTitle" data-i18n="settings.icon.dlg_add">添加自定义配色</span><button class="qicon sm dlg-x" id="iconDlgX" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-tip="关闭" data-tip-k="Esc" data-i18n-tip="common.close"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_close"/></svg></button></div>
     <div class="bpdlg-b">
@@ -4689,6 +4704,6 @@ window.QApp = {
 <script src="/web/js/rest_response.js"></script>
 <script src="/web/js/rest_ws.js"></script>
 <script src="/web/js/rest_sidebar.js"></script>
-<script src="/web/js/app_icon_settings.js"></script>
+<!-- 暂时停用灵鹿图标动态覆盖与底色自定义脚本: <script src="/web/js/app_icon_settings.js"></script> -->
 </body>
 </html>

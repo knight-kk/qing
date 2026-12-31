@@ -22,6 +22,55 @@
   const QHL_AUTO_MAX = 16 * 1024;   // auto 要跟 21 个语法打分，大文本不划算
   const QHL_LINE_MAX = 20000;       // 单行字符上限（超过不着色，对齐 VS Code maxTokenizationLineLength）
   const QHL_GIANT_TOKEN_RE = /[A-Za-z0-9_$.-]{4096,}/;
+  // Raw 报文头区 URL 单色链接匹配真源：补齐 ws/wss，遇到空白或定界符提前收束；
+  // 尾部标点与未配对的 ) / ] 由 qhlTrimRawUrl 剥离，保留 IPv6 [::1] 与带括号路径。
+  const QHL_RAW_URL_SRC = '(?:https?|wss?):\\/\\/[^\\s<>"\']+';
+  const QHL_RAW_URL_HEAD_RE = new RegExp('^' + QHL_RAW_URL_SRC, 'i');
+  const QHL_RAW_URL_TEST_RE = /^(?:https?|wss?):\/\/[^/\s<>"']+/i;
+
+  function qhlTrimRawUrl(raw){
+    const s = String(raw == null ? '' : raw);
+    let end = s.length;
+    let openParen = 0, closeParen = 0, openBrack = 0, closeBrack = 0;
+    for(let i = 0; i < end; i++){
+      const c = s.charCodeAt(i);
+      if(c === 40) openParen++;
+      else if(c === 41) closeParen++;
+      else if(c === 91) openBrack++;
+      else if(c === 93) closeBrack++;
+    }
+    while(end > 0){
+      const c = s.charCodeAt(end - 1);
+      if(c === 44 || c === 59){ end--; continue; } // ',' ';'
+      if(c === 41 && closeParen > openParen){ closeParen--; end--; continue; } // ')'
+      if(c === 93 && closeBrack > openBrack){ closeBrack--; end--; continue; } // ']'
+      break;
+    }
+    return end === s.length ? s : s.slice(0, end);
+  }
+
+  function qhlIsRawUrl(raw){
+    return QHL_RAW_URL_TEST_RE.test(String(raw == null ? '' : raw).trim());
+  }
+
+  function qhlLinkifyHeaderVal(raw){
+    const s = String(raw == null ? '' : raw);
+    if(!s || s.indexOf('://') < 0) return _esc(s);
+    const re = new RegExp(QHL_RAW_URL_SRC, 'gi');
+    let out = '';
+    let last = 0;
+    let m;
+    while((m = re.exec(s)) !== null){
+      const clean = qhlTrimRawUrl(m[0]);
+      if(!qhlIsRawUrl(clean)) continue;
+      if(m.index > last) out += _esc(s.slice(last, m.index));
+      out += '<span class="qd-cm-tok-link">' + _esc(clean) + '</span>';
+      last = m.index + clean.length;
+      if(clean.length < m[0].length) re.lastIndex = last;
+    }
+    if(last < s.length) out += _esc(s.slice(last));
+    return out;
+  }
 
   function _esc(s){
     if(typeof root.esc === 'function') return root.esc(s);
@@ -170,6 +219,11 @@
     QHL_AUTO_MAX: QHL_AUTO_MAX,
     QHL_LINE_MAX: QHL_LINE_MAX,
     QHL_GIANT_TOKEN_RE: QHL_GIANT_TOKEN_RE,
+    QHL_RAW_URL_SRC: QHL_RAW_URL_SRC,
+    QHL_RAW_URL_HEAD_RE: QHL_RAW_URL_HEAD_RE,
+    qhlTrimRawUrl: qhlTrimRawUrl,
+    qhlIsRawUrl: qhlIsRawUrl,
+    qhlLinkifyHeaderVal: qhlLinkifyHeaderVal,
     qhlGiantToken: qhlGiantToken,
     qhlLineAbnormal: qhlLineAbnormal,
     qhlHasAbnormalLine: qhlHasAbnormalLine,

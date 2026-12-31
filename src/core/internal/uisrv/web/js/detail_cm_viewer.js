@@ -965,9 +965,10 @@
             if(stream.match(/^HTTP\/\d(?:\.\d)?/i)) return 'meta';
             if(stream.match(/^\d{3}(?=\s|$)/)) return 'httpStatus';
             if(stream.match(/^\S+/)){
-              // 请求行路径（紧跟在方法之后、HTTP 版本之前）着色为 string，状态原因短语保留正文色
+              // 请求行完整 URL 走 link 色与头区保持一致，相对路径/host:port 着色为 string，状态原因短语保留正文色
               const cur = stream.current();
-              if(cur.charAt(0) === '/' || cur.indexOf('://') > 0 || cur.indexOf(':') > 0) return 'string';
+              if((window.QHLCore && QHLCore.qhlIsRawUrl) ? QHLCore.qhlIsRawUrl(cur) : /^(?:https?|wss?):\/\/[^/\s<>"']+/i.test(cur)) return 'link';
+              if(cur.charAt(0) === '/' || cur.indexOf(':') > 0) return 'string';
               return null;
             }
             stream.skipToEnd();
@@ -978,7 +979,16 @@
             if(stream.match(/^\s*:/)){ s.hdrDone = true; return 'punctuation'; }
             s.hdrDone = true;
           }
-          if(stream.match(/^https?:\/\/\S+/i)) return 'link';
+          const urlHeadRe = (window.QHLCore && QHLCore.QHL_RAW_URL_HEAD_RE) || /^(?:https?|wss?):\/\/[^\s<>"']+/i;
+          const um = stream.match(urlHeadRe, false);
+          if(um){
+            const cleanUrl = (window.QHLCore && QHLCore.qhlTrimRawUrl) ? QHLCore.qhlTrimRawUrl(um[0]) : um[0];
+            const isUrl = (window.QHLCore && QHLCore.qhlIsRawUrl) ? QHLCore.qhlIsRawUrl(cleanUrl) : true;
+            if(isUrl && cleanUrl.length > 0){
+              stream.pos += cleanUrl.length;
+              return 'link';
+            }
+          }
           stream.next();
           return null;
         }
@@ -1296,7 +1306,9 @@
         let pEnd = pos;
         while(pEnd < line.length && line.charCodeAt(pEnd) !== 32 && line.charCodeAt(pEnd) !== 9) pEnd++;
         const tok = line.slice(pos, pEnd);
-        if(tok.charAt(0) === '/' || tok.indexOf('://') > 0 || tok.indexOf(':') > 0){
+        if((window.QHLCore && QHLCore.qhlIsRawUrl) ? QHLCore.qhlIsRawUrl(tok) : /^(?:https?|wss?):\/\/[^/\s<>"']+/i.test(tok)){
+          _flatPush(bs, start + pos, start + pEnd, 10);
+        } else if(tok.charAt(0) === '/' || tok.indexOf(':') > 0){
           _flatPush(bs, start + pos, start + pEnd, 1);
         }
         let vPos = pEnd;
@@ -1346,11 +1358,15 @@
             _flatPush(bs, col, col + 1, 5);
           }
           const val = src.slice(col + 1, lineEnd);
-          const urlRx = /https?:\/\/\S+/gi;
+          const urlSrc = (window.QHLCore && QHLCore.QHL_RAW_URL_SRC) || '(?:https?|wss?):\\/\\/[^\\s<>"\']+';
+          const urlRx = new RegExp(urlSrc, 'gi');
           let um;
           while((um = urlRx.exec(val)) !== null){
+            const cleanUrl = (window.QHLCore && QHLCore.qhlTrimRawUrl) ? QHLCore.qhlTrimRawUrl(um[0]) : um[0];
+            if(window.QHLCore && QHLCore.qhlIsRawUrl && !QHLCore.qhlIsRawUrl(cleanUrl)) continue;
             const uFrom = col + 1 + um.index;
-            _flatPush(bs, uFrom, uFrom + um[0].length, 10);
+            _flatPush(bs, uFrom, uFrom + cleanUrl.length, 10);
+            if(cleanUrl.length < um[0].length) urlRx.lastIndex = um.index + cleanUrl.length;
           }
         }
       }

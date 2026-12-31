@@ -45,101 +45,12 @@ var EDX = (function(){
   var _cmPythonLang = null;
   var _cmJsoncLang = null;
 
-  // ---------- JSONC 共享纯函数（高亮 / 剥离 / 保留注释美化 / 压缩 / 校验） ----------
+  // ---------- JSONC 共享纯函数（复用 Tier 0 QJSONCore 真源） ----------
   function stripJSONC(src){
-    var raw = String(src == null ? '' : src);
-    if(!raw) return { ok: true, text: '', hadComments: false, hadTrailingComma: false };
-    var offset = 0;
-    if(raw.charCodeAt(0) === 0xFEFF) offset = 1;
-    var s = offset ? raw.slice(offset) : raw;
-    var n = s.length;
-    var parts = [];
-    var inStr = false;
-    var hadComments = false;
-    var line = 1, col = 1;
-    var adv = function(ch){
-      if(ch === '\n'){ line++; col = 1; } else { col++; }
-    };
-    for(var i = 0; i < n; ){
-      var ch = s[i];
-      if(inStr){
-        parts.push(ch);
-        adv(ch);
-        if(ch === '\\' && i + 1 < n){
-          i++;
-          parts.push(s[i]);
-          adv(s[i]);
-          i++;
-          continue;
-        }
-        if(ch === '"') inStr = false;
-        i++;
-        continue;
-      }
-      if(ch === '"'){
-        inStr = true;
-        parts.push(ch);
-        adv(ch);
-        i++;
-        continue;
-      }
-      if(ch === '/' && i + 1 < n && s[i + 1] === '/'){
-        hadComments = true;
-        i += 2; col += 2;
-        while(i < n && s[i] !== '\n' && s[i] !== '\r'){ i++; col++; }
-        continue;
-      }
-      if(ch === '/' && i + 1 < n && s[i + 1] === '*'){
-        hadComments = true;
-        var sl = line, sc = col, sp = i + offset;
-        i += 2; col += 2;
-        var closed = false, hasNl = false;
-        while(i < n){
-          if(s[i] === '*' && i + 1 < n && s[i + 1] === '/'){
-            i += 2; col += 2; closed = true; break;
-          }
-          if(s[i] === '\n') hasNl = true;
-          adv(s[i]);
-          i++;
-        }
-        if(!closed){
-          return { ok: false, unclosed: true, line: sl, col: sc, pos: sp, text: raw, hadComments: true, hadTrailingComma: false };
-        }
-        parts.push(hasNl ? '\n' : ' ');
-        continue;
-      }
-      parts.push(ch);
-      adv(ch);
-      i++;
+    if(window.QJSONCore && typeof QJSONCore.stripJSONC === 'function'){
+      return QJSONCore.stripJSONC(src);
     }
-    var noC = parts.join('');
-    var out = [];
-    var m = noC.length;
-    inStr = false;
-    var hadTrailingComma = false;
-    for(var k = 0; k < m; k++){
-      var c = noC[k];
-      if(inStr){
-        out.push(c);
-        if(c === '\\' && k + 1 < m){ k++; out.push(noC[k]); continue; }
-        if(c === '"') inStr = false;
-        continue;
-      }
-      if(c === '"'){ inStr = true; out.push(c); continue; }
-      if(c === ','){
-        var j = k + 1;
-        while(j < m && (noC[j] === ' ' || noC[j] === '\t' || noC[j] === '\r' || noC[j] === '\n')) j++;
-        if(j < m && (noC[j] === '}' || noC[j] === ']')){
-          hadTrailingComma = true;
-          continue;
-        }
-      }
-      out.push(c);
-    }
-    if(!hadComments && !hadTrailingComma){
-      return { ok: true, text: s, hadComments: false, hadTrailingComma: false };
-    }
-    return { ok: true, text: out.join(''), hadComments: hadComments, hadTrailingComma: hadTrailingComma };
+    return { ok: true, text: String(src == null ? '' : src), hadComments: false, hadTrailingComma: false };
   }
 
   function skipLeadingJSONC(s){
@@ -839,6 +750,32 @@ var EDX = (function(){
     return [field, plugin];
   }
 
+  // drawSelection 将选区底块画在文字层之下，仅改底色会导致语法高亮字在实底上失真，故为可见选区同步挂载反差字色类。
+  function selInkExtensions(){
+    var Q = core();
+    if(!Q || !Q.ViewPlugin || !Q.Decoration) return [];
+    function SelInkPlugin(view){ this.deco = buildSelDeco(view); }
+    SelInkPlugin.prototype.update = function(u){
+      if(u.selectionSet || u.docChanged || u.viewportChanged) this.deco = buildSelDeco(u.view);
+    };
+    function buildSelDeco(view){
+      var ranges = view.state.selection.ranges;
+      var marks = [];
+      var vis = view.visibleRanges || [];
+      for(var i = 0; i < ranges.length; i++){
+        var r = ranges[i];
+        if(r.empty) continue;
+        for(var v = 0; v < vis.length; v++){
+          var from = Math.max(r.from, vis[v].from);
+          var to = Math.min(r.to, vis[v].to);
+          if(to > from) marks.push(Q.Decoration.mark({ class: 'edx-sel-ink' }).range(from, to));
+        }
+      }
+      return marks.length ? Q.Decoration.set(marks, true) : Q.Decoration.none;
+    }
+    return [Q.ViewPlugin.fromClass(SelInkPlugin, { decorations: function(v){ return v.deco; } })];
+  }
+
   // ---------- 面板定位 ----------
   function rectOf(st){
     if(st.h && st.h.view) return st.h.view.dom.getBoundingClientRect();
@@ -1006,60 +943,19 @@ var EDX = (function(){
     return sniff(head);                            // 'json' / 'xml' / 'text'
   }
 
-  // 剥 BOM / 反 XSSI 前缀。offset = 被剥掉的字符数，用来把 JSON.parse 的 position
-  // 换算回**编辑器原文**偏移（不换算的话报错光标会差几个字）。
+  // 剥 BOM / 反 XSSI 前缀、报错行列换算与大数字风险扫描均复用 QJSONCore 真源。
   function stripJsonPrefix(s){
-    var raw = String(s || ''), i = 0;
-    if(raw.charCodeAt(0) === 0xFEFF) i = 1;
-    var rest = raw.slice(i);
-    var m = rest.match(/^\s*(?:\)\]\}'\s*|for\s*\(\s*;\s*;\s*\)\s*;|while\s*\(\s*1\s*\)\s*;)/);
-    if(m) i += m[0].length;
-    return { text: raw.slice(i), offset: i };
+    if(window.QJSONCore && typeof QJSONCore.stripPrefix === 'function'){
+      return QJSONCore.stripPrefix(s);
+    }
+    return { text: String(s || ''), offset: 0 };
   }
 
-  // JSON.parse 报错 ⇒ 行列。不同 WebView2 / V8 给的字段不一样（position 或 line+column），
-  // 统一自己数一遍，保证「第 X 行第 Y 列」在任何版本上都指同一个字符。
   function jsonErrPos(text, e){
-    var msg = String((e && e.message) || QI18N.t('ex.json_syntax_err'));
-    var pos = -1, m = /position\s+(\d+)/i.exec(msg);
-    if(m) pos = Number(m[1]);
-    else {
-      var ml = /line\s+(\d+)\s+column\s+(\d+)/i.exec(msg);
-      if(ml){
-        var ln = Math.max(1, Number(ml[1])), col = Math.max(1, Number(ml[2])), p = 0, cur = 1;
-        while(cur < ln && p < text.length){ if(text[p] === '\n') cur++; p++; }
-        pos = p + col - 1;
-      }
+    if(window.QJSONCore && typeof QJSONCore.errPos === 'function'){
+      return QJSONCore.errPos(text, e);
     }
-    if(!(pos >= 0)) pos = 0;
-    if(pos > text.length) pos = text.length;
-    var line = 1, lineStart = 0;
-    for(var i = 0; i < pos; i++){ if(text[i] === '\n'){ line++; lineStart = i + 1; } }
-    return { pos: pos, line: line, column: pos - lineStart + 1,
-             msg: msg.replace(/\s*\(line\s+\d+\s+column\s+\d+\)\s*$/i, '').trim() };
-  }
-
-  // 扫描字符串外的**数字 token**：>=16 位整数或 >=3 位指数 ⇒ 重排会丢精度。
-  function jsonNumberRisk(text){
-    var s = String(text || ''), i = 0, n = s.length, inStr = false;
-    while(i < n){
-      var c = s[i];
-      if(inStr){
-        if(c === '\\'){ i += 2; continue; }
-        if(c === '"') inStr = false;
-        i++; continue;
-      }
-      if(c === '"'){ inStr = true; i++; continue; }
-      if(c === '-' || (c >= '0' && c <= '9')){
-        var j = i;
-        while(j < n && /[-+0-9.eE]/.test(s[j])) j++;
-        var tok = s.slice(i, j);
-        if(/^-?\d{16,}$/.test(tok) || /^[-+]?\d*\.?\d+[eE][-+]?\d{3,}$/.test(tok)) return tok.slice(0, 24);
-        i = j; continue;
-      }
-      i++;
-    }
-    return '';
+    return { pos: 0, line: 1, column: 1, msg: String((e && e.message) || QI18N.t('ex.json_syntax_err')) };
   }
 
   // 把光标/选区挪到出错字符（并滚动到可见），让「定位」真的落到编辑器里。
@@ -1134,20 +1030,32 @@ var EDX = (function(){
       if(stripped.hadComments) toast(QI18N.t('ex.minified_stripped_comments'));
       return;
     }
-    // ：美化/压缩是 parse→stringify（重排 token，不是只重排空白），会**静默改值**：
-    // {"id":1234567890123456789} → …800、1e400 → null。这是要重发出去的请求体 ⇒ 先拦。
+    // 标准 JSON / 剥除注释后的 JSONC 统一走 QJSONCore 无损格式化，保留 >=16 位大整数与超大指数原始字面量。
     var parseSrc = hasJsoncSyntax ? stripped.text : pre.text;
-    var risky = jsonNumberRisk(parseSrc);
-    if(risky){ toast(QI18N.t('ex.risky_number', { val: risky })); return; }
-    try{ obj = JSON.parse(parseSrc); }
-    catch(e){
-      var p = jsonErrPos(parseSrc, e);
-      var at = Math.min(v.length, p.pos + pre.offset);
-      selectRange(st, at, Math.min(v.length, at + 1));
-      toast(QI18N.t('ex.json_fmt_err', { line: p.line, col: p.column, msg: p.msg }));
-      return;
+    var out = '';
+    if(window.QJSONCore && typeof QJSONCore.format === 'function'){
+      var qRes = (kind === 'min')
+        ? QJSONCore.minify(parseSrc, { stripPrefix: false })
+        : QJSONCore.format(parseSrc, { indent: '  ', stripPrefix: false });
+      if(!qRes.ok){
+        var qe = qRes.error || { pos: 0, line: 1, column: 1, msg: QI18N.t('ex.json_syntax_err') };
+        var qAt = Math.min(v.length, qe.pos + pre.offset);
+        selectRange(st, qAt, Math.min(v.length, qAt + 1));
+        toast(QI18N.t('ex.json_fmt_err', { line: qe.line, col: qe.column, msg: qe.msg }));
+        return;
+      }
+      out = qRes.text;
+    } else {
+      try{ obj = JSON.parse(parseSrc); }
+      catch(e){
+        var p = jsonErrPos(parseSrc, e);
+        var at = Math.min(v.length, p.pos + pre.offset);
+        selectRange(st, at, Math.min(v.length, at + 1));
+        toast(QI18N.t('ex.json_fmt_err', { line: p.line, col: p.column, msg: p.msg }));
+        return;
+      }
+      out = (kind === 'min') ? JSON.stringify(obj) : JSON.stringify(obj, null, 2);
     }
-    var out = (kind === 'min') ? JSON.stringify(obj) : JSON.stringify(obj, null, 2);
     if(out == null) return;
     if(out === v){ toast(kind === 'min' ? QI18N.t('ex.already_minified') : QI18N.t('ex.already_pretty')); return; }
     if(!applyText(st, 0, v.length, out)) return;
@@ -1380,10 +1288,10 @@ var EDX = (function(){
       '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 8px' },
       '.cm-activeLine': { backgroundColor: 'transparent' },
       '.cm-activeLineGutter': { backgroundColor: 'transparent' },
-      '.cm-selectionBackground': { backgroundColor: 'var(--accent-a15) !important' },
-      '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--accent-a15) !important' },
-      '.edx-hit': { backgroundColor: 'var(--accent-a15)', borderRadius: '2px' },
-      '.edx-hit.cur': { boxShadow: 'inset 0 0 0 1px var(--accent)' }
+      '.cm-selectionBackground': { backgroundColor: 'var(--text-sel-bg) !important' },
+      '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--text-sel-bg) !important' },
+      '.edx-hit': { backgroundColor: 'var(--find-hit-bg)', color: 'var(--find-hit-ink)', borderRadius: '2px' },
+      '.edx-hit.cur': { backgroundColor: 'var(--find-hit-cur-bg)', color: 'var(--find-hit-cur-ink)', boxShadow: 'inset 0 0 0 1.5px var(--accent)' }
     }, { dark: useDark });
   }
 
@@ -1509,6 +1417,7 @@ var EDX = (function(){
             }
           }),
           hitExtensions(),
+          selInkExtensions(),
           getHighlightExt(Qc),
           themeC.of(mkTheme(t, isDarkNow()))
         ]
@@ -1662,8 +1571,8 @@ var EDX = (function(){
 
     var bar = q1(opts.acts);
     if(bar){
-      var bMin = el('button', 'edx-act re-link', QI18N.t('ex.minify')); bMin.type = 'button';
-      var bMax = el('button', 'edx-act re-link', QI18N.t('ex.pretty')); bMax.type = 'button';
+      var bMin = el('button', 'btn sm edx-act', QI18N.t('ex.minify')); bMin.type = 'button';
+      var bMax = el('button', 'btn sm edx-act', QI18N.t('ex.pretty')); bMax.type = 'button';
       bMin.addEventListener('click', function(){ transform(st, 'min'); });
       bMax.addEventListener('click', function(){ transform(st, 'max'); });
       bar.appendChild(bMin); bar.appendChild(bMax);

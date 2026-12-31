@@ -487,7 +487,7 @@ async function rwSaveConfig(){
     });
     // （需求3）：总开关的变更也要广播
     // —— syncRules 只覆盖单条规则，总开关走的是这里。
-    if(r.ok && typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    if(r.ok && typeof signalCrossWindowSync === 'function') signalCrossWindowSync('rewrite');
     return r.ok;
   }catch(e){ return false; }
 }
@@ -1737,7 +1737,7 @@ async function syncRules(){
       body: JSON.stringify(state.rules)
     });
     if(!r.ok){ toast(QI18N.t('rl.save_fail_http', { status: r.status })); return false; }
-    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+    if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('rewrite');
     return true;
   }catch(e){ toast(QI18N.t('rl.save_fail_msg', { msg: (e && e.message ? e.message : e) })); return false; }
 }

@@ -25,10 +25,14 @@ async function openSettingsWindowIfSupported(){
 }
 
 // signalCrossWindowSync 写一个同步信号，让同一用户目录下的其它窗口（主窗口）
-// 通过 storage 事件收到通知并刷新界面。
+// 通过 storage 事件收到通知并按 domain 定向刷新界面，避免每次单域保存都触发主窗 8 接口全量拉取。
 // storage 事件不会在写入方本窗口触发 —— 正是需要的行为。
-function signalCrossWindowSync(){
-  try{ localStorage.setItem(SYNC_KEY, Date.now() + ':' + Math.random().toString(36).slice(2, 8)); }catch(e){}
+function signalCrossWindowSync(domain){
+  try{
+    const dom = typeof domain === 'string' ? domain.trim().toLowerCase() : '';
+    const token = Date.now() + ':' + Math.random().toString(36).slice(2, 8) + (dom ? ('|' + dom) : '');
+    localStorage.setItem(SYNC_KEY, token);
+  }catch(e){}
 }
 
 // refreshUIFromServer 重新拉取内核配置并刷新界面（供跨窗口同步与 SSE 配置事件使用）。
@@ -36,6 +40,19 @@ function signalCrossWindowSync(){
 let _refreshUIInFlight = null;
 let _refreshUIPendingFull = false;
 let _refreshUIPendingDomains = new Set();
+const _lastDomainRefreshAt = new Map();
+
+function _applyProxyConfigSnapshot(cfg){
+  if(!cfg) return;
+  const actual = typeof cfg.systemProxyActual === 'boolean' ? cfg.systemProxyActual : !!(cfg.config || cfg).systemProxy;
+  const c = cfg.config || cfg;
+  if(typeof _menuCfg !== 'undefined' && _menuCfg) _menuCfg = Object.assign({}, _menuCfg, c);
+  if(typeof applyConfigLimits === 'function') applyConfigLimits(c);
+  if(typeof updateCaptureUI === 'function') updateCaptureUI(c.capturing === true, c.listenIP + ':' + c.port);
+  sysProxyOn = !!actual;
+  if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(cfg);
+  if(typeof loadLayoutFromServer === 'function') loadLayoutFromServer(c);
+}
 
 async function _runRefreshUIPass(isFull, domains){
   const fetchJson = (url, init) => coreFetch(CORE + url, init)
@@ -43,9 +60,19 @@ async function _runRefreshUIPass(isFull, domains){
     .catch(() => null);
 
   if(!isFull && domains && domains.size > 0){
+    const nowTs = Date.now();
+    domains.forEach(d => _lastDomainRefreshAt.set(d, nowTs));
+    if(domains.has('persist_error')){
+      if(typeof toast === 'function') toast(t('settings.save_failed'));
+    }
     const tasks = [];
     let syncRwMenu = false;
     let syncBpMenu = false;
+    if(domains.has('proxy_config')){
+      tasks.push(fetchJson('/api/proxy/config', { cache:'no-store' }).then(cfg => {
+        _applyProxyConfigSnapshot(cfg);
+      }));
+    }
     if(domains.has('rewrite')){
       syncRwMenu = true;
       if(typeof rwReloadAll === 'function'){
@@ -77,7 +104,7 @@ async function _runRefreshUIPass(isFull, domains){
         tasks.push(syncMainAutoBypassStatus({ notify: true }).catch(() => {}));
       }
     }
-    if(domains.has('upstream')){
+    if(domains.has('upstream') && !domains.has('proxy_config')){
       tasks.push(fetchJson('/api/upstream/status', { cache:'no-store' }).then(upj => {
         if(upj && upj.ok !== false && typeof applyUpstreamFromCfg === 'function'){
           applyUpstreamFromCfg(upj);
@@ -88,7 +115,7 @@ async function _runRefreshUIPass(isFull, domains){
     if(syncRwMenu && typeof rwCtxSyncDOM === 'function') rwCtxSyncDOM();
     if(syncBpMenu && typeof bpCtxSyncDOM === 'function') bpCtxSyncDOM();
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
-    if(domains.has('upstream') && typeof scheduleMacMenuStateSync === 'function') scheduleMacMenuStateSync();
+    if((domains.has('upstream') || domains.has('proxy_config')) && typeof scheduleMacMenuStateSync === 'function') scheduleMacMenuStateSync();
     return;
   }
 
@@ -219,9 +246,26 @@ function bindCrossWindowSync(){
         }
         return;
       }
-      if(e.key === SYNC_KEY || e.key === COL_STORE_KEY ||
-         e.key === DETAILGEOM_KEY || e.key === DETSPLIT_KEY){
+      if(e.key === SYNC_KEY){
+        const raw = String(e.newValue || '');
+        const sep = raw.indexOf('|');
+        if(sep > 0){
+          const dom = raw.slice(sep + 1).trim().toLowerCase();
+          if(dom){
+            // SSE 已在短时间内触发同域定向刷新时直接去重，避免重复发起网络请求。
+            const lastAt = _lastDomainRefreshAt.get(dom) || 0;
+            if(Date.now() - lastAt >= 500){
+              refreshUIFromServer({ domains: [dom] });
+            }
+            return;
+          }
+        }
         refreshUIFromServer();
+        return;
+      }
+      if(e.key === COL_STORE_KEY ||
+         e.key === DETAILGEOM_KEY || e.key === DETSPLIT_KEY){
+        refreshUIFromServer({ domains: ['proxy_config'] });
       }
     }catch(err){}
   });

@@ -46,6 +46,7 @@
   function detectPreviewKind(side, f){
     if(!f) return '';
     const isReq = side === 'req';
+    if(isReq && !hasPreviewPayload('req', f)) return '';
     const ct = String(isReq
       ? (f.reqContentType || (typeof headerVal === 'function' ? headerVal(f.reqHeaders, 'content-type') : '') || '')
       : (f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '')
@@ -55,7 +56,8 @@
     let h0 = 0;
     while(h0 < body.length && body.charCodeAt(h0) <= 32) h0++;
     const head = body.slice(h0, h0 + 260).toLowerCase();
-    const ext = previewExtOf(f);
+    // 请求 URL 后缀表示目标资源（响应体），不能用于推断客户端请求体格式。
+    const ext = isReq ? '' : previewExtOf(f);
 
     if(sniff === 'svg' || /image\/svg\+xml/.test(ct) || ext === '.svg' || head.startsWith('<svg') || (/^<\?xml/.test(head) && head.includes('<svg'))){
       return 'svg';
@@ -88,7 +90,8 @@
   function hasPreviewPayload(side, f){
     if(!f) return false;
     if(side === 'req'){
-      return !!(f.reqBody || f._reqBytes || f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile || f.reqBodySize > 0 || f.reqSize > 0);
+      // ReqSize 含请求头字节数，不能作为是否存在请求体的判据。
+      return !!(f.reqBody || (f._reqBytes && f._reqBytes.length) || f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile || Number(f.reqBodySize || 0) > 0);
     }
     if(f.pending) return false;
     return !!(f.respBody || f._respBytes || f.respBodyBase64 || f.respBodyFile || f.respBodySize > 0 || f.respSize > 0);
@@ -913,7 +916,7 @@
     const streamUrl = o.useBlobOnly
       ? previewFallbackBlobUrl(scope, f, ct)
       : ((hasSpool || (f.id && hasMemBytes)) ? previewStreamUrl(side, f) : previewFallbackBlobUrl(scope, f, ct));
-    const sizeText = fmtBytesCompact(isReq ? (f.reqBodySize || f.reqSize) : (f.respBodySize || f.respSize));
+    const sizeText = fmtBytesCompact(isReq ? (f.reqBodySize || (f.reqBody ? f.reqBody.length : 0)) : (f.respBodySize || f.respSize));
     const triggerSave = () => {
       if(typeof o.onSave === 'function') o.onSave();
       else $id(isReq ? 'reqDown' : 'respDown')?.click();

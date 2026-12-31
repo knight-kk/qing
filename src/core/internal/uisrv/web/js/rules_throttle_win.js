@@ -361,10 +361,11 @@ function thOpenDlg(i){
   const nm = document.getElementById('thName');
   if(nm) nm.focus();
 }
-// 通配符开关的文案（与重写规则编辑器 syncWildText 同款）。
+// 通配符复选框保持定长标签，避免切换导致行宽抖动，详述写入悬停提示。
 function thSyncWildText(){
-  const b = document.getElementById('thWildcard'), t = document.getElementById('thWildText');
-  if(t) t.textContent = (b && !b.checked) ? QI18N.t('fcp.wildcard_off') : QI18N.t('sc.wildcard_on');
+  const b = document.getElementById('thWildcard'), t = document.getElementById('thWildText'), w = document.getElementById('thWildRow');
+  if(t) t.textContent = QI18N.t('fcp.wildcard_lbl');
+  if(w) w.setAttribute('data-tip', QI18N.t((b && !b.checked) ? 'fcp.wildcard_off' : 'sc.wildcard_on'));
 }
 function thDlgSync(p){
   const mode = document.getElementById('thMode').value;

@@ -85,8 +85,10 @@
   transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter);
 }
 .rest-dbg-btn:hover{background:var(--hover);color:var(--fg)}
-.rest-dbg-btn.on{color:var(--accent-text);background:var(--accent-a15);border-color:var(--accent)}
-.rest-dbg-btn:active{background:var(--btn-press);color:var(--fg)}
+.rest-dbg-btn:not(.on):active{background:var(--btn-press);color:var(--fg)}
+.rest-dbg-btn.on{color:var(--btn-sel-fg);background:var(--btn-sel-bg);border-color:var(--btn-sel-bd)}
+.rest-dbg-btn.on:hover{color:var(--btn-sel-fg);background:var(--btn-sel-bg-hover);border-color:var(--btn-sel-bd)}
+.rest-dbg-btn.on:active{color:var(--btn-sel-fg);background:var(--btn-sel-bg-active);border-color:var(--btn-sel-bd)}
 
 .rest-send-grp{
   display:inline-flex;align-items:stretch;flex:0 0 auto;border-radius:var(--r-sm);overflow:hidden;
@@ -279,7 +281,8 @@
 .rest-mode-pill:hover{color:var(--fg);background:var(--hover)}
 .rest-mode-pill.active{border-color:var(--btn-sel-bd);background:var(--btn-sel-bg);color:var(--btn-sel-fg);font-weight:400}
 .rest-mode-pill.active:hover{border-color:var(--btn-sel-bd);background:var(--btn-sel-bg-hover);color:var(--btn-sel-fg)}
-.rest-mode-pill:active{color:var(--fg);background:var(--btn-press)}
+.rest-mode-pill.active:active{border-color:var(--btn-sel-bd);background:var(--btn-sel-bg-active);color:var(--btn-sel-fg)}
+.rest-mode-pill:not(.active):active{color:var(--fg);background:var(--btn-press)}
 .rest-cm-wrap{flex:1;min-height:140px;display:flex;flex-direction:column;position:relative}
 .rest-cm-wrap .edx-head{padding:4px 10px;border-bottom:1px solid var(--line);background:var(--bg2);display:flex;align-items:center;gap:8px}
 .rest-cm-wrap textarea{flex:1;width:100%;min-height:120px}
@@ -358,8 +361,11 @@
 }
 .rest-resp-view.raw-pre{white-space:pre-wrap;word-break:break-all;font-family:var(--font-mono);font-size:var(--fs-2);-webkit-user-select:text;user-select:text}
 .rest-resp-view.nowrap{white-space:pre;word-break:normal}
-.rest-find-hit{background:var(--hit-match);border-radius:2px;color:inherit}
-.rest-find-hit.cur{background:var(--accent);color:var(--accent-ink)}
+.rest-find-hit{background:var(--find-hit-bg);border-radius:2px;color:var(--find-hit-ink)}
+.rest-find-hit *{color:inherit}
+.rest-find-hit.cur{background:var(--find-hit-cur-bg);color:var(--find-hit-cur-ink);outline:1.5px solid var(--accent)}
+.rest-find-hit::selection,.rest-find-hit *::selection{background:var(--find-hit-sel-bg);color:var(--find-hit-sel-ink)}
+.rest-find-hit.cur::selection,.rest-find-hit.cur *::selection{background:var(--text-sel-bg);color:var(--text-sel-ink)}
 
 /* 响应区纯数据区可复制白名单（禁止挂在含工具栏/列头/页签的外壳容器上） */
 #restRespBody :is(

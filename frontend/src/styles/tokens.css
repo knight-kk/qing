@@ -57,10 +57,12 @@
     /* 全站统一可选择按钮 / 工具栏开关 / 中性高对比分段令牌 */
     --btn-sel-bg:var(--accent-a15);
     --btn-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --btn-sel-bd:var(--accent);
     --btn-sel-fg:var(--accent-text);
     --btn-icon-sel-bg:var(--accent-a15);
     --btn-icon-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-icon-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --qseg-subtle-track:#141416;
     --qseg-subtle-track-bd:color-mix(in srgb, white 11%, transparent);
     --qseg-subtle-track-sh:inset 0 1px 2px rgba(0,0,0,.18);
@@ -121,7 +123,7 @@
     /* 语义浅底/描边（横幅、状态徽标、高亮脉冲）与通用预览/吸顶辅助令牌 */
     --warn-bg:rgba(227,144,47,.12); --warn-bg-strong:rgba(227,144,47,.18); --warn-bd:rgba(227,144,47,.42);
     --ok-bg:rgba(63,185,80,.12); --ok-bg-strong:rgba(63,185,80,.28); --ok-bd:rgba(63,185,80,.42);
-    --err-bg:rgba(248,81,73,.14); --err-bd:rgba(248,81,73,.42);
+    --err-bg:rgba(248,81,73,.14); --err-bg-strong:rgba(248,81,73,.22); --err-bd:rgba(248,81,73,.42);
     --info-bg:rgba(90,160,255,.16);
     --badge-on-accent-fg:#ffffff;
     --hit-match:var(--hitbg);
@@ -265,10 +267,12 @@
     --btn-ring-inset:inset 0 0 0 1.5px var(--accent);
     --btn-sel-bg:var(--accent-a15);
     --btn-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --btn-sel-bd:var(--accent);
     --btn-sel-fg:var(--accent-text);
     --btn-icon-sel-bg:var(--accent-a15);
     --btn-icon-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-icon-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --qseg-subtle-track:#e4e6eb;
     --qseg-subtle-track-bd:rgba(15,23,42,.12);
     --qseg-subtle-track-sh:inset 0 1px 2px rgba(15,23,42,.08);
@@ -313,7 +317,7 @@
     --danger-hover-bg:rgba(207,34,46,.10);
     --warn-bg:rgba(188,76,0,.08); --warn-bg-strong:rgba(188,76,0,.13); --warn-bd:rgba(188,76,0,.28);
     --ok-bg:rgba(63,185,80,.10); --ok-bg-strong:rgba(63,185,80,.24); --ok-bd:rgba(63,185,80,.38);
-    --err-bg:rgba(207,34,46,.10); --err-bd:rgba(207,34,46,.35);
+    --err-bg:rgba(207,34,46,.10); --err-bg-strong:rgba(207,34,46,.18); --err-bd:rgba(207,34,46,.35);
     --info-bg:rgba(59,130,246,.12);
     --hit-match:var(--hitbg);
     --ws-bubble-down-bg:#f7f7f7; --ws-bubble-up-bg:#f3f3f3;

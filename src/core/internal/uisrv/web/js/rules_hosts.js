@@ -208,7 +208,7 @@
       if(raw){ try{ j = JSON.parse(raw); }catch(e){} }
       if(r.ok){
         if(j && typeof j === 'object') applyConfigPayload(j);
-        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('hosts');
         return { ok: true, msg: '' };
       }
       const msg = (j && (j.error || j.message)) || String(raw || '').trim().slice(0, 200) || ('HTTP ' + r.status);

@@ -50,10 +50,12 @@
     /* 全站统一可选择按钮 / 工具栏开关 / 中性高对比分段令牌 */
     --btn-sel-bg:var(--accent-a15);
     --btn-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --btn-sel-bd:var(--accent);
     --btn-sel-fg:var(--accent-text);
     --btn-icon-sel-bg:var(--accent-a15);
     --btn-icon-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-icon-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --qseg-subtle-track:#141416;
     --qseg-subtle-track-bd:color-mix(in srgb, white 11%, transparent);
     --qseg-subtle-track-sh:inset 0 1px 2px rgba(0,0,0,.18);
@@ -113,7 +115,7 @@
     /* 语义浅底/描边（横幅、状态徽标、高亮脉冲）与通用预览/吸顶辅助令牌 */
     --warn-bg:rgba(227,144,47,.12); --warn-bg-strong:rgba(227,144,47,.18); --warn-bd:rgba(227,144,47,.42);
     --ok-bg:rgba(63,185,80,.12); --ok-bg-strong:rgba(63,185,80,.28); --ok-bd:rgba(63,185,80,.42);
-    --err-bg:rgba(248,81,73,.14); --err-bd:rgba(248,81,73,.42);
+    --err-bg:rgba(248,81,73,.14); --err-bg-strong:rgba(248,81,73,.22); --err-bd:rgba(248,81,73,.42);
     --info-bg:rgba(90,160,255,.16);
     --badge-on-accent-fg:#ffffff;
     --hit-match:var(--hitbg);
@@ -171,6 +173,15 @@
     --tbl-sel-bg:var(--list-sel-solid); --tbl-sel-press:var(--list-sel-solid-press);
     --tbl-sel-ink:var(--list-sel-solid-ink); --tbl-sel-ink-muted:var(--list-sel-solid-ink-muted);
     --tbl-sel-line:var(--list-sel-line); --tbl-sel-bar:none; --tbl-sel-fw:350;
+    /* 全站文本选区与搜索命中语义令牌（对齐调试列表聚焦选中态；保留 --sel / --hitbg 供气泡、页签及主列表命中行使用） */
+    --text-sel-bg:var(--list-sel-solid); --text-sel-ink:var(--list-sel-solid-ink);
+    --text-sel-soft-bg:color-mix(in srgb, var(--list-sel-solid) 42%, transparent);
+    --find-hit-bg:var(--list-sel-solid); --find-hit-ink:var(--list-sel-solid-ink);
+    --find-hit-cur-bg:var(--list-sel-solid-ink); --find-hit-cur-ink:var(--list-sel-solid);
+    --find-hit-sel-bg:var(--list-sel-solid-ink); --find-hit-sel-ink:var(--list-sel-solid);
+    --sel-match-bg:color-mix(in srgb, var(--accent) 18%, transparent);
+    --sel-match-bd:color-mix(in srgb, var(--accent) 52%, transparent);
+    --re-hl-bg:color-mix(in srgb, var(--list-sel-solid) 32%, transparent);
     /* 全站唯一拖拽排序视觉令牌（手柄 / 拖拽态 / 落点指示线，后续拖拽列表统一复用） */
     --qdrag-grip-fg:var(--fg3); --qdrag-grip-fg-hover:var(--fg); --qdrag-grip-fg-active:var(--accent-text);
     --qdrag-grip-bg-hover:rgba(255,255,255,.07); --qdrag-grip-bg-active:var(--accent-a15);
@@ -260,10 +271,12 @@
     --btn-ring-inset:inset 0 0 0 1.5px var(--accent);
     --btn-sel-bg:var(--accent-a15);
     --btn-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --btn-sel-bd:var(--accent);
     --btn-sel-fg:var(--accent-text);
     --btn-icon-sel-bg:var(--accent-a15);
     --btn-icon-sel-bg-hover:color-mix(in srgb, var(--accent) 22%, transparent);
+    --btn-icon-sel-bg-active:color-mix(in srgb, var(--accent) 28%, transparent);
     --qseg-subtle-track:#e4e6eb;
     --qseg-subtle-track-bd:rgba(15,23,42,.12);
     --qseg-subtle-track-sh:inset 0 1px 2px rgba(15,23,42,.08);
@@ -311,7 +324,7 @@
     --danger-hover-bg:rgba(207,34,46,.10);
     --warn-bg:rgba(188,76,0,.08); --warn-bg-strong:rgba(188,76,0,.13); --warn-bd:rgba(188,76,0,.28);
     --ok-bg:rgba(63,185,80,.10); --ok-bg-strong:rgba(63,185,80,.24); --ok-bd:rgba(63,185,80,.38);
-    --err-bg:rgba(207,34,46,.10); --err-bd:rgba(207,34,46,.35);
+    --err-bg:rgba(207,34,46,.10); --err-bg-strong:rgba(207,34,46,.18); --err-bd:rgba(207,34,46,.35);
     --info-bg:rgba(59,130,246,.12);
     --hit-match:var(--hitbg);
     --ws-bubble-down-bg:#f7f7f7; --ws-bubble-up-bg:#f3f3f3;

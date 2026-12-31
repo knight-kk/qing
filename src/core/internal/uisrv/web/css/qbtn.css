@@ -1,12 +1,13 @@
 /* ============================================================
-   统一按钮系统唯一真源（SSOT）
+   统一按钮系统唯一真源（SSOT，标注见 docs/ui/UI-基础控件与动效规范.md）
    双基类契约：
-   1) .btn   —— 实体 / 幽灵文字按钮（默认 28px，.sm 24px；修饰符 .primary / .danger / .ghost）
-   2) .qicon —— 纯图标 / 关闭 / 更多按钮（默认 28×28，.sm 24×24；顶栏 .tb-group .qicon 保留 32×32 特化）
+   1) .btn   —— 实体 / 幽灵文字按钮（默认 28px，.sm 24px；修饰符 .primary / .danger / .ghost / .on）
+   2) .qicon —— 纯图标 / 关闭 / 更多按钮（默认 28×28，.sm 24×24；顶栏 .tb-group .qicon 保留 32×32 特化；状态 .active / .on / .warn / .err）
    红线：
    - 禁在 qbtn.css 与 tokens.css 之外另引 --btn-bg* / --btn-pri-bg* / --btn-glass-bg* 造按钮。
    - :hover / :active 禁 filter、禁 scale、禁 display 切换，仅过渡颜色/边框/阴影。
    - .btn.danger 默认态与普通 .btn 一致，仅悬停/按压态呈现危险红反馈。
+   - 高亮态按钮悬停/按压统一走同色系浅底微加深并锁定前景色，严禁回退中性灰。
    ============================================================ */
 
 /* ---------- 1. .btn 基类与修饰符 ---------- */
@@ -28,8 +29,19 @@
 .btn:not(:disabled):not([aria-disabled="true"]):hover{
   background:var(--btn-bg-hover);border-color:var(--btn-bd-hover);box-shadow:var(--btn-sh-hover);color:var(--fg);
 }
-.btn:not(.primary):not(.ghost):not(.danger):not(:disabled):not([aria-disabled="true"]):active{
+.btn:not(.primary):not(.ghost):not(.danger):not(.on):not(:disabled):not([aria-disabled="true"]):active{
   background:var(--btn-bg-active);box-shadow:var(--btn-sh-active);
+}
+
+/* 选中 / 开启态（全站开关按钮唯一真源，悬停与按压保持高亮色不掉灰） */
+.btn.on{
+  background:var(--btn-sel-bg);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg);box-shadow:none;
+}
+.btn.on:not(:disabled):not([aria-disabled="true"]):hover{
+  background:var(--btn-sel-bg-hover);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg);box-shadow:none;
+}
+.btn.on:not(:disabled):not([aria-disabled="true"]):active{
+  background:var(--btn-sel-bg-active);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg);box-shadow:none;
 }
 
 /* 主操作 */
@@ -93,29 +105,35 @@
 .qicon:not(:disabled):not([aria-disabled="true"]):active{background:var(--btn-press);color:var(--fg)}
 .qicon:disabled,.qicon[aria-disabled="true"]{opacity:.4;cursor:not-allowed}
 
+/* 高亮图标态（同色系极轻透底：常态保持透明克制，悬停/按压铺同色浅底并锁定图标高亮色） */
 .qicon.active{color:var(--accent-text)}
+.qicon.active:not(:disabled):not([aria-disabled="true"]):hover{color:var(--accent-text);background:var(--accent-a10)}
+.qicon.active:not(:disabled):not([aria-disabled="true"]):active{color:var(--accent-text);background:var(--btn-icon-sel-bg-hover)}
 .qicon.on{color:var(--green-icon)}
-.qicon.on:not(:disabled):not([aria-disabled="true"]):hover{color:var(--green-icon);background:var(--hover)}
+.qicon.on:not(:disabled):not([aria-disabled="true"]):hover{color:var(--green-icon);background:var(--ok-bg)}
+.qicon.on:not(:disabled):not([aria-disabled="true"]):active{color:var(--green-icon);background:var(--ok-bg-strong)}
 .qicon.warn{color:var(--orange)}
-.qicon.warn:not(:disabled):not([aria-disabled="true"]):hover{color:var(--orange);background:var(--hover)}
+.qicon.warn:not(:disabled):not([aria-disabled="true"]):hover{color:var(--orange);background:var(--warn-bg)}
+.qicon.warn:not(:disabled):not([aria-disabled="true"]):active{color:var(--orange);background:var(--warn-bg-strong)}
 .qicon.err{color:var(--red)}
-.qicon.err:not(:disabled):not([aria-disabled="true"]):hover{color:var(--red);background:var(--hover)}
+.qicon.err:not(:disabled):not([aria-disabled="true"]):hover{color:var(--red);background:var(--err-bg)}
+.qicon.err:not(:disabled):not([aria-disabled="true"]):active{color:var(--red);background:var(--err-bg-strong)}
 
 /* ---------- 3. 贴盒内嵌焦点环 ---------- */
 :where(.btn,.qicon):focus-visible{outline:none;box-shadow:var(--btn-ring-inset)}
 
-/* ---------- 4. 玻璃浮层内 .btn 透明质感（从 qdlg.css 收口） ---------- */
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost){
+/* ---------- 4. 玻璃浮层内 .btn 透明质感（:where 降权防含 ID 容器压垮 .btn.on 等语义变体） ---------- */
+:where(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(.on){
   background:var(--btn-glass-bg);
   border-color:var(--btn-glass-bd);
   box-shadow:var(--btn-glass-sh);
 }
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):hover{
+:where(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(.on):not(:disabled):not([aria-disabled="true"]):hover{
   background:var(--btn-glass-bg-hover);
   border-color:var(--btn-glass-bd-hover);
   box-shadow:var(--btn-glass-sh-hover);
 }
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):active{
+:where(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(.on):not(:disabled):not([aria-disabled="true"]):active{
   background:var(--btn-glass-bg-active);
   box-shadow:var(--btn-glass-sh-active);
 }

@@ -91,7 +91,7 @@ body.aiwin .ai-top{gap:8px;padding:0 10px 0 12px}
 
 /* 聊天区：居中 820；助手正文无气泡 */
 body.aiwin #aiChat{flex:1;min-height:0;overflow:auto;padding:20px max(16px,calc((100% - 820px)/2)) 28px;display:flex;flex-direction:column;gap:16px}
-body.aiwin #aiChat ::selection{background:var(--ai-sel-bg);color:inherit}
+body.aiwin #aiChat ::selection{background:var(--text-sel-bg);color:var(--text-sel-ink)}
 body.aiwin .ai-conv-stage{display:flex;flex-direction:column;gap:16px;min-width:0;width:100%}
 body.aiwin .ai-conv-stage:empty{display:none}
 body.aiwin .ai-msg{border:0;background:transparent;padding:0;max-width:100%;border-radius:0;line-height:1.65}
@@ -236,9 +236,11 @@ body.aiwin .ai-hist[hidden]{display:none}
   .ai-sb-splitter{display:none}
 }
 
-/* 顶栏侧栏开关与当前项目目录标识 */
+/* 顶栏侧栏开关与当前项目目录标识（.qicon.ai-sb-toggle.on 走主题浅底开关，覆盖通用 .qicon.on 绿图标规则） */
 .ai-sb-toggle{width:28px;height:28px;flex:0 0 auto}
-.ai-sb-toggle.on{background:var(--btn-icon-sel-bg);color:var(--btn-sel-fg)}
+.qicon.ai-sb-toggle.on{background:var(--btn-icon-sel-bg);color:var(--btn-sel-fg)}
+.qicon.ai-sb-toggle.on:not(:disabled):not([aria-disabled="true"]):hover{background:var(--btn-icon-sel-bg-hover);color:var(--btn-sel-fg)}
+.qicon.ai-sb-toggle.on:not(:disabled):not([aria-disabled="true"]):active{background:var(--btn-icon-sel-bg-active);color:var(--btn-sel-fg)}
 .ai-proj-badge{display:inline-flex;align-items:center;gap:5px;height:26px;max-width:200px;padding:0 8px;
   border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg2);color:var(--fg2);
   font:inherit;font-size:var(--fs-1);cursor:pointer;min-width:0;flex:0 1 auto;
@@ -398,7 +400,7 @@ body.motion-reduced .ai-sb-gchev,body.motion-reduced .ai-sb-splitter::before{tra
 #aiFlowPickDlg{width:min(920px,calc(100vw - 48px));height:min(660px,calc(100vh - 64px));max-height:calc(100vh - 56px)}
 #aiFlowPickDlg .rpd-body{overflow:hidden;gap:8px}
 .ai-fp-bar{display:flex;align-items:center;gap:0;flex-wrap:nowrap;min-width:0;flex:0 0 auto}
-.ai-fp-bar > #aiFpTabs{flex:0 0 auto;margin-right:8px}
+.ai-fp-bar > #aiFpTabs{flex:0 0 auto;margin-right:8px;align-self:center}
 .ai-fp-batch{display:flex;align-items:center;flex:0 1 auto;min-width:0;overflow:hidden}
 .ai-fp-batch[hidden]{display:none}
 .ai-fp-batch-in{display:flex;align-items:center;gap:6px;padding-right:8px;min-width:0;white-space:nowrap}
@@ -483,8 +485,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
 .ai-fp-more{display:flex;justify-content:center;padding:8px 10px;border-top:1px solid var(--divider)}
 .ai-fp-more[hidden]{display:none}
 .ai-fp-cnt{font-size:var(--fs-1);color:var(--fg2);white-space:nowrap}
-.ai-fp-onlybtn.on{background:var(--btn-sel-bg);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
-.ai-fp-onlybtn.on:hover:not(:disabled){background:var(--btn-sel-bg-hover);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
+/* #aiFpOnlySel 挂 .btn.sm，选中态直接复用 qbtn.css 的 .btn.on 唯一真源 */
 
   /* ============================================================
      方案 B · 澎湃流体
@@ -596,7 +597,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     cursor:pointer;white-space:nowrap;flex:0 0 auto;-webkit-user-select:none;user-select:none;
     transition:color var(--m-micro) var(--ease-enter),background-color var(--m-micro) var(--ease-enter);
   }
-  .qseg-btn:hover{color:var(--fg)}
+  .qseg-btn:hover:not(.on){color:var(--fg)}
   .qseg-btn.on{background:var(--accent);color:var(--accent-ink)}
   .qseg.has-ind .qseg-btn.on{background:transparent}
   .qseg-btn:focus-visible{outline:none;box-shadow:var(--btn-ring-inset)}
@@ -609,7 +610,7 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
     box-shadow:var(--qseg-subtle-track-sh);
   }
   .qseg.qseg-subtle .qseg-btn{color:var(--fg3)}
-  .qseg.qseg-subtle .qseg-btn:hover{color:var(--fg)}
+  .qseg.qseg-subtle .qseg-btn:hover:not(.on){color:var(--fg)}
   .qseg.qseg-subtle .qtab-ind-seg{
     background:var(--qseg-subtle-thumb-bg);
     border:1px solid var(--qseg-subtle-thumb-bd);
@@ -1545,17 +1546,22 @@ input.qtime-hidden{display:none}
   box-shadow:var(--btn-ring-inset);
 }
 
-/* 2. 纯图标与幽灵按钮：贴盒透明底 + 居中 + 无外扩 3D 阴影 */
+/* 2. 纯图标与幽灵按钮：贴盒透明底 + 居中 + 无外扩 3D 阴影（排除已选 .on 防点击闪灰） */
 body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
-:where(.ai-set-close, .fr-btn, .qd-ip-close):not(:disabled):not([aria-disabled="true"]):active{
+:where(.ai-set-close, .fr-btn, .qd-ip-close):not(:disabled):not([aria-disabled="true"]):not(.on):active{
   background:var(--btn-press);
   color:var(--fg);
 }
 
-/* 3. 分段 / 页签 / 切换按钮：按压反馈严格贴盒，不被已选态吞没 */
-:where(.set-nav-pill, .thchip, .mcp-tab, .dt-tab, .ma-diff-tbtn, .re-mod-flag, .ah-tab):not(:disabled):not([aria-disabled="true"]):active{
+/* 3. 分段 / 页签 / 切换按钮：按压反馈严格贴盒；已选 .on 保持主题高亮加深不闪回中性灰 */
+:where(.set-nav-pill, .thchip, .mcp-tab, .dt-tab, .ma-diff-tbtn, .re-mod-flag, .ah-tab):not(:disabled):not([aria-disabled="true"]):not(.on):active{
   background:var(--btn-press);
   color:var(--fg);
+}
+:where(.set-nav-pill, .thchip, .ma-diff-tbtn, .re-mod-flag, .ah-tab, .fr-btn, .dw-noise-chip, .tp-flag-btn).on:not(:disabled):not([aria-disabled="true"]):active{
+  background:var(--btn-sel-bg-active);
+  border-color:var(--btn-sel-bd);
+  color:var(--btn-sel-fg);
 }
 :where(.qseg-btn):not(:disabled):not([aria-disabled="true"]):active{
   background:color-mix(in srgb, var(--fg) 10%, transparent);
@@ -1725,7 +1731,7 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .upd-checksum-btn{background:none;border:0;padding:0;font-family:var(--font-mono);font-size:var(--fs-1);color:var(--accent-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
   .upd-src-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:var(--r-md);background:var(--bg2);border:1px solid var(--line);flex:0 0 auto}
   .upd-src-lbl{font-size:var(--fs-1);color:var(--fg3);flex:0 0 auto}
-  .qseg.upd-src-tabs{padding:2px}
+  .qseg.upd-src-tabs{padding:2px;align-self:center}
   .qseg.upd-src-tabs .qseg-btn{height:22px;padding:0 9px;font-size:var(--fs-1)}
   .upd-src-spacer{flex:1 1 auto}
   .upd-custom-row{display:flex;align-items:center;gap:6px;width:100%;margin-top:4px}
