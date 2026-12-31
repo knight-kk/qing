@@ -92,7 +92,7 @@ func (a *Server) handleTUNConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := ctrl.PatchConfig(patch)
 	if b, err := json.MarshalIndent(saved, "", "  "); err == nil {
-		_ = atomicfile.WriteFile(filepath.Join(a.tunDir(), "tun_config.json"), b, 0o600)
+		_ = atomicfile.WriteFileAsync(filepath.Join(a.tunDir(), "tun_config.json"), b, 0o600)
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,

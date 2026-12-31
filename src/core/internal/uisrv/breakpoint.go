@@ -129,6 +129,46 @@ func (a *Server) handleBreakpoints(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleBreakpointUpsert 单条断点规则增量保存：1 次请求完成过滤表达式校验 + 原子合并 + 异步落盘 + SSE 推送。
+func (a *Server) handleBreakpointUpsert(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, breakpointBodyLimit))
+	if err != nil {
+		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	var in struct {
+		Item   *proxy.Breakpoint `json:"item"`
+		PrevID string            `json:"prevId,omitempty"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if in.Item == nil {
+		http.Error(w, "invalid json: missing item", http.StatusBadRequest)
+		return
+	}
+	if err := validateBreakpointFilters([]*proxy.Breakpoint{in.Item}); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	saved, err := a.srv.UpsertBreakpointE(in.Item, in.PrevID)
+	if err != nil {
+		http.Error(w, a.tReq(r, i18n.KeyCoreBpSaveFail, "err", err.Error()), http.StatusInternalServerError)
+		return
+	}
+	a.broadcastConfigChanged("breakpoint")
+	writeJSON(w, 200, map[string]any{
+		"ok":     true,
+		"status": "ok",
+		"item":   saved,
+	})
+}
+
 // handleBreakpointsPending 返回当前挂起项 + 最近的处置记录。
 // 「断点执行器」窗口轮询这个接口（约 800ms 一次）刷新待处理列表；
 // 主界面也用它决定是否显示「暂停」标记。

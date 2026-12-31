@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/i18n"
 )
 
@@ -375,7 +376,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(s.path, data, 0o600)
+	return atomicfile.WriteFileAsync(s.path, data, 0o600)
 }
 
 // PublicProfile 是交给前端的 profile 形态：**永不回传明文或密文 Key**，
@@ -531,6 +532,7 @@ func (s *Store) EffectiveProfile() (Profile, bool) {
 // UpdateInput 是局部更新入参：指针字段区分「没带」与「显式零值」。
 type UpdateInput struct {
 	Profiles           *[]Profile `json:"profiles"`
+	UpsertProfile      *Profile   `json:"upsertProfile,omitempty"`
 	ActiveID           *string    `json:"activeProfile"`
 	DefaultPermission  *string    `json:"defaultPermission"`
 	SendMode           *string    `json:"sendMode,omitempty"`
@@ -546,6 +548,7 @@ type UpdateInput struct {
 	ClearSearchKey     bool       `json:"clearSearchKey,omitempty"`
 	ShowReasoning      *bool      `json:"showReasoning"`
 	Tasks              *[]AITask  `json:"tasks"`
+	UpsertTask         *AITask    `json:"upsertTask,omitempty"`
 	DisabledSkills     *[]string  `json:"disabledSkills"`
 }
 
@@ -557,9 +560,9 @@ func DecodeUpdate(raw []byte) (UpdateInput, error) {
 	if err := dec.Decode(&in); err != nil {
 		return in, err
 	}
-	if in.Profiles == nil && in.ActiveID == nil && in.DefaultPermission == nil && in.SendMode == nil && in.WorkDir == nil &&
+	if in.Profiles == nil && in.UpsertProfile == nil && in.ActiveID == nil && in.DefaultPermission == nil && in.SendMode == nil && in.WorkDir == nil &&
 		in.HistoryEnabled == nil && in.MaxSteps == nil && in.TokenBudget == nil && in.ToolOutputLimit == nil &&
-		in.ApprovalTimeoutSec == nil && in.SearchURL == nil && in.Tasks == nil && in.DisabledSkills == nil &&
+		in.ApprovalTimeoutSec == nil && in.SearchURL == nil && in.Tasks == nil && in.UpsertTask == nil && in.DisabledSkills == nil &&
 		in.SearchProvider == nil && in.SearchKey == nil && !in.ClearSearchKey && in.ShowReasoning == nil {
 		return in, errors.New("请求体必须至少包含一个可更新字段")
 	}
@@ -578,6 +581,16 @@ func (s *Store) Update(in UpdateInput) (PublicConfig, error) {
 			return toPublic(c), err
 		}
 		c.Profiles = next
+	}
+	if in.UpsertProfile != nil {
+		next, createdID, err := upsertSingleProfile(c.Profiles, *in.UpsertProfile)
+		if err != nil {
+			return toPublic(c), err
+		}
+		c.Profiles = next
+		if c.ActiveID == "" && createdID != "" {
+			c.ActiveID = createdID
+		}
 	}
 	if in.ActiveID != nil {
 		c.ActiveID = *in.ActiveID
@@ -667,6 +680,13 @@ func (s *Store) Update(in UpdateInput) (PublicConfig, error) {
 		}
 		c.Tasks = next
 	}
+	if in.UpsertTask != nil {
+		next, err := upsertSingleTask(c.Tasks, *in.UpsertTask)
+		if err != nil {
+			return toPublic(c), err
+		}
+		c.Tasks = next
+	}
 	if in.DisabledSkills != nil {
 		seen := map[string]bool{}
 		clean := make([]string, 0, len(*in.DisabledSkills))
@@ -684,6 +704,61 @@ func (s *Store) Update(in UpdateInput) (PublicConfig, error) {
 		return toPublic(c), err
 	}
 	return toPublic(c), nil
+}
+
+// upsertSingleProfile 在服务端锁内原子新增或更新单条 Profile，保留其余 Profile 的密文 Key 与模型列表。
+func upsertSingleProfile(old []Profile, incoming Profile) ([]Profile, string, error) {
+	list := make([]Profile, len(old))
+	copy(list, old)
+	// 先把已有项清空 APIKey/ClearKey 占位，复用 mergeProfiles 的保留原密文语义；
+	// 仅目标项按入参覆盖。
+	for i := range list {
+		list[i].APIKey = ""
+		list[i].ClearKey = false
+	}
+	id := strings.TrimSpace(incoming.ID)
+	idx := -1
+	if id != "" {
+		for i := range list {
+			if list[i].ID == id {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx >= 0 {
+		list[idx] = incoming
+	} else {
+		list = append(list, incoming)
+		idx = len(list) - 1
+	}
+	merged, err := mergeProfiles(old, list)
+	if err != nil {
+		return nil, "", err
+	}
+	return merged, merged[idx].ID, nil
+}
+
+// upsertSingleTask 在服务端锁内原子新增或更新单条定时任务，免去前端先 GET 整表再 PUT。
+func upsertSingleTask(old []AITask, incoming AITask) ([]AITask, error) {
+	list := make([]AITask, len(old))
+	copy(list, old)
+	id := strings.TrimSpace(incoming.ID)
+	idx := -1
+	if id != "" {
+		for i := range list {
+			if list[i].ID == id {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx >= 0 {
+		list[idx] = incoming
+	} else {
+		list = append(list, incoming)
+	}
+	return mergeTasks(old, list)
 }
 
 // mergeProfiles 用入参覆盖现有 profile 列表，逐条按 ID 处理明文 Key：

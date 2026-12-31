@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"qing/core/internal/ai"
 	"qing/core/internal/appver"
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/certmgr"
 	"qing/core/internal/grpcclient"
 	"qing/core/internal/history"
@@ -527,6 +528,10 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	if err := a.applyAIProxy(); err != nil {
 		StartupLog("boot", "ai-proxy", "err", err.Error())
 	}
+	// 后台异步写盘异常时推送轻量 SSE 事件，避免落盘失败被静默忽略。
+	atomicfile.SetPersistErrorHandler(func(_ string, _ error) {
+		a.broadcastConfigChanged("persist_error")
+	})
 	return a
 }
 
@@ -665,6 +670,7 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/import/open-pending", a.handleExternalOpenPending)
 	a.mux.HandleFunc("/api/openfile", a.handleOpenFile)
 	a.mux.HandleFunc("/api/rules", a.handleRules)
+	a.mux.HandleFunc("/api/rules/upsert", a.handleRuleUpsert)
 	// 重写总开关与文件夹：与规则数组分开，走局部更新契约。
 	a.mux.HandleFunc("/api/rewrite/config", a.handleRewriteConfig)
 	// 重写「替换响应 → 本地文件」文件上传（单体与协同通用，写入配置目录 rewrite_files/）
@@ -679,6 +685,7 @@ func (a *Server) routes() {
 	// 扩展拦截器：镜像 / 脚本。
 	// 配置与规则**合一个端点**（界面上就是同一张表 + 同一个总开关，见 ext.go 文件头）。
 	a.mux.HandleFunc("/api/interceptors", a.handleInterceptors)
+	a.mux.HandleFunc("/api/interceptors/upsert", a.handleInterceptorUpsert)
 	// 脚本功能辅助接口：脚本环境 / 脚本文件读写与复制 / 日志与 SSE / 干跑 / 最近会话 / 我的模板。
 	a.mux.HandleFunc("/api/script/env", a.handleScriptEnv)
 	a.mux.HandleFunc("/api/script/file", a.handleScriptFile)
@@ -695,6 +702,7 @@ func (a *Server) routes() {
 	// 注意三条都必须单独注册 —— Go 的 ServeMux 里不以 / 结尾的模式是**精确匹配**，
 	// "/api/breakpoints" 不会顺带吃掉 "/api/breakpoints/pending"。
 	a.mux.HandleFunc("/api/breakpoints", a.handleBreakpoints)
+	a.mux.HandleFunc("/api/breakpoints/upsert", a.handleBreakpointUpsert)
 	a.mux.HandleFunc("/api/breakpoints/pending", a.handleBreakpointsPending)
 	a.mux.HandleFunc("/api/breakpoints/extend", a.handleBreakpointExtend)
 	a.mux.HandleFunc("/api/breakpoints/resolve", a.handleBreakpointResolve)

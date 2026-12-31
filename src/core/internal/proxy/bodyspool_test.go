@@ -10,6 +10,8 @@ package proxy
 // - 落盘文件必须与会话同生命周期（删除/清空/淘汰后不留孤儿），目录总量有上限。
 
 import (
+	"bytes"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -441,5 +443,172 @@ func TestBodySpoolClearedOnShutdown(t *testing.T) {
 		if filepath.Ext(e.Name()) == ".bin" {
 			t.Fatalf("退出后不该留文件: %s", e.Name())
 		}
+	}
+}
+
+// TestBodySpoolLargeBinarySkipsDiskAndKeepsHead 验证大体积二进制/应用下载：
+// 超过二进制跳过阈值时跳过全量落盘、不生成临时 .bin 文件、标注 large_binary，
+// 且在内存中保留前 64KB 文件头供前端 Hex/魔数识别，客户端仍收到 100% 完整字节。
+func TestBodySpoolLargeBinarySkipsDiskAndKeepsHead(t *testing.T) {
+	body := make([]byte, 256*1024)
+	copy(body, []byte{0x50, 0x4b, 0x03, 0x04}) // ZIP / IPA 魔数
+	for i := 4; i < len(body); i++ {
+		body[i] = byte((i*31 + 7) & 0xff)
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="demo.ipa"`)
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		_, _ = w.Write(body)
+	}))
+	defer up.Close()
+
+	dir := t.TempDir()
+	s := newTestServer(32 * 1024)
+	s.SetBodySpool(dir, true, 0, 0)
+	s.SetBinarySpoolSkipBytes(128 * 1024)
+	stubUpstream(s, up)
+	ch := s.Subscribe()
+	defer s.Unsubscribe(ch)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://cdn.example.com/pkg/demo.ipa?sign=abc", nil)
+	s.handlePlainHTTP(rec, req)
+
+	if !bytes.Equal(rec.Body.Bytes(), body) {
+		t.Fatalf("客户端转发字节不一致: got=%d want=%d", rec.Body.Len(), len(body))
+	}
+	f := waitFlow(t, ch)
+	full := s.FlowByID(f.ID)
+	if full == nil {
+		t.Fatalf("应能通过 FlowByID 取回完整会话 %q", f.ID)
+	}
+	if full.RespBodyOmitted != "large_binary" {
+		t.Fatalf("大体积二进制应标注 large_binary，实际 %q", full.RespBodyOmitted)
+	}
+	if full.RespBodyFile != "" {
+		t.Fatalf("大体积二进制不应生成落盘文件，实际 %q", full.RespBodyFile)
+	}
+	if full.RespBodyKept != binaryHeadPreviewBytes {
+		t.Fatalf("应保留前 %d 字节文件头，实际 %d", binaryHeadPreviewBytes, full.RespBodyKept)
+	}
+	head, err := base64.StdEncoding.DecodeString(full.RespBodyBase64)
+	if err != nil {
+		t.Fatalf("文件头 base64 解码失败: %v", err)
+	}
+	if !bytes.Equal(head, body[:binaryHeadPreviewBytes]) {
+		t.Fatalf("保留的文件头字节与原始响应前缀不一致")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("跳过落盘不应在 spool 目录遗留文件，实际 %d 个", len(entries))
+	}
+}
+
+// TestBodySpoolChunkedLargeBinaryAbortsSpoolAndKeepsHead 验证未知长度（chunked）的二进制下载：
+// 中途跨过阈值后中止并删除临时落盘文件、转为 large_binary 并保留前 64KB 文件头。
+func TestBodySpoolChunkedLargeBinaryAbortsSpoolAndKeepsHead(t *testing.T) {
+	body := make([]byte, 200*1024)
+	copy(body, []byte{0x50, 0x4b, 0x03, 0x04})
+	for i := 4; i < len(body); i++ {
+		body[i] = byte((i*17 + 3) & 0xff)
+	}
+	up := httptest.NewServer(chunkedFlushHandler(body, 16*1024, "application/vnd.android.package-archive", false))
+	defer up.Close()
+
+	dir := t.TempDir()
+	s := newTestServer(32 * 1024)
+	s.SetBodySpool(dir, true, 0, 0)
+	s.SetBinarySpoolSkipBytes(128 * 1024)
+	stubUpstream(s, up)
+	ch := s.Subscribe()
+	defer s.Unsubscribe(ch)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://cdn.example.com/release/app.apk", nil)
+	s.handlePlainHTTP(rec, req)
+
+	if !bytes.Equal(rec.Body.Bytes(), body) {
+		t.Fatalf("chunked 转发字节不一致: got=%d want=%d", rec.Body.Len(), len(body))
+	}
+	f := waitFlow(t, ch)
+	full := s.FlowByID(f.ID)
+	if full == nil {
+		t.Fatalf("应能通过 FlowByID 取回完整会话 %q", f.ID)
+	}
+	if full.RespBodyOmitted != "large_binary" {
+		t.Fatalf("chunked 大二进制跨阈后应标 large_binary，实际 %q", full.RespBodyOmitted)
+	}
+	if full.RespBodyFile != "" || s.BodySpoolTotal() != 0 {
+		t.Fatalf("中途放弃的临时文件应彻底清理: file=%q total=%d", full.RespBodyFile, s.BodySpoolTotal())
+	}
+	head, err := base64.StdEncoding.DecodeString(full.RespBodyBase64)
+	if err != nil || !bytes.Equal(head, body[:binaryHeadPreviewBytes]) {
+		t.Fatalf("chunked 跨阈后保留的 64KB 文件头不一致 (err=%v len=%d)", err, len(head))
+	}
+}
+
+// TestBodySpoolLargeJSONStillSpoolsFull 验证二进制跳过阈值不影响大文本/JSON 正常落盘。
+func TestBodySpoolLargeJSONStillSpoolsFull(t *testing.T) {
+	body := []byte(`{"payload":"` + strings.Repeat("x", 200*1024) + `"}`)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		_, _ = w.Write(body)
+	}))
+	defer up.Close()
+
+	dir := t.TempDir()
+	s := newTestServer(32 * 1024)
+	s.SetBodySpool(dir, true, 0, 0)
+	s.SetBinarySpoolSkipBytes(128 * 1024)
+	stubUpstream(s, up)
+	ch := s.Subscribe()
+	defer s.Unsubscribe(ch)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://api.example.com/api/big.json", nil)
+	s.handlePlainHTTP(rec, req)
+
+	f := waitFlow(t, ch)
+	if f.RespBodyFile == "" || f.RespBodyOmitted == "large_binary" {
+		t.Fatalf("大 JSON 仍应完整落盘: file=%q omitted=%q", f.RespBodyFile, f.RespBodyOmitted)
+	}
+	if f.RespBodyFileSize != int64(len(body)) {
+		t.Fatalf("大 JSON 落盘大小不符: got=%d want=%d", f.RespBodyFileSize, len(body))
+	}
+}
+
+// TestBodySpoolCoalescesSmallChunks 验证高频小帧写入（模拟 HTTP/2 16KB DATA 帧）经合并入队后不溢出、零落盘失败。
+func TestBodySpoolCoalescesSmallChunks(t *testing.T) {
+	dir := t.TempDir()
+	s := newTestServer(32 * 1024)
+	s.SetBodySpool(dir, true, 0, 0)
+
+	w := s.spool.open("f-h2-small")
+	if w == nil {
+		t.Fatal("open 失败")
+	}
+	const chunkCount = 512
+	const chunkSize = 4096
+	var expected bytes.Buffer
+	chunk := make([]byte, chunkSize)
+	for i := 0; i < chunkCount; i++ {
+		for j := range chunk {
+			chunk[j] = byte((i + j) & 0xff)
+		}
+		expected.Write(chunk)
+		_, _ = w.Write(chunk)
+	}
+	name, sz, capped, ok := w.Close()
+	if !ok || name == "" || capped || sz != int64(expected.Len()) {
+		t.Fatalf("高频小帧落盘异常: ok=%v name=%q capped=%v sz=%d want=%d", ok, name, capped, sz, expected.Len())
+	}
+	p, exists := s.BodyFilePath("f-h2-small")
+	if !exists {
+		t.Fatal("落盘登记缺失")
+	}
+	diskBytes, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(diskBytes, expected.Bytes()) {
+		t.Fatalf("落盘文件内容不一致: err=%v len=%d want=%d", err, len(diskBytes), expected.Len())
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"qing/core/internal/i18n"
@@ -169,6 +170,82 @@ func (a *Server) handleInterceptors(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleInterceptorUpsert 单条镜像/脚本拦截器增量保存。
+// 当载荷同时携带 scriptFile 与 scriptContent 时，在同一次请求内校验并落盘脚本源码与规则，将原先 4 跳串行请求收敛为 1 跳。
+func (a *Server) handleInterceptorUpsert(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	raw, err := io.ReadAll(io.LimitReader(r.Body, scriptFileMaxBytes+1<<20))
+	if err != nil {
+		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	var in struct {
+		Item          *proxy.ExtRule `json:"item"`
+		PrevID        string         `json:"prevId,omitempty"`
+		ScriptFile    string         `json:"scriptFile,omitempty"`
+		ScriptContent *string        `json:"scriptContent,omitempty"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if in.Item == nil {
+		http.Error(w, "invalid json: missing item", http.StatusBadRequest)
+		return
+	}
+	if err := validateExtRules([]*proxy.ExtRule{in.Item}); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	scriptPath := ""
+	if in.ScriptFile != "" && in.ScriptContent != nil {
+		name := scriptFileName(in.ScriptFile)
+		if name == "" {
+			http.Error(w, a.tReq(r, i18n.KeyCoreErrScriptBadNameExt), http.StatusBadRequest)
+			return
+		}
+		if len(*in.ScriptContent) > scriptFileMaxBytes {
+			http.Error(w, a.tReq(r, i18n.KeyCoreErrScriptTooLarge), http.StatusBadRequest)
+			return
+		}
+		dir := a.scriptDir()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			http.Error(w, a.tReq(r, i18n.KeyCoreErrScriptMkdirFail, "err", err.Error()), http.StatusInternalServerError)
+			return
+		}
+		p, ok := a.scriptPathInDir(name)
+		if !ok {
+			http.Error(w, a.tReq(r, i18n.KeyCoreErrScriptBadPath), http.StatusBadRequest)
+			return
+		}
+		if err := os.WriteFile(p, []byte(*in.ScriptContent), 0o644); err != nil {
+			http.Error(w, a.tReq(r, i18n.KeyCoreErrScriptWriteFail, "err", err.Error()), http.StatusInternalServerError)
+			return
+		}
+		scriptPath = p
+	}
+
+	saved := a.srv.UpsertExtRule(in.Item, in.PrevID)
+	if saved != nil {
+		if saved.Kind == proxy.ExtKindMirror {
+			a.broadcastConfigChanged("mirror")
+		} else if saved.Kind == proxy.ExtKindScript {
+			a.broadcastConfigChanged("script")
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":         true,
+		"status":     "ok",
+		"item":       saved,
+		"scriptPath": scriptPath,
+	})
 }
 
 // validateExtRules 保存前的整包校验。

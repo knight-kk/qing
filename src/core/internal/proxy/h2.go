@@ -210,7 +210,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		Scheme:      scheme,
 		Host:        hostOnly,
 		Path:        r.URL.Path,
-		URL:         scheme + "://" + hostForURL(host) + r.URL.RequestURI(),
+		URL:         scheme + "://" + hostForSchemeURL(host, scheme) + r.URL.RequestURI(),
 		ReqHeaders:  headersToSliceOrdered(r.Header, reqHeaderOrderFrom(r.Context())),
 		ClientModel: clientModelFromUA(r.Header.Get("User-Agent")),
 		Time:        start,
@@ -242,7 +242,8 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	defer s.finishPending(f)
 
 	// 请求体：与其它路径同一套「边转发边捕获」（未知长度时走 bodyCaptureReader 旁听）
-	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
+	reqLimit := s.reqCaptureLimit(f)
+	rb, _, rberr := s.prepareReqBody(f, r, reqLimit)
 	if rberr != nil {
 		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
@@ -257,7 +258,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		ruleBody = &reqBody
 	} else if hasRequestBodyRule(s.rulesForFlow(f), f) {
 		// B8：同 h1 各条路径 —— 拿不到完整正文时请求体重写会静默失效。
-		f.noteReqBodyRulesSkipped(r.ContentLength, s.maxBodyCapture)
+		f.noteReqBodyRulesSkipped(r.ContentLength, reqLimit)
 	}
 	// 网关 L7 每次都要判（跟正文无关），所以放在上面那个分支之外。
 	if s.applyRequestRules(f, r, ruleBody) {
@@ -293,11 +294,12 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 镜像：改向。命中会改写 f.URL，下面的 http.NewRequest 自然接住。
 	mirrorT := s.ApplyMirror(f, reqBody)
 
-	// ：IP 目标的上游身份修正（与 h1 的 handleMITMRequest 同语义）。
-	// h2 的 :authority 通常已是域名，但「客户端连 IP」同样存在（SocksDroid 走 h2 时）。
-	// 嗅探到的 SNI 由 tunnelOpt 带下来；没有就降级校验。
-	// 传 hostForURL(host) 作「原始 authority」：函数内部据此判断有没有被镜像/脚本改向过。
-	ipDialTarget, ipInsecure := applyUpstreamIdentity(f, host, opt.sni, hostForURL(host))
+	// IP 目标的上游身份修正仅适用于 HTTPS（TLS SNI/证书校验名），明文 h2c 不做 TLS 降级备注。
+	var ipDialTarget string
+	var ipInsecure bool
+	if scheme == "https" {
+		ipDialTarget, ipInsecure = applyUpstreamIdentity(f, host, opt.sni, hostForSchemeURL(host, scheme))
+	}
 
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
@@ -511,16 +513,17 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 与 A9 那批「条件永不生效」缺陷同族。（赋值只是把后面 finish 时的那次提前，无副作用。）
 	f.StatusCode = resp.StatusCode
 	respLimit := s.respCaptureLimit(f)
+	isHead := r != nil && strings.EqualFold(r.Method, http.MethodHead)
 	wantRespBody := hasResponseBodyRule(respRules, f) || s.hasBreakpointRule(f, phaseResponse) || s.HasScriptRule(f, phaseResponse)
 	// 门控从「长度必须已知」放宽为
 	// 「长度已知 → 直接整读；长度未知（分块传输）→ 先缓冲后决定」。详见 respbuf.go。
 	respCT := resp.Header.Get("Content-Type")
 	isBinProto := isBinaryProtoContentType(respCT)
-	unknownLen := wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
+	unknownLen := !isHead && wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
 		!isNoBufferRespContentType(respCT)
-	needRespBody := wantRespBody &&
+	needRespBody := !isHead && wantRespBody && respAllowsBody(resp) &&
 		resp.ContentLength >= 0 && resp.ContentLength <= respLimit
-	if wantRespBody && !needRespBody && !unknownLen {
+	if !isHead && wantRespBody && respAllowsBody(resp) && !needRespBody && !unknownLen {
 		f.noteRespBodyRulesSkipped(resp.ContentLength, respLimit)
 	}
 
@@ -626,9 +629,13 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// 未整读响应体：只改状态码 / 响应头的规则仍要应用，且必须在写响应头之前
+	// 未整读响应体：只改状态码 / 响应头的规则与响应断点仍要应用，且必须在写响应头之前
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
+	}
+	if !s.awaitResponseBreakpoint(f, resp, nil) {
+		s.publish(f)
+		panic(http.ErrAbortHandler)
 	}
 	if s.HasScriptRule(f, phaseResponse) {
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
@@ -642,6 +649,11 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 回给客户端前剥掉逐跳头（h2 不允许 Connection / Transfer-Encoding 等）
 	stripResponseHopByHop(resp.Header)
 	s.stripAltSvcIfEnabled(resp.Header)
+	if resp.Header.Get("Content-Length") == "" && resp.ContentLength >= 0 &&
+		len(trailerNames(resp.Trailer)) == 0 && respCodeAllowsBody(resp.StatusCode) &&
+		resp.Header.Get("Transfer-Encoding") == "" {
+		resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
 	// 网速限制·响应延迟：流式分支同样在写状态行之前等待。
 	s.throttleBeforeResponse(r.Context(), f, f.Host)
 	// 「最小耗时」：同一个写回点，按总时长下限补齐。
@@ -653,6 +665,11 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	}
 	w.WriteHeader(resp.StatusCode)
 	f.RespStartMs = time.Now().UnixMilli()
+	if isHead || !respCodeAllowsBody(resp.StatusCode) {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		s.finishUpstream(f, resp, r, 0, start)
+		return
+	}
 
 	// 流式转发 + 分级 Flush（SSE/ndjson/gRPC 逐块即时 Flush；未知长度普通响应按时间/大块节流 Flush；
 	// 已知长度大响应交由底层缓冲自然聚合，避免每块强制拆帧拖慢吞吐）
@@ -684,7 +701,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	if capture {
 		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
-	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
+	spool := s.newRespSpoolRunWithDisposition(f, ct, resp.Header.Get("Content-Disposition"), resp.ContentLength, func() []byte { return captured })
 	if len(respPre) > 0 && !capture {
 		spool.Write(respPre)
 	}
@@ -729,7 +746,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	spool.Close()
-	if capture {
+	if capture && f.RespBodyOmitted != "large_binary" {
 		if int64(len(captured)) > s.maxBodyCapture {
 			captured = captured[:s.maxBodyCapture]
 		}

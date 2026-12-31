@@ -18,7 +18,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/certmgr"
 	"qing/core/internal/proxy"
 	"qing/core/internal/uisrv"
@@ -30,6 +32,7 @@ func main() {
 	certDir := flag.String("certdir", defaultCertDir(), "CA 证书存放目录")
 	flag.Parse()
 	uisrv.ApplyDefaultMemLimit()
+	atomicfile.EnableAsyncPersist(150 * time.Millisecond)
 
 	cm, err := certmgr.NewManager(*certDir)
 	if err != nil {
@@ -113,6 +116,7 @@ func main() {
 	<-quit
 	log.Println("正在关闭...")
 	srv.Shutdown()
+	_ = atomicfile.FlushAll()
 }
 
 func defaultCertDir() string {

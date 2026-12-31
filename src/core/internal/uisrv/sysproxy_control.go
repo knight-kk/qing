@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/sysnet"
 	"qing/core/internal/sysops"
 	"runtime"
@@ -393,7 +394,9 @@ func (a *Server) Shutdown() {
 	a.cfgMu.Lock()
 	a.cfg.SystemProxy = false
 	a.cfgMu.Unlock()
-	a.saveConfig()
+	a.saveConfigSync()
+	// 进程退出前强刷全部异步合并配置，确保最后一次保存不丢失。
+	_ = atomicfile.FlushAll()
 }
 
 // RecoverStaleSystemProxy 供桌面入口在**启动最早**阶段调用，处理上一次崩溃留下的

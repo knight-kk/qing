@@ -537,3 +537,47 @@ func TestLiteFlowDetail_NoFalseLiteWithoutReadableBody(t *testing.T) {
 		t.Fatalf("expected spooled tunnel to remain RespBodyLite=true")
 	}
 }
+
+func TestFlowDetailLite_LargeBinaryServesHeadBytes(t *testing.T) {
+	head := make([]byte, 64*1024)
+	copy(head, []byte{0x50, 0x4b, 0x03, 0x04})
+	for i := 4; i < len(head); i++ {
+		head[i] = byte((i * 13) & 0xff)
+	}
+	flow := &proxy.Flow{
+		ID:              "dl-ipa-1",
+		Method:          http.MethodGet,
+		URL:             "https://cdn.example.com/app/demo.ipa?sign=abc",
+		StatusCode:      200,
+		RespContentType: "application/octet-stream",
+		RespHeaders:     [][2]string{{"Content-Type", "application/octet-stream"}, {"Content-Encoding", "gzip"}},
+		RespBodyBase64:  base64.StdEncoding.EncodeToString(head),
+		RespBodyKept:    int64(len(head)),
+		RespBodySize:    90 * 1024 * 1024,
+		RespBodyOmitted: "large_binary",
+	}
+
+	lite := liteFlowDetailWithOptions(flow, true)
+	if lite.RespBodyOmitted != "large_binary" {
+		t.Fatalf("RespBodyOmitted = %q, want large_binary", lite.RespBodyOmitted)
+	}
+	if !lite.RespBodyLite || lite.RespBodyBase64 != "" {
+		t.Fatalf("expected large_binary head to be stripped in lite detail: lite=%v b64len=%d", lite.RespBodyLite, len(lite.RespBodyBase64))
+	}
+	if lite.RespBodySniff != "binary" {
+		t.Fatalf("RespBodySniff = %q, want binary", lite.RespBodySniff)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/flow/dl-ipa-1/body/decoded", nil)
+	serveRespBodyFromMemoryReq(rec, req, flow)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for large_binary head bytes, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("X-Qing-Body-Truncated") != "1" {
+		t.Fatalf("expected X-Qing-Body-Truncated=1 header")
+	}
+	if rec.Body.Len() != len(head) || !strings.HasPrefix(rec.Body.String(), "PK\x03\x04") {
+		t.Fatalf("unexpected decoded head bytes: len=%d", rec.Body.Len())
+	}
+}

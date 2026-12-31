@@ -13,8 +13,10 @@ package proxy
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -23,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bufbuild/protocompile"
@@ -127,7 +130,12 @@ type ProtoRegistryStatus struct {
 // ProtoRegistry 维护编译后的 Message/Method 描述符索引（线程安全）。
 // rebuildMu 串行化配置加载与反射缓存合并，消除并发 Lost Update 竞态。
 type ProtoRegistry struct {
-	rebuildMu    sync.Mutex
+	rebuildMu         sync.Mutex
+	compiled          bool
+	schemaFingerprint string
+	reflectedVer      uint64
+	compileCount      atomic.Int64
+
 	mu           sync.RWMutex
 	cfg          ProtoSchemaConfig
 	reflected    map[string][]*descriptorpb.FileDescriptorProto
@@ -207,22 +215,49 @@ func (r *ProtoRegistry) Status() ProtoRegistryStatus {
 	}
 }
 
+// CompileCount 返回已执行的真实全量编译次数（用于观测与回归测试验证仅改规则零重编）。
+func (r *ProtoRegistry) CompileCount() int64 {
+	return r.compileCount.Load()
+}
+
 // Load 编译配置中的全部 .proto / 描述符集与内联源码，并与已缓存的 Reflection 描述符合并刷新索引。
+// 若仅修改了 Rules 绑定规则且全部源路径/内联源码/描述符指纹未变，则直接更新规则表跳过 protocompile。
 func (r *ProtoRegistry) Load(cfg ProtoSchemaConfig) ProtoRegistryStatus {
 	r.rebuildMu.Lock()
 	defer r.rebuildMu.Unlock()
 	cleanCfg := cloneProtoSchemaConfig(cfg)
+	fp := computeProtoSchemaFingerprint(cleanCfg, r.reflectedVer)
+	if r.compiled && fp == r.schemaFingerprint {
+		r.mu.Lock()
+		r.cfg = cleanCfg
+		st := ProtoRegistryStatus{
+			FileCount: r.status.FileCount,
+			Messages:  append([]string{}, r.status.Messages...),
+			Methods:   append([]ProtoMethodSummary{}, r.status.Methods...),
+			Errors:    append([]string{}, r.status.Errors...),
+		}
+		r.mu.Unlock()
+		return st
+	}
 	r.mu.RLock()
 	reflSnap := cloneReflectedMap(r.reflected)
 	r.mu.RUnlock()
-	return r.rebuild(cleanCfg, reflSnap)
+	st := r.rebuild(cleanCfg, reflSnap)
+	r.schemaFingerprint = fp
+	r.compiled = true
+	return st
 }
 
 // Init 一次性加载配置与反射缓存（启动期仅触发单次 rebuild）。
 func (r *ProtoRegistry) Init(cfg ProtoSchemaConfig, reflected map[string][]*descriptorpb.FileDescriptorProto) ProtoRegistryStatus {
 	r.rebuildMu.Lock()
 	defer r.rebuildMu.Unlock()
-	return r.rebuild(cloneProtoSchemaConfig(cfg), cloneReflectedMap(reflected))
+	cleanCfg := cloneProtoSchemaConfig(cfg)
+	r.reflectedVer++
+	st := r.rebuild(cleanCfg, cloneReflectedMap(reflected))
+	r.schemaFingerprint = computeProtoSchemaFingerprint(cleanCfg, r.reflectedVer)
+	r.compiled = true
+	return st
 }
 
 // SetReflectionFiles 更新按目标地址索引的 Reflection FileDescriptorProto 缓存并重建索引。
@@ -232,7 +267,100 @@ func (r *ProtoRegistry) SetReflectionFiles(byTarget map[string][]*descriptorpb.F
 	r.mu.RLock()
 	cfgSnap := cloneProtoSchemaConfig(r.cfg)
 	r.mu.RUnlock()
-	return r.rebuild(cfgSnap, cloneReflectedMap(byTarget))
+	r.reflectedVer++
+	st := r.rebuild(cfgSnap, cloneReflectedMap(byTarget))
+	r.schemaFingerprint = computeProtoSchemaFingerprint(cfgSnap, r.reflectedVer)
+	r.compiled = true
+	return st
+}
+
+func isProtoTrackedExt(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".proto" || ext == ".desc" || ext == ".binpb" || ext == ".pb" || ext == ".protoset"
+}
+
+// computeProtoSchemaFingerprint 仅针对编译输入（importPaths / sources 文件元数据 / inline / descriptors / 反射版本）
+// 计算稳定摘要，不包含 Rules，确保修改匹配规则时完全跳过昂贵的 protocompile。
+func computeProtoSchemaFingerprint(cfg ProtoSchemaConfig, reflectedVer uint64) string {
+	h := sha256.New()
+	writeStr := func(s string) {
+		var lenBuf [4]byte
+		binary.LittleEndian.PutUint32(lenBuf[:], uint32(len(s)))
+		_, _ = h.Write(lenBuf[:])
+		_, _ = h.Write([]byte(s))
+	}
+	var verBuf [8]byte
+	binary.LittleEndian.PutUint64(verBuf[:], reflectedVer)
+	_, _ = h.Write(verBuf[:])
+
+	writeStr("imports")
+	for _, p := range cfg.ImportPaths {
+		writeStr(p)
+		// importPath 内被引用的 .proto 文件可能被外部编辑器改动，纳入其文件 mtime+size 摘要保证感知更新。
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			var entries []string
+			_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return nil
+				}
+				if strings.EqualFold(filepath.Ext(d.Name()), ".proto") {
+					if info, ierr := d.Info(); ierr == nil {
+						entries = append(entries, fmt.Sprintf("%s|%d|%d", path, info.Size(), info.ModTime().UnixNano()))
+					}
+				}
+				return nil
+			})
+			sort.Strings(entries)
+			for _, e := range entries {
+				writeStr(e)
+			}
+		} else {
+			writeStr("missing")
+		}
+	}
+
+	writeStr("sources")
+	for _, p := range cfg.Sources {
+		writeStr(p)
+		st, err := os.Stat(p)
+		if err != nil {
+			writeStr("missing")
+			continue
+		}
+		if !st.IsDir() {
+			writeStr(fmt.Sprintf("f|%d|%d", st.Size(), st.ModTime().UnixNano()))
+			continue
+		}
+		var entries []string
+		_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if isProtoTrackedExt(d.Name()) {
+				if info, ierr := d.Info(); ierr == nil {
+					entries = append(entries, fmt.Sprintf("%s|%d|%d", path, info.Size(), info.ModTime().UnixNano()))
+				}
+			}
+			return nil
+		})
+		sort.Strings(entries)
+		for _, e := range entries {
+			writeStr(e)
+		}
+	}
+
+	writeStr("inline")
+	for _, inl := range cfg.Inline {
+		writeStr(inl.Name)
+		writeStr(inl.Content)
+	}
+
+	writeStr("descriptors")
+	for _, d := range cfg.Descriptors {
+		writeStr(d.Name)
+		writeStr(d.DataB64)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func cloneProtoSchemaConfig(cfg ProtoSchemaConfig) ProtoSchemaConfig {
@@ -262,6 +390,7 @@ func cloneReflectedMap(in map[string][]*descriptorpb.FileDescriptorProto) map[st
 }
 
 func (r *ProtoRegistry) rebuild(cleanCfg ProtoSchemaConfig, reflected map[string][]*descriptorpb.FileDescriptorProto) ProtoRegistryStatus {
+	r.compileCount.Add(1)
 	var errs []string
 	// 收集所有 import 根路径与待编译的相对/虚拟文件名
 	importDirs := make([]string, 0, len(cleanCfg.ImportPaths)+len(cleanCfg.Sources))

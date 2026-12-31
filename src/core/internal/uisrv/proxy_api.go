@@ -540,6 +540,22 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		in.SysProxyWritten = a.cfg.SysProxyWritten
 		// CollabToken 由后端生成并持久化，不接受外部设置接口覆盖或清空。
 		in.CollabToken = a.cfg.CollabToken
+		// 以下字段均由各自独立接口或内部逻辑维护，局部 POST /api/proxy/config 时一律沿用当前值，避免被零值覆盖。
+		in.DesktopID = a.cfg.DesktopID
+		in.DesktopMachineHash = a.cfg.DesktopMachineHash
+		in.Accent = a.cfg.Accent
+		in.IconBg = a.cfg.IconBg
+		in.CustomIcons = a.cfg.CustomIcons
+		in.Locale = a.cfg.Locale
+		in.HistoryDir = a.cfg.HistoryDir
+		in.UpdateSource = a.cfg.UpdateSource
+		in.UpdateCustomMirror = a.cfg.UpdateCustomMirror
+		in.UpdateAutoCheck = a.cfg.UpdateAutoCheck
+		in.UpdateCheckIntervalHours = a.cfg.UpdateCheckIntervalHours
+		in.UpdateLastCheckMs = a.cfg.UpdateLastCheckMs
+		in.UpdateSkippedVersion = a.cfg.UpdateSkippedVersion
+		in.UpdateSnoozedVersion = a.cfg.UpdateSnoozedVersion
+		in.UpdateSnoozedAtMs = a.cfg.UpdateSnoozedAtMs
 		if !has("sysProxyRule") || in.SysProxyRule < 1 || in.SysProxyRule > 3 {
 			in.SysProxyRule = a.cfg.SysProxyRule
 		}
@@ -593,79 +609,126 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 
 		addr := listenAddr(in)
 
-		// FUNC-7 + H12 + ：二级代理的规则、地址、开关、回退直连与本地绕行 —— 先校验后落地 + 整条回滚。
-		if err := a.applyUpstreamConfig(in); err != nil {
-			a.cfgMu.Lock()
-			a.cfg = prev
-			a.cfgMu.Unlock()
-			_ = a.applyUpstreamConfig(prev)
-			writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
-			return
+		// 二级代理的规则、地址、开关、回退直连与本地绕行：仅实际字段变化时校验并落地，避免每次保存反复清空连接池。
+		upChanged := upstreamConfigChanged(prev, in)
+		if upChanged {
+			if err := a.applyUpstreamConfig(in); err != nil {
+				a.cfgMu.Lock()
+				a.cfg = prev
+				a.cfgMu.Unlock()
+				_ = a.applyUpstreamConfig(prev)
+				writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
 		}
 		// DNS 缓存 TTL 先校验并返回按请求语种本地化的提示（避免非法值落盘）。
-		if err := proxy.ValidateDNSCacheTTLSec(in.DNSCacheTTLSec); err != nil {
-			a.cfgMu.Lock()
-			a.cfg = prev
-			a.cfgMu.Unlock()
-			writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiDnsCacheTtlRange)})
-			return
+		if prev.DNSCacheTTLSec != in.DNSCacheTTLSec {
+			if err := proxy.ValidateDNSCacheTTLSec(in.DNSCacheTTLSec); err != nil {
+				a.cfgMu.Lock()
+				a.cfg = prev
+				a.cfgMu.Unlock()
+				if upChanged {
+					_ = a.applyUpstreamConfig(prev)
+				}
+				writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiDnsCacheTtlRange)})
+				return
+			}
 		}
-		// 抓包策略：先校验后落地；失败则整条配置回滚（不落盘），并回 400 带上具体原因
-		if perr := a.applyPolicy(in); perr != nil {
+		// 抓包策略：仅对实际变更项先纯校验再落地；失败则整条配置回滚（不落盘），并回 400 带上具体原因。
+		if perr := a.applyPolicyDiff(prev, in); perr != nil {
 			a.cfgMu.Lock()
 			a.cfg = prev
 			a.cfgMu.Unlock()
-			_ = a.applyPolicy(prev) // 状态也要退回原值（applyPolicy 内部是先校验后落地，这里安全）
+			if upChanged {
+				_ = a.applyUpstreamConfig(prev)
+			}
+			_ = a.applyPolicyDiff(in, prev)
 			writeJSON(w, 400, map[string]any{"ok": false, "error": perr.Error()})
 			return
 		}
 		// HTTP/2：设置即时生效（ALPN 是每次 CONNECT 时读取的，不需要重启监听）
-		a.srv.SetHTTP2(in.H2Enabled)
+		if prev.H2Enabled != in.H2Enabled {
+			a.srv.SetHTTP2(in.H2Enabled)
+		}
 		// A24：断点超时。与 applyPolicy 一样「先校验后落地」——非法值整条回滚，
 		// 不静默夹紧：用户以为改了、实际没改，比直接报错更难查。
-		if in.BreakpointTimeoutSec != 0 && (in.BreakpointTimeoutSec < 5 || in.BreakpointTimeoutSec > 600) {
-			a.cfgMu.Lock()
-			a.cfg = prev
-			a.cfgMu.Unlock()
-			writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiBpTimeoutRange)})
-			return
+		if prev.BreakpointTimeoutSec != in.BreakpointTimeoutSec {
+			if in.BreakpointTimeoutSec != 0 && (in.BreakpointTimeoutSec < 5 || in.BreakpointTimeoutSec > 600) {
+				a.cfgMu.Lock()
+				a.cfg = prev
+				a.cfgMu.Unlock()
+				if upChanged {
+					_ = a.applyUpstreamConfig(prev)
+				}
+				_ = a.applyPolicyDiff(in, prev)
+				writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiBpTimeoutRange)})
+				return
+			}
+			a.srv.SetBreakpointTimeoutSec(in.BreakpointTimeoutSec)
 		}
-		a.srv.SetBreakpointTimeoutSec(in.BreakpointTimeoutSec)
 		// A19：界面日志开关。开启时补一条「已开启」——否则用户点完开关面板还是空的，
 		// 会以为没生效（诊断日志只在有 CONNECT 流量时才出）。
-		proxy.SetUILogs(in.UILogs)
-		if in.UILogs {
-			proxy.LogEvent("UILOGS", "界面日志已开启：只保留最近若干条，关窗口即消失（不落盘）")
+		if prev.UILogs != in.UILogs {
+			proxy.SetUILogs(in.UILogs)
+			if in.UILogs {
+				proxy.LogEvent("UILOGS", "界面日志已开启：只保留最近若干条，关窗口即消失（不落盘）")
+			}
 		}
 		// 卡顿诊断日志档位：即时生效；detail → light 时顺带裁回预算。
-		SetJankLevel(in.JankLevel)
+		if prev.JankLevel != in.JankLevel {
+			SetJankLevel(in.JankLevel)
+		}
 		// A12：会话粘性。三个字段都是即时生效（转发路径上只有原子读，不需要重启监听）。
-		// 域范围是自由文本，语法与「跳过解密域名」完全一致，非法项在解析时被忽略而非报错 ——
-		// 与 SetIgnoreHosts 的严格校验不同：粘性多写一个无效域名只会让它不生效，
-		// 不会带来安全后果，没必要因此把整条配置打回。
-		a.srv.SetStickyCookie(in.StickyCookie)
-		a.srv.SetStickyAuth(in.StickyAuth)
-		a.srv.SetStickyHosts(in.StickyHosts)
+		if prev.StickyCookie != in.StickyCookie {
+			a.srv.SetStickyCookie(in.StickyCookie)
+		}
+		if prev.StickyAuth != in.StickyAuth {
+			a.srv.SetStickyAuth(in.StickyAuth)
+		}
+		if prev.StickyHosts != in.StickyHosts {
+			a.srv.SetStickyHosts(in.StickyHosts)
+		}
 		// H4：来源控制模式 —— **先校验后落地 + 整条回滚**（只写原子值，故放在白名单之前）。
-		if err := a.srv.SetProxyAccessMode(in.ProxyAccessMode); err != nil {
-			a.cfgMu.Lock()
-			a.cfg = prev
-			a.cfgMu.Unlock()
-			writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
-			return
+		accessPolicyChanged := false
+		if prev.ProxyAccessMode != in.ProxyAccessMode {
+			if err := a.srv.SetProxyAccessMode(in.ProxyAccessMode); err != nil {
+				a.cfgMu.Lock()
+				a.cfg = prev
+				a.cfgMu.Unlock()
+				if upChanged {
+					_ = a.applyUpstreamConfig(prev)
+				}
+				_ = a.applyPolicyDiff(in, prev)
+				writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			accessPolicyChanged = true
 		}
 		// A4/B3：应用代理认证与来源白名单。
 		// 白名单是自由文本，解析失败必须整条回滚 —— 否则会出现「界面显示已生效、实际没生效」。
-		if err := a.srv.SetProxyAllowClients(in.ProxyAllowClients); err != nil {
-			a.cfgMu.Lock()
-			a.cfg = prev
-			a.cfgMu.Unlock()
-			_ = a.srv.SetProxyAllowClients(prev.ProxyAllowClients)
-			writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
-			return
+		if prev.ProxyAllowClients != in.ProxyAllowClients {
+			if err := a.srv.SetProxyAllowClients(in.ProxyAllowClients); err != nil {
+				a.cfgMu.Lock()
+				a.cfg = prev
+				a.cfgMu.Unlock()
+				if upChanged {
+					_ = a.applyUpstreamConfig(prev)
+				}
+				_ = a.applyPolicyDiff(in, prev)
+				_ = a.srv.SetProxyAccessMode(prev.ProxyAccessMode)
+				_ = a.srv.SetProxyAllowClients(prev.ProxyAllowClients)
+				writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			accessPolicyChanged = true
 		}
-		a.srv.SetProxyAuth(in.ProxyAuthUser, in.ProxyAuthPass)
-		a.applySocksPolicy()
+		if prev.ProxyAuthUser != in.ProxyAuthUser || prev.ProxyAuthPass != in.ProxyAuthPass {
+			a.srv.SetProxyAuth(in.ProxyAuthUser, in.ProxyAuthPass)
+			accessPolicyChanged = true
+		}
+		if accessPolicyChanged {
+			a.applySocksPolicy()
+		}
 
 		// 保存路径搬迁：**放在全部校验之后**。
 		// 本函数在这之前会因断点超时 / 来源模式 / 白名单非法整条回滚；如果先把
@@ -686,7 +749,7 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, 400, map[string]any{"ok": false, "error": merr.Error()})
 				return
 			}
-		} else {
+		} else if prev.BodySpoolMaxFileMB != in.BodySpoolMaxFileMB || prev.BodySpoolMaxTotalMB != in.BodySpoolMaxTotalMB {
 			a.applyBodySpool(in)
 		}
 
@@ -711,10 +774,16 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 						return proxyOwnedByUs(prev, in) && sysops.ClearSystemProxy() == nil
 					})
 				}
-				_ = a.applyUpstreamConfig(prev) // 上游代理也退回原值
+				if upChanged {
+					_ = a.applyUpstreamConfig(prev) // 上游代理也退回原值
+				}
+				_ = a.applyPolicyDiff(in, prev)
 				// 监听启动失败 ⇒ 整条配置回滚：刚搬走的 bodies/history 也要搬回旧目录，
 				// 否则文件在新目录、config.json 指旧目录。
-				a.applyBodySpool(prev)
+				if strings.TrimSpace(in.StoragePath) != strings.TrimSpace(prev.StoragePath) ||
+					prev.BodySpoolMaxFileMB != in.BodySpoolMaxFileMB || prev.BodySpoolMaxTotalMB != in.BodySpoolMaxTotalMB {
+					a.applyBodySpool(prev)
+				}
 				a.cfgMu.Lock()
 				a.cfg = prev
 				if !restoredPrev {
@@ -754,11 +823,18 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// 若开着系统代理且监听/代理相关字段有变化，按当前代理类型/规则/回环选项同步更新指向。
-		// 仅保存布局、主题等无关配置时不重复写注册表和广播系统代理刷新。
+		// 仅当监听地址、系统代理开关、代理类型/规则/回环或认证启用态发生实际值变化时才同步操作系统代理；
+		// 否则前端整表提交含未改动 proxyType/proxyAuth 字段时会每次触发 WinINET SETTINGS_CHANGED 广播导致明显卡顿。
+		prevAuthOn := strings.TrimSpace(prev.ProxyAuthUser) != "" || prev.ProxyAuthPass != ""
+		inAuthOn := strings.TrimSpace(in.ProxyAuthUser) != "" || in.ProxyAuthPass != ""
 		sysProxyFieldsChanged := needListenRestart ||
-			has("systemProxy") || has("proxyType") || has("listenIP") || has("port") ||
-			has("sysProxyRule") || has("sysProxyLoopback") || has("proxyAuthUser") || has("proxyAuthPass")
+			prev.SystemProxy != in.SystemProxy ||
+			prev.ProxyType != in.ProxyType ||
+			prev.ListenIP != in.ListenIP ||
+			prev.Port != in.Port ||
+			prev.SysProxyRule != in.SysProxyRule ||
+			prev.SysProxyLoopback != in.SysProxyLoopback ||
+			prevAuthOn != inAuthOn
 		if in.SystemProxy && in.Capturing && sysProxyFieldsChanged {
 			if t := effectiveSystemProxyType(in, a.proxyAuthConfigured()); t != in.ProxyType {
 				in.ProxyType = t
@@ -773,9 +849,6 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		} else if has("systemProxy") && in.SystemProxy && !in.Capturing {
 			// 用户在暂停态显式请求打开系统代理：此刻没有任何监听，指过去就是死端口。
 			// 因此不设代理，并把配置回写为「未持有」，保持与真实状态一致。
-			//
-			// 注意必须带 has("systemProxy") 判断：只改 autoDebug 之类的局部更新
-			// （请求里没有 systemProxy 字段）不得改动这个开关，也不得触发任何清理动作。
 			a.clearOwnedSystemProxy(func() bool {
 				return proxyOwnedByUs(prev, in) && sysops.ClearSystemProxy() == nil
 			})
@@ -784,12 +857,14 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 			in.SystemProxy = false
 			a.cfgMu.Unlock()
 		}
-		a.srv.SetIncognito(in.Incognito)
+		if prev.Incognito != in.Incognito {
+			a.srv.SetIncognito(in.Incognito)
+		}
 		a.saveConfig() // 持久化，重启后自动恢复
-		if has("upstreamProxy") || has("upstreamProxyMode") || has("upstreamProxyRules") ||
-			has("upstreamProxyEnabled") || has("upstreamFallbackDirect") || has("upstreamBypassLocal") ||
-			has("upstreamBypassRemote") || has("upstreamProxyPresets") || has("upstreamProxyActiveId") {
+		if upChanged {
 			a.broadcastConfigChanged("upstream")
+		} else if proxyRuntimeConfigChanged(prev, in) {
+			a.broadcastConfigChanged("proxy_config")
 		}
 		resp := map[string]any{
 			"ok":                   true,
@@ -925,6 +1000,42 @@ func (a *Server) handleRules(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleRuleUpsert 单条重写规则增量保存：1 次请求完成过滤表达式校验 + 互斥收敛 + 原子合并 + 异步落盘 + SSE 推送。
+func (a *Server) handleRuleUpsert(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct {
+		Rule   *proxy.Rule `json:"rule"`
+		PrevID string      `json:"prevId,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if in.Rule == nil {
+		http.Error(w, "invalid json: missing rule", http.StatusBadRequest)
+		return
+	}
+	if err := validateRuleFilters([]*proxy.Rule{in.Rule}); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	saved, autoMuted, err := a.srv.UpsertRuleE(in.Rule, in.PrevID)
+	if err != nil {
+		http.Error(w, a.tReq(r, i18n.KeyCoreProxyApiSaveRulesFail, "err", err), http.StatusInternalServerError)
+		return
+	}
+	a.broadcastConfigChanged("rewrite")
+	writeJSON(w, 200, map[string]any{
+		"ok":        true,
+		"status":    "ok",
+		"rule":      saved,
+		"autoMuted": autoMuted,
+	})
 }
 
 // handleLogs 是 A19「界面日志」的数据出口。

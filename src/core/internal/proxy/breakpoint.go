@@ -214,11 +214,76 @@ func (s *Server) SetBreakpointsE(st *BreakpointStore) error {
 		st = &BreakpointStore{}
 	}
 	normalizeBreakpointStore(st)
+	s.bpMu.Lock()
+	defer s.bpMu.Unlock()
 	if err := s.persistBreakpointsE(st); err != nil {
 		return err
 	}
 	s.bpStore.Store(st)
 	return nil
+}
+
+// UpsertBreakpointE 原子新增或更新单条断点规则并持久化，供前端单条编辑保存 1 RTT 完成。
+func (s *Server) UpsertBreakpointE(item *Breakpoint, prevID string) (*Breakpoint, error) {
+	if item == nil {
+		return nil, fmt.Errorf("breakpoint item is required")
+	}
+	cp := *item
+	cp.ID = strings.TrimSpace(cp.ID)
+	if cp.ID == "" {
+		cp.ID = fmt.Sprintf("bp-%d", time.Now().UnixNano())
+	}
+	if cp.Folder != "" {
+		cp.Folder = NormalizeFolderPath(cp.Folder)
+	}
+	targetID := strings.TrimSpace(prevID)
+	if targetID == "" {
+		targetID = cp.ID
+	}
+
+	s.bpMu.Lock()
+	defer s.bpMu.Unlock()
+	cur := s.Breakpoints()
+	next := &BreakpointStore{
+		Enabled: cur.Enabled,
+		Folders: append([]string(nil), cur.Folders...),
+		Items:   make([]*Breakpoint, 0, len(cur.Items)+1),
+	}
+	replaced := false
+	for _, existing := range cur.Items {
+		if existing == nil {
+			continue
+		}
+		if !replaced && (existing.ID == targetID || existing.ID == cp.ID) {
+			next.Items = append(next.Items, &cp)
+			replaced = true
+			continue
+		}
+		ec := *existing
+		next.Items = append(next.Items, &ec)
+	}
+	if !replaced {
+		next.Items = append(next.Items, &cp)
+	}
+	if cp.Folder != "" {
+		hasFolder := false
+		for _, f := range next.Folders {
+			if NormalizeFolderPath(f) == cp.Folder {
+				hasFolder = true
+				break
+			}
+		}
+		if !hasFolder {
+			next.Folders = append(next.Folders, cp.Folder)
+		}
+	}
+	normalizeBreakpointStore(next)
+	if err := s.persistBreakpointsE(next); err != nil {
+		return nil, err
+	}
+	s.bpStore.Store(next)
+	out := cp
+	return &out, nil
 }
 
 // SetBreakpoints 更新断点配置（内存态 + 落盘，兼容内部调用与单测）。
@@ -272,7 +337,7 @@ func (s *Server) persistBreakpointsE(st *BreakpointStore) error {
 		log.Printf("断点序列化失败: %v", err)
 		return err
 	}
-	if err := atomicfile.WriteFile(s.breakpointsFilePath(), data, 0o644); err != nil {
+	if err := atomicfile.WriteFileAsync(s.breakpointsFilePath(), data, 0o644); err != nil {
 		log.Printf("断点落盘失败(%s): %v", s.breakpointsFilePath(), err)
 		return err
 	}

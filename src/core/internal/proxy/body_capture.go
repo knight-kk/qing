@@ -305,9 +305,9 @@ func (s *Server) prepareReqBody(f *Flow, r *http.Request, limit int64) (*reqBody
 		_ = r.Body.Close()
 		return &reqBodyCapture{full: b}, io.NopCloser(bytes.NewReader(b)), nil
 	}
-	// 命中断点的分块请求（长度未知）：先整读到上限再决定。
-	// 不这么做的话，chunked 上传永远进不了断点编辑器（用户只会看到空正文）。
-	if limit > s.maxBodyCapture && r.ContentLength < 0 {
+	// 命中断点 / 请求体重写 / 请求脚本的分块请求（长度未知）：先整读到上限再决定，
+	// 超过上限则无损接回原流退回旁听，避免正文规则静默失效。
+	if r.ContentLength < 0 && (limit > s.maxBodyCapture || s.wantFullReqBody(f)) {
 		b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 		if err != nil {
 			return nil, nil, err
@@ -324,6 +324,12 @@ func (s *Server) prepareReqBody(f *Flow, r *http.Request, limit int64) (*reqBody
 	c := &bodyCaptureReader{r: r.Body, max: s.maxBodyCapture, hintLen: r.ContentLength}
 	c.spool = newReqSpool(s, f, r.ContentLength, func() []byte { return c.captured })
 	return &reqBodyCapture{cap: c}, c, nil
+}
+
+// wantFullReqBody 判断当前请求是否命中需要完整请求体的断点、重写或脚本规则。
+func (s *Server) wantFullReqBody(f *Flow) bool {
+	s.ensureOrigin(f)
+	return s.hasBreakpointRule(f, phaseRequest) || hasRequestBodyRule(s.rulesForFlow(f), f) || s.HasScriptRule(f, phaseRequest)
 }
 
 // reqCaptureLimit 返回本次请求体整读上限：命中请求断点时放宽到 64MB。
@@ -989,19 +995,152 @@ func shouldCaptureBodyReason(contentType string, contentLength int64) (bool, str
 		return false, "too_large"
 	}
 	ct := strings.ToLower(contentType)
-	// 二进制/媒体类型不捕获正文（仅记录头部与大小）。
+	// 二进制/媒体/安装包类型不捕获文本正文（仅记录头部与大小）。
 	// image/ 例外 —— 图片要能在详情里直接预览，而它通常只有几十 KB；
 	// 真正的大图会被上面的 8MB 门槛先挡掉。
 	for _, skip := range []string{
 		"video/", "audio/", "font/",
-		"application/zip", "application/gzip", "application/octet-stream",
-		"application/x-msdownload", "application/pdf",
+		"application/zip", "application/gzip", "application/x-gzip",
+		"application/x-7z-compressed", "application/x-rar-compressed", "application/x-tar",
+		"application/octet-stream",
+		"application/x-msdownload", "application/vnd.microsoft.portable-executable", "application/x-msi",
+		"application/vnd.android.package-archive", "application/x-apple-diskimage",
+		"application/x-debian-package", "application/x-rpm", "application/x-iso9660-image",
+		"application/java-archive", "application/wasm", "application/pdf",
 	} {
 		if strings.Contains(ct, skip) {
 			return false, "binary_type"
 		}
 	}
 	return true, ""
+}
+
+// isExplicitTextMIME 判断 Content-Type 是否显式声明为文本/结构化文本接口，
+// 避免将带下载头或特殊后缀的大 JSON / CSV / XML 文本误判为二进制安装包而跳过落盘。
+func isExplicitTextMIME(ct string) bool {
+	low := strings.ToLower(strings.TrimSpace(ct))
+	if semi := strings.IndexByte(low, ';'); semi >= 0 {
+		low = strings.TrimSpace(low[:semi])
+	}
+	if low == "" {
+		return false
+	}
+	if strings.HasPrefix(low, "text/") {
+		return true
+	}
+	for _, kw := range []string{
+		"json", "xml", "javascript", "ecmascript", "graphql",
+		"yaml", "yml", "csv", "markdown", "x-www-form-urlencoded", "event-stream",
+	} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// extractDispositionFilename 从 Content-Disposition 中提取 filename / filename* 原始文件名。
+func extractDispositionFilename(cd string) string {
+	if cd == "" {
+		return ""
+	}
+	parts := strings.Split(cd, ";")
+	var fallback string
+	for _, p := range parts[1:] {
+		kv := strings.SplitN(strings.TrimSpace(p), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(kv[0]))
+		v := strings.Trim(strings.TrimSpace(kv[1]), "\"'")
+		if v == "" {
+			continue
+		}
+		if k == "filename*" {
+			// RFC 5987: UTF-8''encoded-name
+			if idx := strings.Index(v, "''"); idx >= 0 {
+				v = v[idx+2:]
+			}
+			return v
+		}
+		if k == "filename" && fallback == "" {
+			fallback = v
+		}
+	}
+	return fallback
+}
+
+// hasBinaryDownloadExt 判断文件名或 URL 路径后缀是否属于常见安装包、压缩包或大体积二进制媒体。
+func hasBinaryDownloadExt(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false
+	}
+	if idx := strings.IndexAny(s, "?#"); idx >= 0 {
+		s = s[:idx]
+	}
+	dot := strings.LastIndexByte(s, '.')
+	if dot < 0 || dot == len(s)-1 {
+		return false
+	}
+	// 只看最后一段路径名里的扩展名，避免域名中的点误匹配。
+	if slash := strings.LastIndexAny(s, "/\\"); slash > dot {
+		return false
+	}
+	switch strings.ToLower(s[dot:]) {
+	case ".ipa", ".apk", ".aab", ".xapk", ".apks",
+		".exe", ".msi", ".msix", ".appx", ".dmg", ".pkg", ".appimage", ".deb", ".rpm",
+		".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst",
+		".iso", ".img", ".bin", ".wasm", ".jar", ".war", ".so", ".dll", ".dylib", ".obb",
+		".mp4", ".mkv", ".mov", ".avi", ".flv", ".m4v", ".webm", ".ts",
+		".mp3", ".flac", ".wav", ".aac", ".m4a", ".ogg",
+		".pdf", ".psd", ".sketch", ".unitypackage", ".pak":
+		return true
+	}
+	return false
+}
+
+// isBinaryDownloadResponse 判断响应是否属于二进制/应用安装包/媒体下载类响应。
+// 大于 binarySpoolSkipLimit 的此类响应跳过全量落盘，仅保留前 64KB 文件头供 Hex 与魔数识别，
+// 既避免拖慢大文件下载与触发杀软扫描，又防止大 JSON/文本被误跳过。
+func isBinaryDownloadResponse(ct, contentDisposition, urlPath string) bool {
+	if isExplicitTextMIME(ct) {
+		return false
+	}
+	low := strings.ToLower(strings.TrimSpace(ct))
+	if semi := strings.IndexByte(low, ';'); semi >= 0 {
+		low = strings.TrimSpace(low[:semi])
+	}
+	if low != "" {
+		if strings.HasPrefix(low, "video/") || strings.HasPrefix(low, "audio/") || strings.HasPrefix(low, "font/") {
+			return true
+		}
+		if strings.HasPrefix(low, "image/") && low != "image/svg+xml" {
+			return true
+		}
+		for _, kw := range []string{
+			"application/octet-stream",
+			"application/zip", "application/gzip", "application/x-gzip",
+			"application/x-7z-compressed", "application/x-rar-compressed", "application/x-tar",
+			"application/x-bzip2", "application/x-xz",
+			"application/x-msdownload", "application/vnd.microsoft.portable-executable", "application/x-msi",
+			"application/vnd.android.package-archive", "application/x-apple-diskimage",
+			"application/x-debian-package", "application/x-rpm", "application/x-iso9660-image",
+			"application/java-archive", "application/wasm", "application/pdf", "application/x-shockwave-flash",
+		} {
+			if strings.Contains(low, kw) {
+				return true
+			}
+		}
+	}
+	cdLow := strings.ToLower(contentDisposition)
+	if strings.Contains(cdLow, "attachment") {
+		return true
+	}
+	if fn := extractDispositionFilename(contentDisposition); hasBinaryDownloadExt(fn) {
+		return true
+	}
+	return hasBinaryDownloadExt(urlPath)
 }
 
 // isImageContentType 按 Content-Type 判断响应是不是图片。

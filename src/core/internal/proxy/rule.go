@@ -2,9 +2,12 @@ package proxy
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 // Rule 是一条重写规则。Kind 为 "request" 或 "response"。
@@ -129,6 +132,87 @@ func (s *Server) SetRules(rules []*Rule) {
 	s.rebuildRulesCache()
 
 	_ = s.persistRulesE(rules)
+}
+
+// UpsertRuleE 原子新增或更新单条重写规则并持久化，供前端单条编辑保存 1 RTT 完成。
+// 当规则所属文件夹为互斥组且本条处于启用态时，自动关闭同组其他规则并返回关闭条数。
+func (s *Server) UpsertRuleE(rule *Rule, prevID string) (*Rule, int, error) {
+	if rule == nil {
+		return nil, 0, fmt.Errorf("rule is required")
+	}
+	cp := *rule
+	if cp.Mods != nil {
+		cp.Mods = append([]ModifyOp(nil), rule.Mods...)
+	}
+	cp.ID = strings.TrimSpace(cp.ID)
+	if cp.ID == "" {
+		cp.ID = fmt.Sprintf("r-%d", time.Now().UnixNano())
+	}
+	if cp.Folder != "" {
+		cp.Folder = NormalizeFolderPath(cp.Folder)
+	}
+	targetID := strings.TrimSpace(prevID)
+	if targetID == "" {
+		targetID = cp.ID
+	}
+
+	mutexFolders := s.RewriteConfig().MutexFolders
+	isMutexFolder := false
+	if cp.Enabled && cp.Folder != "" && len(mutexFolders) > 0 {
+		for _, mf := range mutexFolders {
+			if NormalizeFolderPath(mf) == cp.Folder {
+				isMutexFolder = true
+				break
+			}
+		}
+	}
+
+	s.mu.Lock()
+	next := make([]*Rule, len(s.rules))
+	idx := -1
+	for i, existing := range s.rules {
+		if existing == nil {
+			continue
+		}
+		itemCopy := *existing
+		if existing.Mods != nil {
+			itemCopy.Mods = append([]ModifyOp(nil), existing.Mods...)
+		}
+		next[i] = &itemCopy
+		if idx < 0 && (existing.ID == targetID || existing.ID == cp.ID) {
+			idx = i
+		}
+	}
+	if idx >= 0 {
+		next[idx] = &cp
+	} else {
+		next = append(next, &cp)
+		idx = len(next) - 1
+	}
+
+	autoMuted := 0
+	if isMutexFolder {
+		for i, r := range next {
+			if i == idx || r == nil || !r.Enabled {
+				continue
+			}
+			if NormalizeFolderPath(r.Folder) == cp.Folder {
+				r.Enabled = false
+				autoMuted++
+			}
+		}
+	}
+	enforceRuleSliceMutex(mutexFolders, next)
+	if err := s.persistRulesE(next); err != nil {
+		s.mu.Unlock()
+		return nil, 0, err
+	}
+	s.rules = next
+	s.mu.Unlock()
+
+	s.rebuildRulesCache()
+	out := cp
+	return &out, autoMuted, nil
 }
 
 func enforceRuleSliceMutex(mutexFolders []string, rules []*Rule) {

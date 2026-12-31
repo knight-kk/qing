@@ -11,6 +11,7 @@ import (
 	"qing/core/internal/proxy"
 	"qing/core/internal/socks5"
 	"qing/core/internal/tun"
+	"reflect"
 	"strings"
 
 	"qing/core/internal/i18n"
@@ -44,19 +45,19 @@ type CustomIconItem struct {
 
 // Config 是运行时可调整的代理配置。
 type Config struct {
-	ProxyType      string `json:"proxyType"`                // http | socks5
-	ListenIP       string `json:"listenIP"`                 // 监听网卡 IP
-	Port           int    `json:"port"`                     // 监听端口
-	SystemProxy    bool   `json:"systemProxy"`              // 是否开启系统代理
-	AutoDecrypt    bool   `json:"autoDecrypt"`              // 是否自动解密 HTTPS
-	Theme          string `json:"theme"`                    // dark | light | system（用户选择的模式）
-	EffectiveTheme string `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
-	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
-	IconBg         string `json:"iconBg,omitempty"`         // 灵鹿图标底色 #rrggbb（空=默认瓷白 #ffffff）
-	IconFg         string `json:"iconFg,omitempty"`         // 灵鹿图标主体色 #rrggbb（空=默认瓷白 #ffffff）
-	CustomIcons    []CustomIconItem `json:"customIcons,omitempty"` // 用户命名的自定义图标配色（上限 24）
-	Locale         string `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
-	Capturing      bool   `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
+	ProxyType      string           `json:"proxyType"`                // http | socks5
+	ListenIP       string           `json:"listenIP"`                 // 监听网卡 IP
+	Port           int              `json:"port"`                     // 监听端口
+	SystemProxy    bool             `json:"systemProxy"`              // 是否开启系统代理
+	AutoDecrypt    bool             `json:"autoDecrypt"`              // 是否自动解密 HTTPS
+	Theme          string           `json:"theme"`                    // dark | light | system（用户选择的模式）
+	EffectiveTheme string           `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
+	Accent         string           `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
+	IconBg         string           `json:"iconBg,omitempty"`         // 灵鹿图标底色 #rrggbb（空=默认瓷白 #ffffff）
+	IconFg         string           `json:"iconFg,omitempty"`         // 灵鹿图标主体色 #rrggbb（空=默认瓷白 #ffffff）
+	CustomIcons    []CustomIconItem `json:"customIcons,omitempty"`    // 用户命名的自定义图标配色（上限 24）
+	Locale         string           `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
+	Capturing      bool             `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
 
 	// AutoDebug 需求3：程序启动后是否自动进入调试（抓包）状态。
 	// 默认 false —— 启动程序时不自动开启抓包，需用户手动点击「调试」。
@@ -354,6 +355,182 @@ func (a *Server) applyPolicy(in Config) error {
 	// 而 handleProxyConfig 在本函数之后还有断点超时 / 来源模式 / 白名单三道校验。
 	// 放在这里会「先搬文件、后报 400」，config.json 仍指旧目录 ⇒ 下次启动看不到数据。
 	// 现在由调用方在所有校验通过后调 applyBodySpool；启动路径见 New。
+	return nil
+}
+
+func upstreamConfigChanged(prev, in Config) bool {
+	return prev.UpstreamProxy != in.UpstreamProxy ||
+		prev.UpstreamProxyMode != in.UpstreamProxyMode ||
+		prev.UpstreamProxyEnabled != in.UpstreamProxyEnabled ||
+		prev.UpstreamFallbackDirect != in.UpstreamFallbackDirect ||
+		prev.UpstreamBypassLocal != in.UpstreamBypassLocal ||
+		prev.UpstreamBypassRemote != in.UpstreamBypassRemote ||
+		prev.UpstreamProxyActiveID != in.UpstreamProxyActiveID ||
+		!reflect.DeepEqual(prev.UpstreamProxyRules, in.UpstreamProxyRules) ||
+		!reflect.DeepEqual(prev.UpstreamProxyPresets, in.UpstreamProxyPresets)
+}
+
+func upstreamTLSConfigChanged(prev, in Config) bool {
+	return prev.SSLInsecure != in.SSLInsecure ||
+		prev.UpstreamCAFile != in.UpstreamCAFile ||
+		prev.ClientCertFile != in.ClientCertFile ||
+		prev.ClientKeyFile != in.ClientKeyFile ||
+		prev.ClientCertPassword != in.ClientCertPassword ||
+		prev.AllowLegacyTLS != in.AllowLegacyTLS ||
+		!reflect.DeepEqual(prev.HostClientCerts, in.HostClientCerts)
+}
+
+// proxyRuntimeConfigChanged 判断非外观/非布局的真实代理运行时配置是否发生值变化。
+// 仅修改 theme 或窗口分隔比例等纯 UI 偏好时返回 false，避免触发冗余跨窗配置广播。
+func proxyRuntimeConfigChanged(prev, in Config) bool {
+	return prev.ProxyType != in.ProxyType ||
+		prev.ListenIP != in.ListenIP ||
+		prev.Port != in.Port ||
+		prev.SystemProxy != in.SystemProxy ||
+		prev.SysProxyAuto != in.SysProxyAuto ||
+		prev.SysProxyRule != in.SysProxyRule ||
+		prev.SysProxyLoopback != in.SysProxyLoopback ||
+		prev.AutoDebug != in.AutoDebug ||
+		prev.AutoDecrypt != in.AutoDecrypt ||
+		prev.H2Enabled != in.H2Enabled ||
+		prev.MaxFlows != in.MaxFlows ||
+		prev.FlowBytesBudget != in.FlowBytesBudget ||
+		prev.BreakpointTimeoutSec != in.BreakpointTimeoutSec ||
+		prev.AntiCache != in.AntiCache ||
+		prev.AntiComp != in.AntiComp ||
+		prev.SkipLocalhost != in.SkipLocalhost ||
+		prev.StripAltSvc != in.StripAltSvc ||
+		prev.QUICMode != in.QUICMode ||
+		prev.OutboundTunBypass != in.OutboundTunBypass ||
+		prev.DNSCacheEnabled != in.DNSCacheEnabled ||
+		prev.DNSCacheTTLSec != in.DNSCacheTTLSec ||
+		prev.StickyCookie != in.StickyCookie ||
+		prev.StickyAuth != in.StickyAuth ||
+		prev.StickyHosts != in.StickyHosts ||
+		prev.ProxyAccessMode != in.ProxyAccessMode ||
+		prev.ProxyAllowClients != in.ProxyAllowClients ||
+		prev.ProxyAuthUser != in.ProxyAuthUser ||
+		prev.ProxyAuthPass != in.ProxyAuthPass ||
+		prev.StoragePath != in.StoragePath ||
+		prev.BodySpoolMaxFileMB != in.BodySpoolMaxFileMB ||
+		prev.BodySpoolMaxTotalMB != in.BodySpoolMaxTotalMB ||
+		prev.Incognito != in.Incognito ||
+		prev.UILogs != in.UILogs ||
+		prev.JankLevel != in.JankLevel ||
+		upstreamTLSConfigChanged(prev, in)
+}
+
+// applyPolicyDiff 仅对 prev -> in 发生实际值变化的抓包策略项执行校验与落地。
+// 这样保存主题、布局或无关开关时，不会反复重建 TLS、关闭空闲连接池或枚举物理出口网卡。
+func (a *Server) applyPolicyDiff(prev, in Config) error {
+	ignoreChanged := prev.IgnoreHosts != in.IgnoreHosts
+	tlsChanged := upstreamTLSConfigChanged(prev, in)
+	quicChanged := prev.QUICMode != in.QUICMode
+	tunChanged := prev.OutboundTunBypass != in.OutboundTunBypass
+	dnsChanged := prev.DNSCacheEnabled != in.DNSCacheEnabled || prev.DNSCacheTTLSec != in.DNSCacheTTLSec
+	accessChanged := prev.BlockHosts != in.BlockHosts || prev.AllowHosts != in.AllowHosts
+	mapLocalChanged := prev.MapLocal != in.MapLocal
+
+	var tlsCfg proxy.UpstreamTLSConfig
+	if ignoreChanged {
+		if err := proxy.ValidateIgnoreHosts(in.IgnoreHosts); err != nil {
+			return err
+		}
+	}
+	if tlsChanged {
+		tlsCfg = proxy.UpstreamTLSConfig{
+			Insecure:           in.SSLInsecure,
+			ExtraCAFile:        in.UpstreamCAFile,
+			ClientCertFile:     in.ClientCertFile,
+			ClientKeyFile:      in.ClientKeyFile,
+			ClientCertPassword: in.ClientCertPassword,
+			HostCerts:          in.HostClientCerts,
+			AllowLegacyTLS:     in.AllowLegacyTLS,
+		}
+		if err := proxy.ValidateUpstreamTLS(tlsCfg); err != nil {
+			return err
+		}
+	}
+	if quicChanged {
+		if err := proxy.ValidateQUICMode(in.QUICMode); err != nil {
+			return err
+		}
+	}
+	if tunChanged {
+		if err := proxy.ValidateTUNBypassMode(in.OutboundTunBypass); err != nil {
+			return err
+		}
+	}
+	if dnsChanged {
+		if err := proxy.ValidateDNSCacheTTLSec(in.DNSCacheTTLSec); err != nil {
+			return err
+		}
+	}
+	if accessChanged {
+		if err := proxy.ValidateHostAccess(in.BlockHosts, in.AllowHosts); err != nil {
+			return err
+		}
+	}
+	if mapLocalChanged {
+		if err := proxy.ValidateMapLocal(in.MapLocal); err != nil {
+			return err
+		}
+	}
+
+	if ignoreChanged {
+		if err := a.srv.SetIgnoreHosts(in.IgnoreHosts); err != nil {
+			return err
+		}
+	}
+	if accessChanged {
+		if err := a.srv.SetHostAccess(in.BlockHosts, in.AllowHosts); err != nil {
+			return err
+		}
+	}
+	if mapLocalChanged {
+		if err := a.srv.SetMapLocal(in.MapLocal); err != nil {
+			return err
+		}
+	}
+	if prev.FlowBytesBudget != in.FlowBytesBudget {
+		a.srv.SetFlowBytesBudget(in.FlowBytesBudget)
+	}
+	if prev.MaxFlows != in.MaxFlows {
+		a.srv.SetMaxFlows(in.MaxFlows)
+	}
+	if tlsChanged {
+		if err := a.srv.SetUpstreamTLS(tlsCfg); err != nil {
+			return err
+		}
+	}
+	if prev.AntiCache != in.AntiCache {
+		a.srv.SetAntiCache(in.AntiCache)
+	}
+	if prev.AntiComp != in.AntiComp {
+		a.srv.SetAntiComp(in.AntiComp)
+	}
+	if prev.SkipLocalhost != in.SkipLocalhost {
+		a.srv.SetSkipLocalhost(in.SkipLocalhost)
+	}
+	if prev.StripAltSvc != in.StripAltSvc {
+		a.srv.SetStripAltSvc(in.StripAltSvc)
+	}
+	if dnsChanged {
+		if err := a.srv.SetDNSCacheConfig(in.DNSCacheEnabled, in.DNSCacheTTLSec); err != nil {
+			return err
+		}
+	}
+	if quicChanged {
+		if err := a.srv.SetQUICMode(in.QUICMode); err != nil {
+			return err
+		}
+	}
+	if tunChanged {
+		if err := a.srv.SetTUNBypassMode(in.OutboundTunBypass); err != nil {
+			return err
+		}
+		a.refreshTUNBypassOutbound()
+	}
 	return nil
 }
 
@@ -1014,7 +1191,7 @@ func (a *Server) loadConfig() {
 	a.srv.SetAutoDecrypt(a.cfg.AutoDecrypt)
 }
 
-// saveConfig 把当前配置写盘（失败静默，不阻塞主流程）。
+// saveConfig 把当前配置提交到异步合并写盘队列（失败静默，不阻塞主流程）。
 func (a *Server) saveConfig() {
 	if a.configPath == "" {
 		return
@@ -1022,15 +1199,25 @@ func (a *Server) saveConfig() {
 	a.cfgMu.Lock()
 	data, _ := json.MarshalIndent(a.cfg, "", "  ")
 	a.cfgMu.Unlock()
-	// 完整性修复 #8：配置必须原子写。直接 os.WriteFile 若写到一半被中断
-	// （进程被杀 / 磁盘写满），磁盘上会留下半截 JSON —— 下次启动解析失败，
-	// 用户看到的就是「配置全丢」。临时文件 + fsync + rename 保证要么旧要么新。
-	if err := atomicWriteFile(a.configPath, data, 0o644); err != nil {
+	if err := atomicfile.WriteFileAsync(a.configPath, data, 0o644); err != nil {
 		log.Printf("配置写入失败(%s): %v", a.configPath, err)
 	}
 }
 
-// atomicWriteFile 通过共享原子落盘工具写入配置，避免并发写临时文件竞态。
+// saveConfigSync 同步将当前配置原子落盘，用于进程退出等必须立即可见的路径。
+func (a *Server) saveConfigSync() {
+	if a.configPath == "" {
+		return
+	}
+	a.cfgMu.Lock()
+	data, _ := json.MarshalIndent(a.cfg, "", "  ")
+	a.cfgMu.Unlock()
+	if err := atomicWriteFile(a.configPath, data, 0o644); err != nil {
+		log.Printf("配置同步写入失败(%s): %v", a.configPath, err)
+	}
+}
+
+// atomicWriteFile 通过共享原子落盘工具同步写入配置，避免并发写临时文件竞态。
 func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	return atomicfile.WriteFile(path, data, perm)
 }

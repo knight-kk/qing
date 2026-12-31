@@ -381,8 +381,9 @@ func serveRespBodyFromMemoryReq(w http.ResponseWriter, r *http.Request, f *proxy
 		}
 		enc := ""
 		// HAR 规范的 content.text 已是解压后正文（即使响应头保留 Content-Encoding: gzip），不得二次解压；
+		// large_binary 仅保留前 64KB 原始文件头（若带压缩头，截断流无法完整解压），直接下发原始字节供 Hex 查看；
 		// 其余来源（.flow 归档 / 历史批次）的非图片 RespBodyBase64 需按 Content-Encoding 解压，避免向前端下发 gzip 原始字节而被误判为 Hex。
-		if !strings.EqualFold(f.Source, "HAR") && !strings.HasPrefix(ctLow, "image/") {
+		if !strings.EqualFold(f.Source, "HAR") && !strings.HasPrefix(ctLow, "image/") && f.RespBodyOmitted != "large_binary" {
 			enc = strings.TrimSpace(headerValue(f.RespHeaders, "Content-Encoding"))
 		}
 		if enc != "" {
@@ -401,6 +402,9 @@ func serveRespBodyFromMemoryReq(w http.ResponseWriter, r *http.Request, f *proxy
 		}
 	} else {
 		out, preview, total = slicePreviewBytes([]byte(f.RespBody), maxBytes, ct)
+	}
+	if f.RespBodyOmitted == "large_binary" {
+		w.Header().Set("X-Qing-Body-Truncated", "1")
 	}
 	if preview && int64(f.RespBodySize) > total {
 		total = int64(f.RespBodySize)

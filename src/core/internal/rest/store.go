@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/i18n"
 )
 
@@ -513,28 +514,5 @@ func writeJSONAtomic(path string, v interface{}) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	_ = tmp.Sync()
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return atomicfile.WriteFileAsync(path, b, 0o644)
 }

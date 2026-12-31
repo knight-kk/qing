@@ -27,6 +27,7 @@ import (
 
 	webview "github.com/webview/webview_go"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/certmgr"
 	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
@@ -102,6 +103,8 @@ func main() {
 	}
 	t0 := time.Now()
 	uisrv.StartupLog("boot-start")
+	// 桌面进程启用异步合并落盘（退出与导出前由 FlushAll 兜底），避免保存热路径阻塞于 NTFS fsync。
+	atomicfile.EnableAsyncPersist(150 * time.Millisecond)
 	// A20 单实例保护：必须是**第一条**语句 —— 早于证书管理器、抓包内核、
 	// 以及任何系统代理动作。理由见 singleinstance_windows.go 的详细说明：
 	// 第二个实例自己起不来却会照常走完启动流程，并在退出时把第一个实例设好的

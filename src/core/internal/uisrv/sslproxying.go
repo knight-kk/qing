@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/proxy"
 )
 
@@ -59,6 +60,7 @@ func (a *Server) sslProxyingPath() string {
 
 // reloadSSLProxying 在外部导入覆盖 sslproxying.json 后重读磁盘并重新下发给代理内核。
 func (a *Server) reloadSSLProxying() {
+	_ = atomicfile.FlushAll()
 	a.sslmu.Lock()
 	defer a.sslmu.Unlock()
 	a.sslui = nil
@@ -118,7 +120,7 @@ func (a *Server) saveSSLProxyingLocked() {
 		return
 	}
 	raw = append(raw, '\n')
-	if werr := atomicWriteFile(p, raw, 0o644); werr != nil {
+	if werr := atomicfile.WriteFileAsync(p, raw, 0o644); werr != nil {
 		log.Printf("写 %s 失败：%v", sslProxyingFileName, werr)
 	}
 }

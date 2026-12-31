@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/certmgr"
 	"qing/core/internal/sysnet"
 	"sync"
@@ -73,6 +74,7 @@ type Server struct {
 	//
 	// 断点必须「挂起」请求等用户操作，所以除了配置本身，还要一份内存态的运行时状态：
 	// 谁正被挂着（pendings）、它们的结局（resolutions）。
+	bpMu          sync.Mutex   // 串行化断点配置读改写（Upsert/Set），避免并发更新互相覆盖
 	bpStore       atomic.Value // *breakpointStore：断点配置只读快照，避免每次请求都加锁
 	pendMu        sync.Mutex
 	pendings      map[string]*PendingBreakpoint
@@ -198,6 +200,8 @@ type Server struct {
 	// spool 把「内存里装不下」的响应正文流式写到磁盘。
 	// 默认关闭，由 uisrv 按配置注入目录后开启；关闭时行为与历史**逐字节一致**。
 	spool *bodySpool
+	// binarySpoolSkipBytes 大体积二进制/应用下载跳过全量落盘的字节阈值（0 = 默认 16MB）。
+	binarySpoolSkipBytes int64
 	// 「长度未知（分块传输）」响应体做「先缓冲后决定」的两个保护阈值
 	// （首字节等待 / 缓冲总时长），默认取 respbuf.go 里的常量；单测可调小。
 	respBufFirstByte time.Duration
@@ -654,6 +658,8 @@ func (s *Server) Shutdown() error {
 		_ = s.transportH3.Close()
 	}
 	s.CloseScriptWorkers()
+	// 退出收尾强刷异步落盘队列，确保所有规则与配置完整写盘。
+	_ = atomicfile.FlushAll()
 	return err
 }
 

@@ -450,7 +450,8 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	s.publishStarted(f)
 	defer s.finishPending(f)
 
-	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
+	reqLimit := s.reqCaptureLimit(f)
+	rb, _, rberr := s.prepareReqBody(f, r, reqLimit)
 	if rberr != nil {
 		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
@@ -463,7 +464,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		rb.recordReqTrailers(f, r)
 		ruleBody = &reqBody
 	} else if hasRequestBodyRule(s.rulesForFlow(f), f) {
-		f.noteReqBodyRulesSkipped(r.ContentLength, s.maxBodyCapture)
+		f.noteReqBodyRulesSkipped(r.ContentLength, reqLimit)
 	}
 	if s.applyRequestRules(f, r, ruleBody) {
 		s.finish(f, w, http.StatusForbidden, "blocked by qing: gateway", nil, start)
@@ -618,8 +619,9 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	f.StatusCode = resp.StatusCode
 	respRules := s.rulesForFlow(f)
 	respLimit := s.respCaptureLimit(f)
+	isHead := r != nil && strings.EqualFold(r.Method, http.MethodHead)
 	wantRespBody := hasResponseBodyRule(respRules, f) || s.hasBreakpointRule(f, phaseResponse) || s.HasScriptRule(f, phaseResponse)
-	needRespBody := wantRespBody && resp.ContentLength >= 0 && resp.ContentLength <= respLimit
+	needRespBody := !isHead && wantRespBody && respAllowsBody(resp) && resp.ContentLength >= 0 && resp.ContentLength <= respLimit
 
 	if needRespBody {
 		raw, trunc := readBodyCapped(resp.Body, respLimit)
@@ -685,6 +687,10 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
 	}
+	if !s.awaitResponseBreakpoint(f, resp, nil) {
+		s.publish(f)
+		panic(http.ErrAbortHandler)
+	}
 	if s.HasScriptRule(f, phaseResponse) {
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
 		if respRes.Killed {
@@ -695,6 +701,11 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	}
 	stripResponseHopByHop(resp.Header)
 	s.stripAltSvcIfEnabled(resp.Header)
+	if resp.Header.Get("Content-Length") == "" && resp.ContentLength >= 0 &&
+		len(trailerNames(resp.Trailer)) == 0 && respCodeAllowsBody(resp.StatusCode) &&
+		resp.Header.Get("Transfer-Encoding") == "" {
+		resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
 	s.throttleBeforeResponse(r.Context(), f, f.Host)
 	s.throttleBeforeResponseDeadline(r.Context(), f, f.Host, start)
 	for k, vs := range resp.Header {
@@ -704,12 +715,17 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	}
 	w.WriteHeader(resp.StatusCode)
 	f.RespStartMs = time.Now().UnixMilli()
+	if isHead || !respCodeAllowsBody(resp.StatusCode) {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		s.finishUpstream(f, resp, r, 0, start)
+		return
+	}
 
 	flusher, _ := w.(http.Flusher)
 	ct := resp.Header.Get("Content-Type")
 	capture, omitReason := shouldCaptureBodyReason(ct, resp.ContentLength)
 	var captured []byte
-	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
+	spool := s.newRespSpoolRunWithDisposition(f, ct, resp.Header.Get("Content-Disposition"), resp.ContentLength, func() []byte { return captured })
 	sseSess, sseLive := f.attachSSE(ct, contentEncodingOf(resp.Header), nil)
 	if sseSess != nil {
 		s.publish(f)
@@ -748,7 +764,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		}
 	}
 	spool.Close()
-	if capture {
+	if capture && f.RespBodyOmitted != "large_binary" {
 		if int64(len(captured)) > s.maxBodyCapture {
 			captured = captured[:s.maxBodyCapture]
 		}

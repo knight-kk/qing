@@ -1080,11 +1080,17 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 		if !r.Enabled || r.Kind != "request" || r.Type != typeReplaceRequest || !ruleMatches(r, f) {
 			continue
 		}
+		lineOn := strings.TrimSpace(r.ReqMethod) != "" || strings.TrimSpace(r.ReqPath) != ""
+		headersOn := rulePartOn(r.HeadersOn, r.HeadersValue)
+		bodyOn := rulePartOn(r.BodyOn, r.BodyValue) && body != nil
+		if !lineOn && !headersOn && !bodyOn {
+			continue
+		}
 		applyReplaceLine(f, req, r.ReqMethod, r.ReqPath)
-		if rulePartOn(r.HeadersOn, r.HeadersValue) {
+		if headersOn {
 			replaceAllHeaders(req.Header, r.HeadersValue)
 		}
-		if rulePartOn(r.BodyOn, r.BodyValue) && body != nil {
+		if bodyOn {
 			switch normBodyType(r.BodyType) {
 			case bodyTypeEmpty:
 				*body = nil
@@ -1134,7 +1140,8 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 		qOn := modScopeOn(r.QueryOn, r.Mods, modScopeQuery)
 		hOn := modScopeOn(r.HeadersOn, r.Mods, modScopeHeader)
 		bOn := modScopeOn(r.BodyOn, r.Mods, modScopeBody)
-		if !qOn && !hOn && !bOn {
+		bCanApply := bOn && body != nil
+		if !qOn && !hOn && !bCanApply {
 			continue
 		}
 		if qOn {
@@ -1146,7 +1153,7 @@ func (s *Server) rewriteRequestPhaseRules(rules []*Rule, f *Flow, req *http.Requ
 		if hOn {
 			applyModifyHeaders(req.Header, r.Mods)
 		}
-		if bOn && body != nil {
+		if bCanApply {
 			if nb := applyModifyBody(string(*body), r.Mods); nb != string(*body) {
 				*body = []byte(nb)
 				f.ReqBody = nb

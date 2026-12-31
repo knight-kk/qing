@@ -282,6 +282,52 @@ func (s *Server) SetExtRulesByKind(kind string, rs []*ExtRule) {
 	s.rebuildExtCache()
 }
 
+// UpsertExtRule 原子新增或更新单条扩展拦截器规则（镜像/脚本）并持久化，避免整表读改写多跳往返。
+func (s *Server) UpsertExtRule(rule *ExtRule, prevID string) *ExtRule {
+	if rule == nil {
+		return nil
+	}
+	cp := *rule
+	cp.ID = strings.TrimSpace(cp.ID)
+	if cp.ID == "" {
+		cp.ID = fmt.Sprintf("ext-%d", time.Now().UnixNano())
+	}
+	if cp.Folder != "" {
+		cp.Folder = NormalizeFolderPath(cp.Folder)
+	}
+	targetID := strings.TrimSpace(prevID)
+	if targetID == "" {
+		targetID = cp.ID
+	}
+
+	s.extFileMu.Lock()
+	s.mu.Lock()
+	next := make([]*ExtRule, 0, len(s.extRules)+1)
+	replaced := false
+	for _, existing := range s.extRules {
+		if existing == nil {
+			continue
+		}
+		if !replaced && existing.Kind == cp.Kind && (existing.ID == targetID || existing.ID == cp.ID) {
+			next = append(next, &cp)
+			replaced = true
+			continue
+		}
+		ec := *existing
+		next = append(next, &ec)
+	}
+	if !replaced {
+		next = append(next, &cp)
+	}
+	s.extRules = next
+	s.mu.Unlock()
+	s.persistExtEnvelope(s.ExtConfig(), next)
+	s.extFileMu.Unlock()
+	s.rebuildExtCache()
+	out := cp
+	return &out
+}
+
 // LoadExtRules 启动时载入扩展规则（兼容新 envelope 与旧顶层数组格式）。
 func (s *Server) LoadExtRules() []*ExtRule {
 	path := s.extFilePath()
@@ -1233,7 +1279,7 @@ func sortHeaderPairs(pairs [][2]string) {
 }
 
 func writeJSONAtomicE(path string, data []byte) error {
-	if err := atomicfile.WriteFileWithBackup(path, data, 0o644); err != nil {
+	if err := atomicfile.WriteFileWithBackupAsync(path, data, 0o644); err != nil {
 		log.Printf("落盘失败(%s): %v", path, err)
 		return err
 	}

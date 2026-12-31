@@ -299,13 +299,26 @@ func sanitizeAppPackage(s string) string {
 	return s
 }
 
+// hostForSchemeURL 按协议剥离 URL authority 中的默认端口（http/ws 剥 :80，其余剥 :443），
+// 保留非默认端口并避免误裁裸 IPv6 地址。
+func hostForSchemeURL(host, scheme string) string {
+	def := ":443"
+	if strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "ws") {
+		def = ":80"
+	}
+	if strings.HasSuffix(host, def) {
+		prefix := strings.TrimSuffix(host, def)
+		if !strings.Contains(prefix, ":") || (strings.HasPrefix(prefix, "[") && strings.HasSuffix(prefix, "]")) {
+			return prefix
+		}
+	}
+	return host
+}
+
 // hostForURL 去掉 URL 中的默认端口（443），让展示更干净：
 // "example.com:443" -> "example.com"，"example.com:8443" 保持不变。
 func hostForURL(host string) string {
-	if strings.HasSuffix(host, ":443") {
-		return strings.TrimSuffix(host, ":443")
-	}
-	return host
+	return hostForSchemeURL(host, "https")
 }
 
 func headersToSlice(h http.Header) [][2]string {

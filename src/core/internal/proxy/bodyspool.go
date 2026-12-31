@@ -20,6 +20,7 @@ package proxy
 
 import (
 	"bufio"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log"
@@ -39,6 +40,13 @@ const (
 	defaultSpoolMaxFile = 512 << 20
 	// defaultSpoolMaxTotal 整个 bodies 目录的字节上限（默认 4GB）。超了按「最久未写入」淘汰。
 	defaultSpoolMaxTotal = 4 << 30
+	// defaultBinarySpoolSkipBytes 大体积二进制/应用下载跳过全量落盘的默认阈值（16MB）。
+	// 大于该阈值的安装包、音视频与 octet-stream 下载仅保留前 64KB 文件头，避免磁盘写爆与误报落盘失败；
+	// 文本/JSON 类大响应不受此阈值影响，仍按 defaultSpoolMaxFile 完整落盘。
+	defaultBinarySpoolSkipBytes = 16 << 20
+	// binaryHeadPreviewBytes 跳过全量落盘的大二进制响应在内存中保留的文件头字节数（64KB），
+	// 供前端 Hex 查看与文件魔数识别。
+	binaryHeadPreviewBytes = 64 << 10
 	// spoolFileExt 落盘文件扩展名。内容始终是**原始转发字节**（压缩的仍是压缩的），
 	// 保证「另存为」得到的文件与客户端拿到的逐字节一致。
 	spoolFileExt = ".bin"
@@ -439,10 +447,11 @@ func (sp *bodySpool) Stats() (entries int, total int64, live int) {
 	return len(sp.entries), sp.total, len(sp.live)
 }
 
-// spoolAsyncQueueBytes 单条会话异步落盘队列的内存上限（4MB）；
-// 队列满时放弃该条剩余落盘并标记失败，绝不阻塞网络转发协程。
+// spoolAsyncQueueBytes 单条会话异步落盘队列的内存上限（16MB）；
+// 小帧先在 pending 聚合满 256KB 再入队，避免 HTTP/2 16KB 小帧突发占满 64 槽而误报落盘失败。
+// 队列满或写盘报错时放弃该条剩余落盘并标记失败，绝不阻塞网络转发协程。
 const (
-	spoolAsyncQueueBytes = 4 << 20
+	spoolAsyncQueueBytes = 16 << 20
 	spoolAsyncBufSize    = 256 * 1024
 	spoolAsyncChanCap    = 64
 )
@@ -467,8 +476,8 @@ type spoolChunk struct {
 
 // spoolWriter 是「边转发边异步落盘」的写入器。
 //
-// Write 永远返回 (len(p), nil) 且永不阻塞：数据拷贝进池化切片投递给后台 bufio.Writer 协程写盘，
-// 队列超限或磁盘写失败时立即置位 failed 放弃本条落盘，避免慢盘拖慢真实网速。
+// Write 永远返回 (len(p), nil) 且永不阻塞：小块先合并进 pending（256KB），凑满再投递给后台
+// bufio.Writer 协程写盘，队列超限或磁盘写失败时立即置位 failed 放弃本条落盘，避免慢盘拖慢真实网速。
 type spoolWriter struct {
 	sp      *bodySpool
 	f       *os.File
@@ -480,10 +489,14 @@ type spoolWriter struct {
 	capped  bool
 	closed  bool
 
-	ch     chan spoolChunk
-	done   chan struct{}
-	queued atomic.Int64
-	failed atomic.Bool
+	pending    *[]byte
+	pendingLen int
+
+	ch      chan spoolChunk
+	done    chan struct{}
+	queued  atomic.Int64
+	failed  atomic.Bool
+	aborted atomic.Bool
 }
 
 func newAsyncSpoolWriter(sp *bodySpool, f *os.File, id, name string, maxFile int64) *spoolWriter {
@@ -507,7 +520,7 @@ func (w *spoolWriter) writerLoop() {
 	defer close(w.done)
 	for chunk := range w.ch {
 		w.queued.Add(-int64(len(chunk.data)))
-		if !w.failed.Load() && len(chunk.data) > 0 {
+		if !w.failed.Load() && !w.aborted.Load() && len(chunk.data) > 0 {
 			if _, err := w.bw.Write(chunk.data); err != nil {
 				w.failed.Store(true)
 			}
@@ -516,7 +529,7 @@ func (w *spoolWriter) writerLoop() {
 			spoolChunkPool.Put(chunk.pool)
 		}
 	}
-	if !w.failed.Load() {
+	if !w.failed.Load() && !w.aborted.Load() {
 		if err := w.bw.Flush(); err != nil {
 			w.failed.Store(true)
 		}
@@ -531,33 +544,62 @@ func (w *spoolWriter) writerLoop() {
 	}
 }
 
-func (w *spoolWriter) enqueue(p []byte) {
-	if len(p) == 0 || w.failed.Load() {
+func (w *spoolWriter) flushPending() {
+	if w.pending == nil || w.pendingLen == 0 {
+		if w.pending != nil {
+			spoolChunkPool.Put(w.pending)
+			w.pending = nil
+			w.pendingLen = 0
+		}
 		return
 	}
-	if w.queued.Load()+int64(len(p)) > spoolAsyncQueueBytes {
+	bufPtr := w.pending
+	n := w.pendingLen
+	w.pending = nil
+	w.pendingLen = 0
+	if w.failed.Load() || w.aborted.Load() {
+		spoolChunkPool.Put(bufPtr)
+		return
+	}
+	if w.queued.Load()+int64(n) > spoolAsyncQueueBytes {
+		spoolChunkPool.Put(bufPtr)
 		w.failed.Store(true)
 		return
 	}
+	chunk := spoolChunk{data: (*bufPtr)[:n], pool: bufPtr}
+	select {
+	case w.ch <- chunk:
+		w.queued.Add(int64(n))
+	default:
+		spoolChunkPool.Put(bufPtr)
+		w.failed.Store(true)
+	}
+}
+
+func (w *spoolWriter) enqueue(p []byte) {
+	if len(p) == 0 || w.failed.Load() || w.aborted.Load() {
+		return
+	}
 	for len(p) > 0 {
-		n := len(p)
-		if n > spoolAsyncBufSize {
-			n = spoolAsyncBufSize
-		}
-		bufPtr := spoolChunkPool.Get().(*[]byte)
-		dst := (*bufPtr)[:n]
-		copy(dst, p[:n])
-		chunk := spoolChunk{data: dst, pool: bufPtr}
-		select {
-		case w.ch <- chunk:
-			w.queued.Add(int64(n))
-			w.written += int64(n)
-		default:
-			spoolChunkPool.Put(bufPtr)
-			w.failed.Store(true)
+		if w.failed.Load() || w.aborted.Load() {
 			return
 		}
+		if w.pending == nil {
+			w.pending = spoolChunkPool.Get().(*[]byte)
+			w.pendingLen = 0
+		}
+		room := spoolAsyncBufSize - w.pendingLen
+		n := len(p)
+		if n > room {
+			n = room
+		}
+		copy((*w.pending)[w.pendingLen:w.pendingLen+n], p[:n])
+		w.pendingLen += n
+		w.written += int64(n)
 		p = p[n:]
+		if w.pendingLen >= spoolAsyncBufSize {
+			w.flushPending()
+		}
 	}
 }
 
@@ -565,7 +607,7 @@ func (w *spoolWriter) Write(p []byte) (int, error) {
 	if w == nil || w.closed || w.f == nil {
 		return len(p), nil
 	}
-	if w.capped || w.failed.Load() || len(p) == 0 {
+	if w.capped || w.failed.Load() || w.aborted.Load() || len(p) == 0 {
 		return len(p), nil
 	}
 	if w.maxFile > 0 && w.written+int64(len(p)) > w.maxFile {
@@ -580,6 +622,25 @@ func (w *spoolWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// Abort 主动中止并清理未完成落盘文件（如未知长度的二进制下载中途跨过跳过阈值），不计作落盘失败。
+func (w *spoolWriter) Abort() {
+	if w == nil || w.closed || w.f == nil {
+		return
+	}
+	w.closed = true
+	w.aborted.Store(true)
+	if w.pending != nil {
+		spoolChunkPool.Put(w.pending)
+		w.pending = nil
+		w.pendingLen = 0
+	}
+	close(w.ch)
+	<-w.done
+	w.f = nil
+	w.bw = nil
+	w.discard()
+}
+
 // Close 收尾并登记。返回 (文件名, 字节数, 是否被单文件上限截断, 是否可用)。
 //
 // ok=false 的情形（写失败 / 队列满放弃 / 零字节 / 登记时已被关掉落盘）必须让调用方把原因写到 Flow 上 ——
@@ -588,12 +649,13 @@ func (w *spoolWriter) Close() (string, int64, bool, bool) {
 	if w == nil || w.closed || w.f == nil {
 		return "", 0, false, false
 	}
+	w.flushPending()
 	w.closed = true
 	close(w.ch)
 	<-w.done
 	w.f = nil
 	w.bw = nil
-	if w.written == 0 || w.failed.Load() {
+	if w.written == 0 || w.failed.Load() || w.aborted.Load() {
 		w.discard()
 		return "", 0, false, false
 	}
@@ -825,50 +887,112 @@ func (s *Server) onSpoolEvicted(ids []string) {
 	}
 }
 
+// SetBinarySpoolSkipBytes 设置大体积二进制下载跳过全量落盘的字节阈值（<=0 恢复默认 16MB）。
+func (s *Server) SetBinarySpoolSkipBytes(n int64) {
+	if s == nil {
+		return
+	}
+	s.binarySpoolSkipBytes = n
+}
+
+func (s *Server) binarySpoolSkipLimit() int64 {
+	if s != nil && s.binarySpoolSkipBytes > 0 {
+		return s.binarySpoolSkipBytes
+	}
+	return defaultBinarySpoolSkipBytes
+}
+
 // respSpoolRun 把「边转发边捕获」的内存副本与「边转发边落盘」的完整字节串起来。
 //
 // 懒启动（lazy）：长度未知（chunked）的响应在读到 maxBodyCapture 之前**不建文件** ——
 // 绝大多数接口都是 chunked 且只有几 KB，若每条都落盘再删，等于给所有流量加一次磁盘写。
 // 只有在「内存副本已经装不下」那一刻才开文件并补写前缀，既保住完整内容又不添无谓 IO。
+// 大体积二进制/应用下载（> binarySpoolSkipLimit）跳过全量落盘，仅在内存中保留前 64KB 文件头。
 type respSpoolRun struct {
-	s         *Server
-	f         *Flow
-	fromStart bool          // 已知是大响应 / 类型不留内存 ⇒ 第一个字节就落盘
-	prefix    func() []byte // 取当前内存副本（懒启动时补写已读过的整段）
-	need      int64         // 懒启动门槛（= maxBodyCapture）
-	seen      int64         // 已见总字节（含构造时已存在于 prefix 的 respPre 及本轮 p）
-	w         *spoolWriter
-	done      bool
+	s             *Server
+	f             *Flow
+	fromStart     bool          // 已知是大响应 / 类型不留内存 ⇒ 第一个字节就落盘
+	prefix        func() []byte // 取当前内存副本（懒启动时补写已读过的整段）
+	need          int64         // 懒启动门槛（= maxBodyCapture）
+	seen          int64         // 已见总字节（含构造时已存在于 prefix 的 respPre 及本轮 p）
+	isBinDownload bool          // 命中二进制/安装包/媒体下载特征
+	skipLimit     int64         // 二进制下载跳过全量落盘的字节阈值
+	skippedBinary bool          // 已跳过全量落盘（仅保留前 64KB 文件头）
+	head          []byte        // 前 binaryHeadPreviewBytes 原始字节（大二进制跳过时写回 RespBodyBase64）
+	w             *spoolWriter
+	done          bool
 }
 
 // newRespSpoolRun 按响应特征决定是否落盘；不需要时返回 nil（调用方直接 Write 即可）。
-//
-// 调用方保证：这是「不在内存里完整保留」的响应（长度未知，或超过 maxBodyCapture，
-// 或类型命中 shouldCaptureBody 的黑名单），且不是 SSE/ndjson 这类流式类型。
 func (s *Server) newRespSpoolRun(f *Flow, ct string, contentLength int64, prefix func() []byte) *respSpoolRun {
-	if s == nil || f == nil || s.spool == nil || !s.spool.Enabled() {
+	return s.newRespSpoolRunWithDisposition(f, ct, "", contentLength, prefix)
+}
+
+// newRespSpoolRunWithDisposition 按 Content-Type、Content-Disposition、URL 路径与长度决定落盘策略。
+//
+// 大于 binarySpoolSkipLimit 的二进制/应用下载响应直接进入「仅留前 64KB 文件头」模式，不建临时文件；
+// 未知长度（chunked）的二进制下载若流式转发中途跨过阈值，也会立即中止并回收临时文件、平滑降级为 large_binary。
+func (s *Server) newRespSpoolRunWithDisposition(f *Flow, ct, contentDisposition string, contentLength int64, prefix func() []byte) *respSpoolRun {
+	if s == nil || f == nil {
 		return nil
 	}
 	if isStreamingContentType(ct) {
 		return nil
 	}
+	spoolEnabled := s.spool != nil && s.spool.Enabled()
+	urlPath := f.Path
+	if urlPath == "" {
+		urlPath = f.URL
+	}
+	isBin := isBinaryDownloadResponse(ct, contentDisposition, urlPath)
+	skipLimit := s.binarySpoolSkipLimit()
+	skipNow := isBin && contentLength > skipLimit
+
 	keep, _ := shouldCaptureBodyReason(ct, contentLength)
 	full := keep && contentLength >= 0 && contentLength <= s.maxBodyCapture
-	if full {
-		return nil // 内存里已经是完整正文，不需要文件
+	if !skipNow && (!spoolEnabled || full) {
+		return nil
 	}
 	var initSeen int64
+	var initHead []byte
 	if keep && prefix != nil {
-		initSeen = int64(len(prefix()))
+		pre := prefix()
+		initSeen = int64(len(pre))
+		if isBin && len(pre) > 0 {
+			n := len(pre)
+			if n > binaryHeadPreviewBytes {
+				n = binaryHeadPreviewBytes
+			}
+			initHead = make([]byte, n, binaryHeadPreviewBytes)
+			copy(initHead, pre[:n])
+		}
 	}
 	return &respSpoolRun{
-		s:         s,
-		f:         f,
-		fromStart: !keep || contentLength > s.maxBodyCapture,
-		prefix:    prefix,
-		need:      s.maxBodyCapture,
-		seen:      initSeen,
+		s:             s,
+		f:             f,
+		fromStart:     !keep || contentLength > s.maxBodyCapture,
+		prefix:        prefix,
+		need:          s.maxBodyCapture,
+		seen:          initSeen,
+		isBinDownload: isBin,
+		skipLimit:     skipLimit,
+		skippedBinary: skipNow,
+		head:          initHead,
 	}
+}
+
+func (r *respSpoolRun) appendHead(p []byte) {
+	if !r.isBinDownload || len(p) == 0 || len(r.head) >= binaryHeadPreviewBytes {
+		return
+	}
+	room := binaryHeadPreviewBytes - len(r.head)
+	if len(p) < room {
+		room = len(p)
+	}
+	if r.head == nil {
+		r.head = make([]byte, 0, binaryHeadPreviewBytes)
+	}
+	r.head = append(r.head, p[:room]...)
 }
 
 // Write 在转发循环里对每个读到的 chunk 调一次（必须在把该 chunk 追加进内存副本之后再调）。
@@ -877,6 +1001,22 @@ func (r *respSpoolRun) Write(p []byte) {
 		return
 	}
 	r.seen += int64(len(p))
+	r.appendHead(p)
+	if r.skippedBinary {
+		return
+	}
+	// 未知长度（chunked）的二进制/应用下载跨过阈值后中止并丢弃临时文件，转为仅留前 64KB 文件头。
+	if r.isBinDownload && r.skipLimit > 0 && r.seen > r.skipLimit {
+		if r.w != nil {
+			r.w.Abort()
+			r.w = nil
+		}
+		r.skippedBinary = true
+		return
+	}
+	if r.s == nil || r.s.spool == nil || !r.s.spool.Enabled() {
+		return
+	}
 	if r.w == nil {
 		var pre []byte
 		if r.prefix != nil {
@@ -915,6 +1055,22 @@ func (r *respSpoolRun) Close() {
 		return
 	}
 	r.done = true
+	if r.skippedBinary {
+		if r.w != nil {
+			r.w.Abort()
+			r.w = nil
+		}
+		r.f.RespBody = ""
+		r.f.RespBodyFile = ""
+		r.f.RespBodyFileSize = 0
+		r.f.RespBodyFileCapped = false
+		r.f.RespBodyOmitted = "large_binary"
+		if len(r.head) > 0 {
+			r.f.RespBodyBase64 = base64.StdEncoding.EncodeToString(r.head)
+			r.f.RespBodyKept = int64(len(r.head))
+		}
+		return
+	}
 	if r.w == nil {
 		return
 	}

@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"qing/core/internal/atomicfile"
 )
 
 // autoHLColors 是自动高亮的颜色优先级顺序（与界面 tab 顺序一致，命中即停）。
@@ -242,10 +244,7 @@ func (s *Server) SetAutoHLConfig(c *AutoHLConfig) error {
 		return errAutoHL("序列化失败：" + err.Error())
 	}
 	path := s.autoHLFilePath()
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		_ = os.MkdirAll(dir, 0o755)
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
+	if err := atomicfile.WriteFileAsync(path, b, 0o644); err != nil {
 		return errAutoHL("写入失败：" + err.Error())
 	}
 	s.autoHLCache.Store(norm)

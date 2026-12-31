@@ -146,7 +146,8 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	answerExpectContinue(conn, req)
 
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
-	rb, _, rberr := s.prepareReqBody(f, req, s.reqCaptureLimit(f))
+	reqLimit := s.reqCaptureLimit(f)
+	rb, _, rberr := s.prepareReqBody(f, req, reqLimit)
 	if rberr != nil {
 		// 修：这条分支原先只回 502 就 return，**漏了 s.publish** ——
 		// 会话从列表里静默消失，用户只能看到「没抓到」。同函数的网关拦截分支会正常上屏。
@@ -170,7 +171,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	} else if hasRequestBodyRule(s.rulesForFlow(f), f) {
 		// B8：正文长度未知或超过记录上限时走「边转发边捕获」，规则引擎拿不到完整正文，
 		// 请求体重写会静默失效 —— 明确提示，而不是让用户以为规则已生效。
-		f.noteReqBodyRulesSkipped(req.ContentLength, s.maxBodyCapture)
+		f.noteReqBodyRulesSkipped(req.ContentLength, reqLimit)
 	}
 	// 网关 L7 每次都要判（跟正文无关），所以放在上面那个分支之外。
 	if s.applyRequestRules(f, req, ruleBody) {
@@ -469,6 +470,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	// 与 A9 那批「条件永不生效」缺陷同族。（赋值只是把后面 finish 时的那次提前，无副作用。）
 	f.StatusCode = resp.StatusCode
 	respLimit := s.respCaptureLimit(f)
+	isHead := req != nil && strings.EqualFold(req.Method, http.MethodHead)
 	wantRespBody := hasResponseBodyRule(respRules, f) || s.hasBreakpointRule(f, phaseResponse) || s.HasScriptRule(f, phaseResponse)
 	// 门控从「长度必须已知」放宽为
 	// 「长度已知 → 直接整读；长度未知（分块传输）→ 先缓冲后决定」。
@@ -476,11 +478,11 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	// 而现代动态接口大量是分块，用户反馈「部分重写不生效」。详见 respbuf.go。
 	respCT := resp.Header.Get("Content-Type")
 	isBinProto := isBinaryProtoContentType(respCT)
-	unknownLen := wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
+	unknownLen := !isHead && wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
 		!isNoBufferRespContentType(respCT)
-	needRespBody := wantRespBody &&
+	needRespBody := !isHead && wantRespBody && respAllowsBody(resp) &&
 		resp.ContentLength >= 0 && resp.ContentLength <= respLimit
-	if wantRespBody && !needRespBody && !unknownLen {
+	if !isHead && wantRespBody && respAllowsBody(resp) && !needRespBody && !unknownLen {
 		f.noteRespBodyRulesSkipped(resp.ContentLength, respLimit)
 	}
 	// 请求重写可能已把请求体解码/修改，转发时长度以实际字节为准。
@@ -578,9 +580,14 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		needRespBody = true
 	} else {
 		if hasResponseRule(respRules, f) {
-			// 未整读 body（流式转发）——但「只改状态码 / 响应头」的规则仍需在此应用，
+			// 未整读 body（流式/无正文转发）——「只改状态码 / 响应头」的规则仍需在此应用，
 			// 且必须赶在下面拼响应头之前。body 传 nil：该分支本就不处理响应体。
 			s.applyResponseRules(f, resp, nil)
+		}
+		if !s.awaitResponseBreakpoint(f, resp, nil) {
+			s.publish(f)
+			_ = conn.Close()
+			return
 		}
 		if s.HasScriptRule(f, phaseResponse) {
 			respRes := s.ApplyScriptResponse(f, resp, nil, false)
@@ -618,13 +625,14 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		// A5：上游声明了尾字段 → 必须 chunked（长度已知也装不下尾字段，RFC 9112 §7.1）
 		respTrailerKeys := trailerNames(resp.Trailer)
 		switch {
-		case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified ||
-			(resp.StatusCode >= 100 && resp.StatusCode < 200):
+		case !respCodeAllowsBody(resp.StatusCode):
 			// T2 配套：1xx/204/304 **不能**带 Content-Length 或 chunked，
 			// 否则客户端会去读一个并不存在的正文，或把下一条响应读串。
 		case resp.ContentLength >= 0 && len(respTrailerKeys) == 0:
 			// 已知长度（含上游本为 chunked 但 Go 已聚合出长度）
 			resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+		case isHead:
+			// HEAD 响应没有正文，不能加 Transfer-Encoding: chunked
 		case reqChanged:
 			// 请求被改过、上游长度未知：必须用 chunked 才能正确界定边界
 			resp.Header.Set("Transfer-Encoding", "chunked")
@@ -716,7 +724,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
 	// 落盘（A+C）：完整原始字节旁路写盘，内存副本仍只留前 maxBodyCapture。
-	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
+	spool := s.newRespSpoolRunWithDisposition(f, ct, resp.Header.Get("Content-Disposition"), resp.ContentLength, func() []byte { return captured })
 	if len(respPre) > 0 && !capture {
 		spool.Write(respPre)
 	}
@@ -780,7 +788,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	}
 	f.RespTrailers = headersToSlice(realTrailers(resp.Trailer))
 	noteDroppedRespTrailers("mitm", resp.Header.Get("Transfer-Encoding") != "chunked", resp)
-	if capture {
+	if capture && f.RespBodyOmitted != "large_binary" {
 		if int64(len(captured)) > s.maxBodyCapture {
 			captured = captured[:s.maxBodyCapture]
 		}

@@ -19,18 +19,19 @@ import (
 	"time"
 
 	"qing/core/internal/appver"
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/i18n"
 	"qing/core/internal/tun"
 )
 
 const (
-	dataTransferFormat             = "qing-data-bundle"
-	dataTransferVersion            = 1
-	dataTransferMaxLocalFileBytes  = 4 * 1024 * 1024 * 1024  // 4 GiB 单文件流式解压上限
+	dataTransferFormat               = "qing-data-bundle"
+	dataTransferVersion              = 1
+	dataTransferMaxLocalFileBytes    = 4 * 1024 * 1024 * 1024  // 4 GiB 单文件流式解压上限
 	dataTransferMaxLocalExtractBytes = 64 * 1024 * 1024 * 1024 // 64 GiB 总解压上限
-	dataTransferMaxJSONBytes       = 64 * 1024 * 1024        // 64 MiB JSON 配置内存读取上限
-	dataTransferMaxFileBytes       = 64 * 1024 * 1024        // 64 MiB 小文件/目录比对读取上限
-	dataTransferMaxBackups         = 5
+	dataTransferMaxJSONBytes         = 64 * 1024 * 1024        // 64 MiB JSON 配置内存读取上限
+	dataTransferMaxFileBytes         = 64 * 1024 * 1024        // 64 MiB 小文件/目录比对读取上限
+	dataTransferMaxBackups           = 5
 )
 
 type dataTransferItemSpec struct {
@@ -929,6 +930,8 @@ func pruneOldImportBackups(backupsDir string, keep int) {
 }
 
 func (a *Server) createPreImportBackup(cfgDir string, itemAllowed func(string) bool) string {
+	// 导入前先把待落盘的异步修改全部刷出，防止旧延迟写入反覆写新导入的配置文件。
+	_ = atomicfile.FlushAll()
 	if cfgDir == "" {
 		return ""
 	}

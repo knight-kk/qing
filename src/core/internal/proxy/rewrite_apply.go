@@ -35,7 +35,7 @@ import (
 // gatewayL7Gate 调用），这里只剩重写。返回值保留是为了调用点少改一处，
 // 恒为 false。
 func (s *Server) applyRequestRules(f *Flow, req *http.Request, body *[]byte) bool {
-	if (f != nil && f.Hidden) || body == nil {
+	if f != nil && f.Hidden {
 		return false
 	}
 	// ：来源必须在任何规则匹配前定下来（AI 独立规则只看 AI 来源的请求）。
@@ -59,6 +59,9 @@ func (s *Server) applyRequestRules(f *Flow, req *http.Request, body *[]byte) boo
 		case "header":
 			applyHeaderRule(req.Header, r)
 		case "body":
+			if body == nil {
+				continue
+			}
 			*body = []byte(applyBodyRule(string(*body), r))
 			f.ReqBody = string(*body)
 			// 有原始字节副本时同步更新（仅 multipart 请求会存），

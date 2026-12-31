@@ -26,11 +26,11 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"qing/core/internal/i18n"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"qing/core/internal/i18n"
 	"strconv"
 	"strings"
 	"time"
@@ -117,7 +117,7 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		// Method 记 GET（与 h1 的 WS 会话一致）：线上是扩展 CONNECT，但用户在列表里
 		// 看到的是「一个 WebSocket 请求」，按 GET 过滤两边都能命中。
 		ID: s.nextID(), Method: http.MethodGet, Scheme: scheme, Host: hostOnly, Path: r.URL.Path,
-		URL: scheme + "://" + hostForURL(host) + r.URL.RequestURI(), ReqHeaders: headersToSlice(r.Header),
+		URL: scheme + "://" + hostForSchemeURL(host, scheme) + r.URL.RequestURI(), ReqHeaders: headersToSlice(r.Header),
 		ClientModel: clientModelFromUA(r.Header.Get("User-Agent")),
 		Time:        start, Protocol: "HTTP/2", ProxyProto: opt.proto("https"), Source: "qing",
 	}

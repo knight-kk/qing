@@ -32,6 +32,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"qing/core/internal/atomicfile"
 	"qing/core/internal/certmgr"
 	"qing/core/internal/proxy"
 	"qing/core/internal/sysproc"
@@ -87,6 +88,7 @@ func main() {
 
 	uisrv.InitCrashLog()
 	uisrv.ApplyDefaultMemLimit()
+	atomicfile.EnableAsyncPersist(150 * time.Millisecond)
 
 	certDir, err := defaultCertDir()
 	if err != nil {

@@ -288,44 +288,8 @@ func (s *Server) serveTunnelWithLocalApp(clientConn net.Conn, host string, port 
 		return
 	}
 
-	// 若关闭了自动解密，直接盲转发（只保证连通，不解析内容）
-	if !s.autoDecrypt.Load() {
-		diagLog("BRANCH-2", "autoDecrypt-off->blindTunnel host=%s proto=%s", target, proxyProto)
-		preTaken = true
-		s.blindTunnel(clientConn, target, "", opt)
-		return
-	}
-
-	// A2：命中「跳过解密」列表的域名根本不尝试 MITM。
-	if !s.ShouldDecrypt(target) {
-		diagLog("BRANCH-2a", "ignore-hosts->blindTunnel host=%s proto=%s", target, proxyProto)
-		preTaken = true
-		s.blindTunnel(clientConn, target, "", opt)
-		return
-	}
-
-	// 自动绕行快路径：CONNECT 目标本身是非 IP 域名且已命中临时绕行表时，
-	// 直接盲转发跳过首包嗅探，避免额外等待 ClientHello 带来的首包延迟。
-	// 查询按「设备 + 域名」：同一域名在不同客户端上的证书记忆互不影响。
-	targetHost := stripPort(target)
-	// 只有开了自动绕行才解析设备：解析会登记设备并触发 ARP 探测，关掉功能时不该有这层副作用。
-	abDevID := ""
-	if s.AutoBypassEnabled() {
-		abDevID = s.autoBypassDeviceID(clientIPOfAddr(remoteAddrString(clientConn)))
-	}
-	if targetHost != "" && net.ParseIP(targetHost) == nil && s.AutoBypassEnabled() && !s.IsExplicitlyIncludedHost(targetHost) {
-		if entry, ok := s.IsAutoBypassedDevice(abDevID, targetHost); ok {
-			diagLog("BRANCH-2c-pre", "auto-bypass(target)->blindTunnel host=%s matched=%q bypassCount=%d proto=%s",
-				target, entry.Host, entry.BypassCount, proxyProto)
-			preTaken = true
-			o := opt
-			o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
-			s.blindTunnel(clientConn, target, "", o)
-			return
-		}
-	}
-
-	// 嗅探：TLS / 明文 HTTP / 服务端先说话 / 其它。
+	// 嗅探：TLS / 明文 HTTP / h2c / 服务端先说话 / 其它。
+	// SSL 解密策略仅作用于 TLS 流量：必须先嗅探首包，避免把隧道内明文 HTTP/h2c 误打进盲转发。
 	// 有预建连接时多盯一个信号（上游 banner），banner-first 协议不再白等 peekTimeout。
 	var (
 		clientPre []byte
@@ -339,73 +303,117 @@ func (s *Server) serveTunnelWithLocalApp(clientConn net.Conn, host string, port 
 	}
 	diagLog("PEEK", "host=%s sni=%q preLen=%d bannerLen=%d proto=%s", target, sni, len(clientPre), len(banner), proxyProto)
 
-	// A2：按 SNI 再判一次。已读字节必须原样回放给上游。
-	// banner（客户端先说话时也可能已经读到上游字节）同样要带走 —— 这条分支会复用 pre。
-	if sni != "" && !s.ShouldDecrypt(sni) {
-		diagLog("BRANCH-2b", "ignore-hosts(sni)->blindTunnel host=%s sni=%q", target, sni)
-		preTaken = true
-		o := opt
-		o.banner = banner
-		s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
-		return
-	}
-
-	// 自动绕行：历史已被客户端拒认或连续握手失败的域名直接盲转发直通，避免三方客户端反复重试失败。
-	checkHost := sni
-	if checkHost == "" {
-		checkHost = stripPort(target)
-	}
-	if len(clientPre) > 0 && clientPre[0] == 0x16 && s.AutoBypassEnabled() && !s.IsExplicitlyIncludedHost(checkHost) {
-		if entry, ok := s.IsAutoBypassedDevice(abDevID, checkHost); ok {
-			diagLog("BRANCH-2c", "auto-bypass->blindTunnelWithPrefix host=%s sni=%q bypassCount=%d",
-				target, sni, entry.BypassCount)
-			preTaken = true
-			o := opt
-			o.banner = banner
-			o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
-			s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
-			return
-		}
-	}
-
-	// 服务端先说话（banner 已读到）/ 空首包 / 非 TLS 非 HTTP：裸 TCP。
-	// 空首包是旧实现会继续 tls.Handshake 双方互等的场景；banner 是这次新加的早退信号。
-	// 客户端说了话就按它的首字节分流；只有客户端沉默时 banner 才是决定性信号。
-	// （客户端先说话 + 上游也吐了字节：banner 属于即将被丢弃/复用的预建连接 ——
-	// MITM/明文分支直接丢，裸 TCP 分支会补发。）
-	if len(clientPre) == 0 || (clientPre[0] != 0x16 && !looksLikeHTTP(clientPre) && !looksLikeH2C(clientPre)) {
-		diagLog("RAW-TCP", "host=%s firstByte=%v preLen=%d bannerLen=%d -> rawTunnel",
-			target, firstByteOf(clientPre), len(clientPre), len(banner))
-		preTaken = true
-		s.rawTunnelWithPrefix(clientConn, target, clientPre, banner, pkg, opt)
-		return
-	}
-
-	// 走到这里说明要用 MITM / 明文解析：预建连接帮不上忙（上游由 transport 另建）。
-	// 立刻关掉，既避免后面的降级盲转发误用它，也早一点释放 fd。
-	opt.pre = nil
-	// ：把嗅探到的 SNI 带进转发层（见 tunnelOpt.sni 的说明）。
-	opt.sni = sni
-	if pre != nil {
-		_ = pre.Close()
-		pre = nil
-	}
-
-	// 隧道内是明文 HTTP/2（h2c Prior Knowledge，如明文 gRPC over CONNECT/SOCKS）。
+	// 隧道内是明文 HTTP/2（h2c Prior Knowledge，如明文 gRPC over CONNECT/SOCKS）：不受 SSL 解密开关限制。
 	if looksLikeH2C(clientPre) {
+		opt.pre = nil
+		opt.sni = ""
+		if pre != nil {
+			_ = pre.Close()
+			pre = nil
+		}
 		diagLog("H2C-TUNNEL", "host=%s -> serveH2CTunnel", target)
 		s.serveH2CTunnel(clientConn, target, clientPre, pkg, opt)
 		return
 	}
 
-	// 隧道内是明文 HTTP（典型：Clash Meta 的 HTTP outbound 转发 ws）。
-	if clientPre[0] != 0x16 {
+	// 隧道内是明文 HTTP（如 TUN/SOCKS5/CONNECT:80）：不受 SSL 解密开关与跳过名单限制。
+	if len(clientPre) > 0 && clientPre[0] != 0x16 && looksLikeHTTP(clientPre) {
+		opt.pre = nil
+		opt.sni = ""
+		if pre != nil {
+			_ = pre.Close()
+			pre = nil
+		}
 		diagLog("PLAIN-TUNNEL", "host=%s firstByte=0x%02x ->handlePlainTunnel", target, clientPre[0])
 		s.handlePlainTunnel(clientConn, target, clientPre, pkg, opt)
 		return
 	}
 
-	s.prefixedMITM(clientConn, target, clientPre, sni, pkg, opt)
+	// TLS 流量：按自动解密总开关 / 跳过解密名单 / 自动绕行表决定是否盲转发。
+	if len(clientPre) > 0 && clientPre[0] == 0x16 {
+		if !s.autoDecrypt.Load() {
+			diagLog("BRANCH-2", "autoDecrypt-off->blindTunnelWithPrefix host=%s proto=%s", target, proxyProto)
+			preTaken = true
+			o := opt
+			o.banner = banner
+			s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
+			return
+		}
+		if !s.ShouldDecrypt(target) {
+			diagLog("BRANCH-2a", "ignore-hosts->blindTunnelWithPrefix host=%s proto=%s", target, proxyProto)
+			preTaken = true
+			o := opt
+			o.banner = banner
+			s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
+			return
+		}
+		if sni != "" && !s.ShouldDecrypt(sni) {
+			diagLog("BRANCH-2b", "ignore-hosts(sni)->blindTunnelWithPrefix host=%s sni=%q", target, sni)
+			preTaken = true
+			o := opt
+			o.banner = banner
+			s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
+			return
+		}
+		checkHost := sni
+		if checkHost == "" {
+			checkHost = stripPort(target)
+		}
+		// 只有开了自动绕行才解析设备：解析会登记设备并触发 ARP 探测，关掉功能时不该有这层副作用。
+		if s.AutoBypassEnabled() && !s.IsExplicitlyIncludedHost(checkHost) {
+			abDevID := s.autoBypassDeviceID(clientIPOfAddr(remoteAddrString(clientConn)))
+			if entry, ok := s.IsAutoBypassedDevice(abDevID, checkHost); ok {
+				diagLog("BRANCH-2c", "auto-bypass->blindTunnelWithPrefix host=%s sni=%q bypassCount=%d",
+					target, sni, entry.BypassCount)
+				preTaken = true
+				o := opt
+				o.banner = banner
+				o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
+				s.blindTunnelWithPrefix(clientConn, target, sni, clientPre, "", false, o)
+				return
+			}
+		}
+		// 走到这里说明要做 MITM：预建连接帮不上忙（上游由 transport 另建）。
+		opt.pre = nil
+		opt.sni = sni
+		if pre != nil {
+			_ = pre.Close()
+			pre = nil
+		}
+		s.prefixedMITM(clientConn, target, clientPre, sni, pkg, opt)
+		return
+	}
+
+	// 非 TLS / 非 HTTP / 非 h2c（含空首包与服务端先说话）：
+	// 优先命中自动绕行（保留 TLS/banner 预嗅探后的自动绕行语义），再检查关闭自动解密或跳过名单。
+	if s.AutoBypassEnabled() {
+		checkHost := stripPort(target)
+		if !s.IsExplicitlyIncludedHost(checkHost) {
+			abDevID := s.autoBypassDeviceID(clientIPOfAddr(remoteAddrString(clientConn)))
+			if entry, ok := s.IsAutoBypassedDevice(abDevID, checkHost); ok {
+				diagLog("BRANCH-2c-nonhttp", "auto-bypass->blindTunnelWithPrefix host=%s bypassCount=%d",
+					target, entry.BypassCount)
+				preTaken = true
+				o := opt
+				o.banner = banner
+				o.bypassStatus = i18n.TActive(i18n.KeyCoreTunnelStatusAutoBypass)
+				s.blindTunnelWithPrefix(clientConn, target, "", clientPre, "", false, o)
+				return
+			}
+		}
+	}
+	if !s.autoDecrypt.Load() || !s.ShouldDecrypt(target) {
+		diagLog("BRANCH-2d", "non-http-ssl-bypass->blindTunnelWithPrefix host=%s proto=%s", target, proxyProto)
+		preTaken = true
+		o := opt
+		o.banner = banner
+		s.blindTunnelWithPrefix(clientConn, target, "", clientPre, "", false, o)
+		return
+	}
+	diagLog("RAW-TCP", "host=%s firstByte=%v preLen=%d bannerLen=%d -> rawTunnel",
+		target, firstByteOf(clientPre), len(clientPre), len(banner))
+	preTaken = true
+	s.rawTunnelWithPrefix(clientConn, target, clientPre, banner, pkg, opt)
 }
 
 func firstByteOf(b []byte) string {

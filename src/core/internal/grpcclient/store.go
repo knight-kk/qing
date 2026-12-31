@@ -207,7 +207,7 @@ func (s *Store) flushHistory(snap []HistoryItem, seq uint64) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(s.historyPath, b, 0o600); err != nil {
+	if err := atomicfile.WriteFileAsync(s.historyPath, b, 0o600); err != nil {
 		return err
 	}
 	s.histWrittenSeq = seq
@@ -224,7 +224,7 @@ func (s *Store) flushPresets(snap []PresetItem, seq uint64) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(s.presetsPath, b, 0o600); err != nil {
+	if err := atomicfile.WriteFileAsync(s.presetsPath, b, 0o600); err != nil {
 		return err
 	}
 	s.presetWritten = seq

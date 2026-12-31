@@ -94,7 +94,7 @@ func (a *Server) saveProtoSchemas(cfg proxy.ProtoSchemaConfig) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(a.protoSchemaPath(), b, 0o600)
+	return atomicfile.WriteFileAsync(a.protoSchemaPath(), b, 0o600)
 }
 
 // reloadProtoSchemas 从磁盘重新加载 proto_schemas.json 并应用到解码注册表。
@@ -102,6 +102,7 @@ func (a *Server) reloadProtoSchemas() {
 	if a.srv == nil {
 		return
 	}
+	_ = atomicfile.FlushAll()
 	b, err := os.ReadFile(a.protoSchemaPath())
 	if err != nil {
 		return
@@ -139,6 +140,7 @@ func (a *Server) handleProtoConfig(w http.ResponseWriter, r *http.Request) {
 			"ok":     true,
 			"config": reg.Config(),
 			"status": st,
+			"tree":   reg.DescribeTree(),
 		})
 	default:
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})

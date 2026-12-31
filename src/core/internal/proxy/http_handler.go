@@ -57,14 +57,19 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// A13：拦截名单（明文 HTTP 路径）。
 	//
 	// 「拦截器 = 网关」这条搜索条件也才有数据可匹配 —— 所以先记一条最小会话再回 403。
+	urlHost := hostForSchemeURL(r.Host, scheme)
+	hostOnly := stripPort(r.Host)
+	if hostOnly == "" {
+		hostOnly = r.Host
+	}
 	if blocked, why := s.ShouldBlockHostForClient(r.Host, localApp, pkg); blocked {
 		diagLog("GATE-BLOCK", "http host=%s reason=%s", r.Host, why)
 		s.publishGateBlock(gateBlock{
 			Method:     r.Method,
 			Scheme:     scheme,
-			Host:       r.Host,
+			Host:       hostOnly,
 			Path:       r.URL.Path,
-			URL:        scheme + "://" + r.Host + r.URL.RequestURI(),
+			URL:        scheme + "://" + urlHost + r.URL.RequestURI(),
 			ClientAddr: clientAddr,
 			Package:    pkg,
 			LocalApp:   localApp,
@@ -87,9 +92,9 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 				s.publishGateBlock(gateBlock{
 					Method:     r.Method,
 					Scheme:     scheme,
-					Host:       r.Host,
+					Host:       hostOnly,
 					Path:       r.URL.Path,
-					URL:        scheme + "://" + r.Host + r.URL.RequestURI(),
+					URL:        scheme + "://" + urlHost + r.URL.RequestURI(),
 					ClientAddr: clientAddr,
 					Package:    pkg,
 					LocalApp:   localApp,
@@ -113,9 +118,9 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	f := &Flow{
 		Method:      r.Method,
 		Scheme:      scheme,
-		Host:        r.Host,
+		Host:        hostOnly,
 		Path:        r.URL.Path,
-		URL:         r.URL.String(),
+		URL:         scheme + "://" + urlHost + r.URL.RequestURI(),
 		ReqHeaders:  headersToSliceOrdered(r.Header, takeConnReqHeaderOrder(r.Context())),
 		ClientModel: clientModelFromUA(r.Header.Get("User-Agent")),
 		Time:        start,
@@ -126,8 +131,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.setClientWithLocalApp(clientAddr, pkg, localApp)
 	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, r.Proto)
-	origHost := r.Host
-	f.URL = scheme + "://" + r.Host + r.URL.RequestURI()
+	origHost := urlHost
 	// 服务器地址：目标 host:port（明文默认 80，https 默认 443）。只记 IP 字面量，域名留空（见 setServerAddr）
 	setServerAddr(f, r.Host, defaultPort)
 
@@ -152,7 +156,8 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.finishPending(f)
 
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
-	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
+	reqLimit := s.reqCaptureLimit(f)
+	rb, _, rberr := s.prepareReqBody(f, r, reqLimit)
 	if rberr != nil {
 		f.Error = i18n.TActive(i18n.KeyCoreFlowErrReadReqBody, "err", rberr.Error())
 		s.finish(f, w, 502, "Bad Request", nil, start)
@@ -168,7 +173,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		ruleBody = &reqBody
 	} else if hasRequestBodyRule(s.rulesForFlow(f), f) {
 		// B8：同 handleMITMRequest —— 拿不到完整正文时请求体重写会静默失效。
-		f.noteReqBodyRulesSkipped(r.ContentLength, s.maxBodyCapture)
+		f.noteReqBodyRulesSkipped(r.ContentLength, reqLimit)
 	}
 	// 网关 L7 每次都要判（跟正文无关），所以放在上面那个分支之外。
 	if s.applyRequestRules(f, r, ruleBody) {
@@ -430,16 +435,17 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 与 A9 那批「条件永不生效」缺陷同族。（赋值只是把后面 finish 时的那次提前，无副作用。）
 	f.StatusCode = resp.StatusCode
 	respLimit := s.respCaptureLimit(f)
+	isHead := r != nil && strings.EqualFold(r.Method, http.MethodHead)
 	wantRespBody := hasResponseBodyRule(respRules, f) || s.hasBreakpointRule(f, phaseResponse) || s.HasScriptRule(f, phaseResponse)
 	// 门控从「长度必须已知」放宽为
 	// 「长度已知 → 直接整读；长度未知（分块传输）→ 先缓冲后决定」。详见 respbuf.go。
 	respCT := resp.Header.Get("Content-Type")
 	isBinProto := isBinaryProtoContentType(respCT)
-	unknownLen := wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
+	unknownLen := !isHead && wantRespBody && resp.ContentLength < 0 && respAllowsBody(resp) &&
 		!isNoBufferRespContentType(respCT)
-	needRespBody := wantRespBody &&
+	needRespBody := !isHead && wantRespBody && respAllowsBody(resp) &&
 		resp.ContentLength >= 0 && resp.ContentLength <= respLimit
-	if wantRespBody && !needRespBody && !unknownLen {
+	if !isHead && wantRespBody && respAllowsBody(resp) && !needRespBody && !unknownLen {
 		f.noteRespBodyRulesSkipped(resp.ContentLength, respLimit)
 	}
 
@@ -564,11 +570,14 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 未整读 body（流式转发）——但「只改状态码 / 响应头」的规则仍需在此应用，
+	// 未整读 body（流式/无正文转发）——「只改状态码 / 响应头」的规则与响应断点仍需在此应用，
 	// 且必须赶在下面写响应头之前。body 传 nil：该分支本就不处理响应体。
-	// （原实现把 applyResponseRules 只写在整读分支里，导致这类规则完全不生效。）
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
+	}
+	if !s.awaitResponseBreakpoint(f, resp, nil) {
+		s.publish(f)
+		panic(http.ErrAbortHandler)
 	}
 	if s.HasScriptRule(f, phaseResponse) {
 		respRes := s.ApplyScriptResponse(f, resp, nil, false)
@@ -586,6 +595,9 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// http.Server 改用 chunked（它的分帧由标准库负责，我们只在 body 之后补尾字段）。
 	if len(trailerNames(resp.Trailer)) > 0 {
 		resp.Header.Del("Content-Length")
+	} else if resp.Header.Get("Content-Length") == "" && resp.ContentLength >= 0 &&
+		respCodeAllowsBody(resp.StatusCode) && resp.Header.Get("Transfer-Encoding") == "" {
+		resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
 	}
 	// 本次是否落在「按 Content-Length 分帧」上：决定尾字段有没有传输位置（见下面的 DROP 日志）
 	clFramed := resp.Header.Get("Content-Length") != ""
@@ -600,6 +612,22 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	f.RespStartMs = time.Now().UnixMilli() // 收到响应头，视为响应开始
+
+	if isHead || !respCodeAllowsBody(resp.StatusCode) {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		f.RespContentType = resp.Header.Get("Content-Type")
+		f.RespHeaders = headersToSliceOrdered(resp.Header, headerOrderFromSlice(f.RespHeaders))
+		f.StatusCode = resp.StatusCode
+		f.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
+		f.ReqHeadersSize = headersByteSize(f.ReqHeaders, r.Method+" "+r.URL.RequestURI()+" "+r.Proto)
+		f.RespHeadersSize = headersByteSize(f.RespHeaders, resp.Proto+" "+resp.Status)
+		f.ReqSize = f.ReqHeadersSize + f.ReqBodySize
+		f.TotalSize = f.ReqHeadersSize + f.ReqBodySize + f.RespHeadersSize + f.RespBodySize
+		f.RespEndMs = time.Now().UnixMilli()
+		f.DurationMs = time.Since(start).Milliseconds()
+		s.publish(f)
+		return
+	}
 
 	// 流式转发 + 边转边捕获（受大小与类型限制，避免大文件占内存）
 	//
@@ -633,7 +661,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	if capture {
 		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
-	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
+	spool := s.newRespSpoolRunWithDisposition(f, ct, resp.Header.Get("Content-Disposition"), resp.ContentLength, func() []byte { return captured })
 	if len(respPre) > 0 && !capture {
 		spool.Write(respPre)
 	}
@@ -679,7 +707,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	spool.Close()
-	if capture {
+	if capture && f.RespBodyOmitted != "large_binary" {
 		if int64(len(captured)) > s.maxBodyCapture {
 			captured = captured[:s.maxBodyCapture]
 		}

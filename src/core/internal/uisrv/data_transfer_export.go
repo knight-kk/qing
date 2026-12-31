@@ -22,6 +22,8 @@ import (
 	"time"
 
 	kflate "github.com/klauspost/compress/flate"
+
+	"qing/core/internal/atomicfile"
 )
 
 const (
@@ -173,14 +175,14 @@ type dtExportPlanEntry struct {
 }
 
 type dtPreparedEntry struct {
-	entry      dtExportPlanEntry
-	method     uint16
-	crc        uint32
-	origSize   int64
-	payload    []byte
-	modTime    time.Time
-	skipped    bool
-	err        error
+	entry    dtExportPlanEntry
+	method   uint16
+	crc      uint32
+	origSize int64
+	payload  []byte
+	modTime  time.Time
+	skipped  bool
+	err      error
 }
 
 type dtExportProgress struct {
@@ -233,6 +235,8 @@ func (a *Server) scanExportPlan(
 	includeSecrets bool,
 	hook dtProgressHook,
 ) ([]dtExportPlanEntry, map[string]dataTransferBatchMeta, error) {
+	// 导出前强制落盘全部异步合并中的配置文件，确保导出包包含用户刚刚保存的最新修改。
+	_ = atomicfile.FlushAll()
 	cfgDir := a.dtConfigDir()
 	histDir := a.dtHistoryDir()
 	entries := make([]dtExportPlanEntry, 0, 64)
