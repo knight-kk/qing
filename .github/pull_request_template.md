@@ -20,7 +20,7 @@ PR 自查清单：勾选已实际完成并验证的项目；不适用的条件�
 
 ### 通用项
 - [ ] 所有 Go 命令均携带 `-tags http2legacy`
-- [ ] `cd src/core && go test -tags http2legacy ./internal/...` 全部通过（且通过 `python3 scripts/preflight.py` 的 `GOOS=linux` 测试交叉编译校验）
+- [ ] 已通过统一门禁 `python3 scripts/preflight.py --with-test`（或 `moon run :check`，含跨平台 `go vet`、`GOOS=linux` 测试交叉编译与 Go 单测；开发期可用 `--fast` 增量快检、`moon run core:test-failed` 精准重跑失败用例）
 
 ### 按改动条件验证（不适用项请删除）
 - [ ] 新增/修改的性能或时序敏感测试已接入 `internal/testutil`（云端 `CI=true` 自动放宽上限与容差，且未放宽功能语义/下限）

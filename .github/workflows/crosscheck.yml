@@ -1,27 +1,33 @@
 name: crosscheck
 
-# 基于 ubuntu-latest 的跨平台护栏（push 与 pull_request 自动运行，三路并行）：
-#   - build：darwin/linux/windows 三端 go vet + darwin(arm64/amd64)/windows(amd64) 桌面壳交叉编译验证
-#   - test：版本号规范校验 + Linux 全量 Go 单测（-tags http2legacy）
-#   - frontend-check：icons/tokens 双真源校验、vite build、svelte-check / tsc / ESLint（含反例校验）、uisrv Go 单测
+# 基于 moon v2 的跨平台统一护栏（本地与 CI 共用同一套 moon.yml）：
+#   - concurrency：同分支新推送自动取消未完成的旧跑，避免排队浪费
+#   - changes：按改动路径分流独立 Job，任一 Job 失败可直接点 Re-run failed jobs
+#   - check：moon ci 自动基于 Git 变更图仅跑受影响的静态门禁 / Go 单测 / 前端检查，并复用 .moon/cache
+#   - cross-build：仅 Go 改动时跑 darwin(arm64/amd64) 与 windows(amd64) 桌面壳交叉编译
+#   - e2e：仅前端 / uisrv / e2e 改动或手动触发时跑 Playwright（PR 跑 Chromium 冒烟；main/手动跑双引擎并行）
 on:
   workflow_dispatch:
     inputs:
-      run_tests:
-        description: "同时跑 Linux 版 go test（push/PR 时恒跑，此项仅对手动触发生效）"
+      run_full_e2e:
+        description: "同时跑完整双引擎 Playwright E2E（chromium + webkit）"
         type: boolean
-        default: true
+        default: false
   push:
-    # 仅声明 branches（不声明 tags）：任意分支推送均触发，所有 tag（含 v* 发版 tag）均跳过，避免与 release.yml 重复跑 CI
     branches:
       - "**"
     paths:
       - "VERSION"
       - "CHANGELOG.md"
+      - "moon.yml"
+      - ".moon/**"
       - "src/assets/app.rc"
       - "mobile/pubspec.yaml"
+      - "mobile/magisk/**"
       - "src/core/**"
       - "frontend/**"
+      - "tests/e2e/**"
+      - "tools/ui_ssot_*"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
       - "i18n/**"
@@ -33,10 +39,15 @@ on:
     paths:
       - "VERSION"
       - "CHANGELOG.md"
+      - "moon.yml"
+      - ".moon/**"
       - "src/assets/app.rc"
       - "mobile/pubspec.yaml"
+      - "mobile/magisk/**"
       - "src/core/**"
       - "frontend/**"
+      - "tests/e2e/**"
+      - "tools/ui_ssot_*"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
       - "i18n/**"
@@ -45,11 +56,136 @@ on:
       - ".github/workflows/crosscheck.yml"
       - ".github/workflows/release.yml"
 
+concurrency:
+  group: crosscheck-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  build:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.detect.outputs.go }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      e2e: ${{ steps.detect.outputs.e2e }}
+      e2e_full: ${{ steps.detect.outputs.e2e_full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: detect
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "e2e_full=${{ inputs.run_full_e2e }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="origin/${{ github.base_ref }}"
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}" || true
+            CHANGED="$(git diff --name-only "$BASE...HEAD" || true)"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED="ALL"
+            else
+              CHANGED="$(git diff --name-only "$BEFORE..${{ github.sha }}" || true)"
+            fi
+          fi
+
+          echo "=== Changed files ==="
+          echo "$CHANGED"
+
+          has_match() {
+            [ "$CHANGED" = "ALL" ] && return 0
+            echo "$CHANGED" | grep -Eq "$1"
+          }
+
+          if has_match '^(src/core/|src/third_party/webview_go/|src/assets/app\.rc|\.moon/|scripts/moon-helpers\.py|\.github/workflows/crosscheck\.yml)'; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if has_match '^(frontend/|assets/icons/|src/core/internal/uisrv/|i18n/|\.moon/|scripts/moon-helpers\.py|\.github/workflows/crosscheck\.yml)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if has_match '^(frontend/|src/core/internal/uisrv/|src/core/cmd/core/|tests/e2e/|assets/icons/)'; then
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "e2e=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" = "push" ]; then
+            echo "e2e_full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "e2e_full=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: src/core/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 安装 moon CLI 与 OpenCC
+        run: |
+          npm install -g @moonrepo/cli@2.6.10
+          python3 -m pip install opencc==1.4.2
+
+      - name: 恢复 .moon/cache
+        uses: actions/cache@v4
+        with:
+          path: .moon/cache
+          key: moon-check-${{ runner.os }}-${{ hashFiles('src/core/go.sum', 'frontend/package-lock.json', '.moon/**', '**/moon.yml') }}-${{ github.sha }}
+          restore-keys: |
+            moon-check-${{ runner.os }}-${{ hashFiles('src/core/go.sum', 'frontend/package-lock.json', '.moon/**', '**/moon.yml') }}-
+            moon-check-${{ runner.os }}-
+
+      - name: 安装 frontend 依赖
+        if: ${{ needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch' }}
+        working-directory: frontend
+        run: npm ci
+
+      - name: 运行统一门禁（moon ci 自动按改动图并行+缓存）
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            moon run :check core:test-uisrv
+          else
+            moon ci
+          fi
+
+  cross-build:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +199,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
-          # webview_go 的 WebView2 头依赖 Windows SDK 的 EventToken.h，MinGW 缺失需补齐
           MINGW_INC=/usr/x86_64-w64-mingw32/include
           if [ ! -f "$MINGW_INC/EventToken.h" ]; then
             sudo tee "$MINGW_INC/EventToken.h" > /dev/null <<'EOF'
@@ -74,32 +209,8 @@ jobs:
           EOF
           fi
 
-      - name: go vet（darwin 目标：内核 + mac 壳）
-        working-directory: src/core
-        env:
-          CGO_ENABLED: "0"
-        run: >
-          GOOS=darwin GOARCH=arm64 go vet -tags "http2legacy purego"
-          ./internal/... ./cmd/core ./cmd/desktop-mac
-
-      - name: go vet（linux 目标：内核，CGO_ENABLED=0）
-        working-directory: src/core
-        env:
-          CGO_ENABLED: "0"
-        run: >
-          go vet -tags http2legacy
-          ./internal/... ./cmd/core
-
-      - name: go vet（windows 目标：内核 + Windows 壳原生代码，CGO）
-        working-directory: src/core
-        env:
-          CGO_ENABLED: "1"
-          CC: x86_64-w64-mingw32-gcc
-          CXX: x86_64-w64-mingw32-g++
-        # Win32 WindowProc lParam / CreateDIBSection 出参指针转换会触发 unsafeptr 误报，其余检查全开
-        run: >
-          GOOS=windows GOARCH=amd64 go vet -unsafeptr=false -tags http2legacy
-          ./internal/... ./cmd/core ./cmd/desktop
+      - name: go vet（windows CGO）
+        run: python3 scripts/moon-helpers.py go-vet windows
 
       - name: build（darwin arm64 + amd64 mac 壳，purego）
         working-directory: src/core
@@ -122,39 +233,11 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -tags http2legacy -ldflags "-H windowsgui -s -w" -o ../../dist/windows/qing.exe ./cmd/desktop
           file ../../dist/windows/qing.exe
 
-  test:
-    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_tests }}
+  e2e-smoke:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' && needs.changes.outputs.e2e_full != 'true' }}
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: src/core/go.sum
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: 安装 OpenCC 并执行多语言词典发布门禁
-        run: |
-          python3 -m pip install opencc==1.4.2
-          python3 scripts/check-i18n.py --release
-
-      - name: 校验版本号与更新说明规范
-        run: python3 scripts/release-notes.py --check
-
-      - name: go test（linux 全量单测）
-        working-directory: src/core
-        env:
-          CGO_ENABLED: "0"
-        run: go test -tags http2legacy ./internal/... ./tools/paritydump/...
-
-  frontend-check:
-    # 前端静态检查、产物构建与 uisrv 单测
-    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -167,42 +250,101 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            tests/e2e/package-lock.json
 
-      - name: npm ci（frontend）
-        working-directory: frontend
-        run: npm ci
+      - name: 安装 moon 与依赖
+        run: |
+          npm install -g @moonrepo/cli@2.6.10
+          (cd frontend && npm ci)
+          (cd tests/e2e && npm ci)
 
-      - name: icons check（SVG Sprite 双真源校验）
-        working-directory: frontend
-        run: npm run icons:check
+      - name: 缓存并安装 Playwright Chromium
+        uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-${{ runner.os }}-${{ hashFiles('tests/e2e/package-lock.json') }}
 
-      - name: tokens check（前后端设计令牌双真源校验）
-        working-directory: frontend
-        run: npm run tokens:check
+      - name: 安装 Chromium 浏览器与系统依赖
+        working-directory: tests/e2e
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
+          npx playwright install-deps chromium
 
-      - name: vite build（frontend -> src/core/internal/uisrv/dist/app/）
-        working-directory: frontend
-        run: npm run build
+      - name: 运行 Chromium 核心冒烟（多 worker 隔离双内核）
+        run: moon run e2e:smoke
 
-      - name: svelte-check
-        working-directory: frontend
-        run: npm run check
+      - name: 上传失败 Trace
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-smoke-traces
+          retention-days: 3
+          path: |
+            tests/e2e/test-results
+            tests/e2e/.state/*.log
+          if-no-files-found: ignore
 
-      - name: tsc --noEmit
-        working-directory: frontend
-        run: npm run typecheck
+  e2e-full:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' && needs.changes.outputs.e2e_full == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: eslint（零报错）
-        working-directory: frontend
-        run: npm run lint
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: src/core/go.sum
 
-      - name: eslint 反例校验
-        working-directory: frontend
-        run: npm run lint:counterexamples
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            tests/e2e/package-lock.json
 
-      - name: go test（uisrv，产物存在态）
-        working-directory: src/core
-        env:
-          CGO_ENABLED: "0"
-        run: go test -tags http2legacy ./internal/uisrv/...
+      - name: 安装 moon 与依赖
+        run: |
+          npm install -g @moonrepo/cli@2.6.10
+          (cd frontend && npm ci)
+          (cd tests/e2e && npm ci)
+
+      - name: 缓存 Playwright 浏览器（${{ matrix.engine }}）
+        uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ matrix.engine }}-${{ runner.os }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+
+      - name: 安装浏览器与系统依赖（${{ matrix.engine }}）
+        working-directory: tests/e2e
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install ${{ matrix.engine }}
+          fi
+          npx playwright install-deps ${{ matrix.engine }}
+
+      - name: 运行全量 E2E（${{ matrix.engine }}，多 worker 隔离双内核）
+        run: moon run e2e:test-${{ matrix.engine }}
+
+      - name: 上传失败 Trace（${{ matrix.engine }}）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-full-${{ matrix.engine }}-traces
+          retention-days: 3
+          path: |
+            tests/e2e/test-results
+            tests/e2e/.state/*.log
+          if-no-files-found: ignore

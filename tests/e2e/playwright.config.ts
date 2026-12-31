@@ -1,20 +1,30 @@
 // qing uisrv 直连 e2e 配置。
-// 内核由 global-setup 自举（go build -tags http2legacy ./cmd/core，无壳），
-// 或经 QING_E2E_URL 直连外部 uisrv（macos.yml 冒烟复用入口）。
+// 内核由 global-setup 按 worker 槽位自举独立双内核（每槽位互不串扰，支持多 worker 并行），
+// 或经 QING_E2E_URL 直连外部 uisrv（自动退回单 worker）。
+import * as os from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 
-// 云端 CI（共享 Runner CPU 抖动较大）自动放宽超时与重试，功能断言本身保持严格。
 const isCloudCI = Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
+const isExternal = Boolean((process.env.QING_E2E_URL || '').trim());
+
+function resolveWorkers(): number {
+  if (isExternal) return 1;
+  const envVal = Number.parseInt(process.env.QING_E2E_WORKERS || '', 10);
+  if (Number.isFinite(envVal) && envVal >= 1) return envVal;
+  if (isCloudCI) return 2;
+  const cpus = os.cpus().length || 2;
+  return Math.min(4, Math.max(2, Math.floor(cpus / 2)));
+}
 
 export default defineConfig({
   testDir: './tests',
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
-  // 单 worker：内核是共享被测对象（抓包开关/规则/主题是全局态），串行最稳
-  workers: 1,
+  // self 模式每个并行槽位独享一对 new/old 内核与临时沙箱；单 spec 内部仍保持顺序执行
+  workers: resolveWorkers(),
   fullyParallel: false,
-  timeout: 45_000,
-  expect: { timeout: isCloudCI ? 8_000 : 7_000 },
+  timeout: isCloudCI ? 60_000 : 45_000,
+  expect: { timeout: isCloudCI ? 10_000 : 7_000 },
   forbidOnly: isCloudCI,
   retries: isCloudCI ? 1 : 0,
   reporter: [['list']],

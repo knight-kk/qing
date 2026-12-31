@@ -148,9 +148,11 @@ Grab the latest prebuilt binaries from **[GitHub Releases](https://github.com/qo
 # 1. Build the progressive frontend (optional)
 cd frontend && npm ci && npm run build && cd ..
 
-# 2. Run Go unit tests
-cd src/core
-go test -tags http2legacy ./internal/...
+# 2. Run checks & Go unit tests (incremental or full cached via moon / preflight)
+python3 scripts/preflight.py --fast        # affected checks only
+python3 scripts/preflight.py --with-test   # full gate (or `moon run :check`)
+# Or run Go unit tests directly:
+cd src/core && go test -tags http2legacy ./internal/...
 
 # 3. Build Windows desktop GUI (local MinGW)
 CGO_ENABLED=0 go build -tags http2legacy -o ../../dist/qingcore.exe ./cmd/core

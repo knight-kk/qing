@@ -1,0 +1,99 @@
+# Svelte 5 渐进式新前端静态门禁与构建任务
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'application'
+stack: 'frontend'
+language: 'typescript'
+
+toolchains:
+  default: 'system'
+
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'scripts/**/*'
+    - 'eslint-rules/**/*'
+    - 'package.json'
+    - 'package-lock.json'
+    - 'tsconfig.json'
+    - 'svelte.config.js'
+    - 'vite.config.ts'
+    - 'eslint.config.js'
+
+tasks:
+  icons-check:
+    description: 'SVG Sprite 图标双真源校验'
+    command: 'npm'
+    args: ['run', 'icons:check']
+    inputs:
+      - '/assets/icons/**/*'
+      - '/src/core/internal/uisrv/web/icons/**/*'
+      - 'scripts/build-icons.mjs'
+      - 'src/lib/icons/**/*'
+
+  tokens-check:
+    description: '前后端设计令牌双真源校验'
+    command: 'npm'
+    args: ['run', 'tokens:check']
+    inputs:
+      - 'src/styles/**/*'
+      - 'scripts/check-token-parity.mjs'
+      - '/src/core/internal/uisrv/*.css'
+      - '/src/core/internal/uisrv/web/css/**/*'
+
+  typecheck:
+    description: 'TypeScript 严格类型检查'
+    command: 'npm'
+    args: ['run', 'typecheck']
+    inputs:
+      - '@group(sources)'
+
+  svelte-check:
+    description: 'Svelte 组件与类型诊断'
+    command: 'npm'
+    args: ['run', 'check']
+    inputs:
+      - '@group(sources)'
+
+  lint:
+    description: 'ESLint 规范铁律全量校验'
+    command: 'npm'
+    args: ['run', 'lint']
+    inputs:
+      - '@group(sources)'
+
+  lint-counterexamples:
+    description: 'ESLint 规则反例样本校验'
+    command: 'npm'
+    args: ['run', 'lint:counterexamples']
+    inputs:
+      - 'eslint-rules/**/*'
+      - 'lint-counterexamples/**/*'
+      - 'eslint.config.js'
+      - 'scripts/lint-counterexamples.mjs'
+
+  build:
+    description: 'Vite 构建新前端产物到 src/core/internal/uisrv/dist/app/'
+    command: 'npm'
+    args: ['run', 'build']
+    inputs:
+      - '@group(sources)'
+      - '/assets/icons/**/*'
+    outputs:
+      - '/src/core/internal/uisrv/dist/app/**/*'
+
+  check:
+    description: '前端全套静态门禁（并行+缓存）'
+    command: 'python'
+    args:
+      - '-c'
+      - 'print("OK frontend:check")'
+    deps:
+      - 'icons-check'
+      - 'tokens-check'
+      - 'typecheck'
+      - 'svelte-check'
+      - 'lint'
+      - 'lint-counterexamples'
+    options:
+      cache: false

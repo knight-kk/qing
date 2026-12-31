@@ -1,0 +1,156 @@
+# Go 内核与跨平台构建/单测任务
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'application'
+stack: 'backend'
+language: 'go'
+
+toolchains:
+  default: 'system'
+
+fileGroups:
+  goSources:
+    - 'go.mod'
+    - 'go.sum'
+    - 'internal/**/*'
+    - 'cmd/**/*'
+    - 'tools/paritydump/**/*'
+    - '!internal/uisrv/dist/app/**/*'
+
+tasks:
+  vet-darwin:
+    description: 'go vet (darwin/arm64, CGO=0, purego)'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-vet'
+      - 'darwin'
+    inputs:
+      - '@group(goSources)'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  vet-linux:
+    description: 'go vet (linux/amd64, CGO=0)'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-vet'
+      - 'linux'
+    inputs:
+      - '@group(goSources)'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  vet-windows:
+    description: 'go vet (windows/amd64, CGO=1)'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-vet'
+      - 'windows'
+    inputs:
+      - '@group(goSources)'
+      - '/src/third_party/webview_go/**/*'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  test-compile-linux:
+    description: '并发校验 GOOS=linux 全包测试编译与桩契约清单'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-linux-test-compile'
+    inputs:
+      - '@group(goSources)'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  test:
+    description: 'Go 全量单测（原生并行 + 包级测试缓存 + 失败用例记录）'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-test'
+    inputs:
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/**/*'
+      - 'tools/paritydump/**/*'
+      - '!internal/uisrv/dist/app/**/*'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  test-failed:
+    description: '仅重跑上次失败的 Go 单测用例（毫秒级定位复验）'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-test'
+      - '--failed'
+    options:
+      shell: false
+      cache: false
+      runInCI: false
+
+  test-uisrv:
+    description: 'Go uisrv 单测（Vite 新前端嵌入产物存在态）'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-test'
+      - './internal/uisrv/...'
+    deps:
+      - 'frontend:build'
+    inputs:
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/uisrv/**/*'
+      - '/scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  build-headless:
+    description: '构建 headless 无壳内核（供 Playwright E2E 复用，内容哈希缓存）'
+    command: 'python'
+    args:
+      - '../../scripts/moon-helpers.py'
+      - 'go-build-headless'
+      - '--out'
+      - 'tests/e2e/.state/qing-core'
+    deps:
+      - 'frontend:build'
+    inputs:
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/**/*'
+      - 'cmd/core/**/*'
+      - '/scripts/moon-helpers.py'
+    outputs:
+      - '/tests/e2e/.state/qing-core*'
+    options:
+      shell: false
+      runInCI: false
+
+  check:
+    description: 'Go 内核全套门禁（三端 vet + Linux 测试编译 + 全量单测）'
+    command: 'python'
+    args:
+      - '-c'
+      - 'print("OK core:check")'
+    deps:
+      - 'vet-darwin'
+      - 'vet-linux'
+      - 'vet-windows'
+      - 'test-compile-linux'
+      - 'test'
+    options:
+      shell: false
+      cache: false
+      # Go 内部已吃满多核，顺序跑各 Go 目标可避免 4 路编译争抢 CPU/GOCACHE 导致抖动；跨语言仍与 root/frontend 并行
+      runDepsInParallel: false

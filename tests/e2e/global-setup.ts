@@ -1,30 +1,23 @@
-// global-setup：为整套用例自举被测 uisrv。
+// global-setup：为整套用例自举被测 uisrv（支持 moon 构建缓存复用、独立指纹跳过与多 worker 隔离双内核）。
 //
 // 两种模式：
-//  1) self（默认）：`go build -tags http2legacy ./cmd/core` 出无壳内核（cmd/core 没有任何
-//     壳 hook 注册 ⇒ 前端所有 window.* 探测都落空 ⇒ 走页内回退路径），并启动**两个实例**
-//     （#23 双内核底座）：
-//       · 「新前端内核」：QING_NEW_UI=all —— 已迁移路由走新前端、其余旧前端（其余用例默认打它）；
-//       · 「旧前端内核」：QING_NEW_UI=0 —— 全部旧前端（旧版特征测试 tests/legacy/ 默认打它）。
-//     两者各自随机空闲端口、独立临时沙箱（QING_CONFIG_DIR + -certdir）与独立日志，互不串扰，
-//     绝不碰用户真实的 ~/.qing。
-//     迁移期说明：内核读取 QING_NEW_UI 自 #21 生效，其合入前两个实例都服务旧前端——
-//     这正是双内核底座先行的预期状态。
-//  2) external：环境变量 QING_E2E_URL 指向已运行的 uisrv（macos.yml 冒烟：先起 .app 再跑本套件）。
-//     只有**一个**实例，不自举、不设置本变量以外的环境；旧版特征测试由
-//     helpers/kernels.ts#skipIfExternal() 显式跳过。
-//     注意：self 模式绝不把内核地址写进 process.env.QING_E2E_URL——workers 会继承环境，
-//     这会把 self 误判成 external 单实例模式；连接信息一律走 .state/server.json。
+//  1) self（默认）：为每个并行 worker 槽位（0..config.workers-1）各起一对独立双内核
+//     （新前端 QING_NEW_UI=all + 旧前端 QING_NEW_UI=0），写入 server-<slot>.json；
+//     通过源码指纹或 QING_SKIP_FRONTEND_BUILD / QING_SKIP_CORE_BUILD 跳过重复构建。
+//  2) external：环境变量 QING_E2E_URL 指向已运行的 uisrv，单实例直连，不自举内核。
 import { spawn, execFileSync } from 'node:child_process';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { FullConfig } from '@playwright/test';
 import {
   CORE_BIN,
   E2E_DIR,
   externalUrl,
-  readState,
+  listStateFiles,
+  readStateFromFile,
   writeState,
   STATE_DIR,
   type KernelState,
@@ -34,31 +27,84 @@ import {
 const REPO_ROOT = path.resolve(E2E_DIR, '..', '..');
 const CORE_DIR = path.join(REPO_ROOT, 'src', 'core');
 const FRONTEND_DIR = path.join(REPO_ROOT, 'frontend');
-/** 新前端产物入口（内核 go:embed 在 go build 时打包 dist/，必须先建前端再编内核） */
 const DIST_APP_ENTRY = path.join(CORE_DIR, 'internal', 'uisrv', 'dist', 'app', 'qr.html');
+const STAMP_FILE = path.join(STATE_DIR, 'build-stamp.json');
 
 const KERNEL_LABEL = { new: '新前端内核', old: '旧前端内核' } as const;
 
-/**
- * 构建新前端（工单 #26 e2e 自举）：内核经 //go:embed all:dist 在 go build 时携带产物，
- * 顺序必须「先建前端、后编内核」。QING_SKIP_FRONTEND_BUILD=1 显式复用已有产物
- * （产物缺失直接报错——静默跳过会让 /qr 回退旧前端，用例会以错误的方式「通过」）。
- */
-function buildFrontend(): void {
+interface BuildStamp {
+  frontend?: string;
+  core?: string;
+}
+
+function readStamp(): BuildStamp {
+  try {
+    return JSON.parse(fs.readFileSync(STAMP_FILE, 'utf8')) as BuildStamp;
+  } catch {
+    return {};
+  }
+}
+
+function writeStamp(stamp: BuildStamp): void {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(STAMP_FILE, JSON.stringify(stamp, null, 2));
+}
+
+/** 轻量目录指纹（路径 + mtimeMs + size），用于独立跑 Playwright 时跳过未改动构建 */
+function fingerprintPaths(targets: string[], ignoreSubdirs: Set<string>): string {
+  const hash = crypto.createHash('sha1');
+  const walk = (abs: string): void => {
+    if (!fs.existsSync(abs)) return;
+    const st = fs.statSync(abs);
+    if (st.isFile()) {
+      hash.update(`${path.relative(REPO_ROOT, abs)}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
+      return;
+    }
+    if (!st.isDirectory()) return;
+    const entries = fs.readdirSync(abs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      if (ignoreSubdirs.has(ent.name)) continue;
+      walk(path.join(abs, ent.name));
+    }
+  };
+  for (const t of targets) walk(t);
+  return hash.digest('hex');
+}
+
+function buildFrontend(stamp: BuildStamp): void {
   if (process.env.QING_SKIP_FRONTEND_BUILD === '1') {
     if (!fs.existsSync(DIST_APP_ENTRY)) {
       throw new Error(
         'QING_SKIP_FRONTEND_BUILD=1 但产物缺失（src/core/internal/uisrv/dist/app/qr.html）——先 cd frontend && npm ci && npm run build',
       );
     }
-    console.log('[e2e] 跳过前端构建，复用已有产物 dist/app/');
+    console.log('[e2e] 复用已有前端产物 dist/app/（QING_SKIP_FRONTEND_BUILD=1）');
     return;
   }
+
+  const fp = fingerprintPaths(
+    [
+      path.join(FRONTEND_DIR, 'src'),
+      path.join(FRONTEND_DIR, 'scripts'),
+      path.join(FRONTEND_DIR, 'package.json'),
+      path.join(FRONTEND_DIR, 'package-lock.json'),
+      path.join(FRONTEND_DIR, 'vite.config.ts'),
+      path.join(REPO_ROOT, 'assets', 'icons'),
+    ],
+    new Set(['node_modules', 'dist', '.svelte-kit']),
+  );
+  if (process.env.QING_FORCE_BUILD !== '1' && stamp.frontend === fp && fs.existsSync(DIST_APP_ENTRY)) {
+    console.log('[e2e] 前端源码未变化，跳过 Vite 构建（缓存命中）');
+    return;
+  }
+
   if (!fs.existsSync(path.join(FRONTEND_DIR, 'node_modules'))) {
     throw new Error('frontend/node_modules 不存在——先 cd frontend && npm ci');
   }
+  console.log('[e2e] 构建前端（frontend/ → src/core/internal/uisrv/dist/app/）...');
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   try {
-    execFileSync('npm', ['run', 'build'], {
+    execFileSync(npmCmd, ['run', 'build'], {
       cwd: FRONTEND_DIR,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -68,27 +114,38 @@ function buildFrontend(): void {
   if (!fs.existsSync(DIST_APP_ENTRY)) {
     throw new Error('前端构建完成但 dist/app/qr.html 不存在——检查 frontend/vite.config.ts 的 outDir');
   }
+  stamp.frontend = fp;
+  writeStamp(stamp);
 }
 
-async function main(): Promise<void> {
-  fs.mkdirSync(STATE_DIR, { recursive: true });
-  // 上一次异常残留的旧状态清理掉，避免误杀无关进程（兼容 #23 之前的单内核旧格式）
-  killStaleKernels();
-
-  const external = externalUrl();
-  if (external) {
-    writeState({ mode: 'external', apiBase: external });
-    console.log(`[e2e] external 模式：直连外部 uisrv ${external}（单实例，不自举内核）`);
+function buildCore(stamp: BuildStamp): void {
+  if (process.env.QING_SKIP_CORE_BUILD === '1') {
+    if (!fs.existsSync(CORE_BIN)) {
+      throw new Error(`QING_SKIP_CORE_BUILD=1 但内核二进制缺失（${CORE_BIN}）——先运行 moon run core:build-headless`);
+    }
+    console.log(`[e2e] 复用已有 headless 内核 ${CORE_BIN}（QING_SKIP_CORE_BUILD=1）`);
     return;
   }
 
-  console.log(`[e2e] 构建前端（frontend/ → src/core/internal/uisrv/dist/app/）...`);
-  buildFrontend();
+  const fp = fingerprintPaths(
+    [
+      path.join(CORE_DIR, 'go.mod'),
+      path.join(CORE_DIR, 'go.sum'),
+      path.join(CORE_DIR, 'cmd', 'core'),
+      path.join(CORE_DIR, 'internal'),
+    ],
+    new Set(['node_modules', '.git']),
+  );
+  if (process.env.QING_FORCE_BUILD !== '1' && stamp.core === fp && fs.existsSync(CORE_BIN)) {
+    console.log('[e2e] 内核与嵌入产物未变化，跳过 go build（缓存命中）');
+    return;
+  }
 
-  console.log(`[e2e] 构建 headless 内核（-tags http2legacy）...`);
+  console.log('[e2e] 构建 headless 内核（-tags http2legacy）...');
   try {
     execFileSync('go', ['build', '-tags', 'http2legacy', '-o', CORE_BIN, './cmd/core'], {
       cwd: CORE_DIR,
+      env: { ...process.env, CGO_ENABLED: '0' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
   } catch (err) {
@@ -96,48 +153,73 @@ async function main(): Promise<void> {
       `go build 失败（需要本机可用 go 1.26+，且必须带 -tags http2legacy）：\n${String(err)}`,
     );
   }
-
-  const newFrontend = await startKernel('all', 'new');
-  let oldFrontend: KernelState;
-  try {
-    oldFrontend = await startKernel('0', 'old');
-  } catch (err) {
-    // 第二个起不来：把第一个也收掉，不留残留进程与沙箱
-    await stopKernel(newFrontend);
-    throw err;
-  }
-
-  writeState({
-    mode: 'self',
-    apiBase: newFrontend.apiBase, // 默认入口 = 新前端内核
-    newFrontend,
-    oldFrontend,
-  });
-  console.log(
-    `[e2e] 双内核就绪：新前端 ${newFrontend.apiBase}（pid=${newFrontend.pid}）｜` +
-      `旧前端 ${oldFrontend.apiBase}（pid=${oldFrontend.pid}）`,
-  );
+  stamp.core = fp;
+  writeStamp(stamp);
 }
 
-/** 启动一个内核实例并等 /api/health 就绪；失败时自行收尸（杀进程 + 删沙箱不在此做，交给调用方/teardown） */
-async function startKernel(qingNewUi: 'all' | '0', tag: 'new' | 'old'): Promise<KernelState> {
-  const label = KERNEL_LABEL[tag];
+async function main(config?: FullConfig): Promise<void> {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  killStaleKernels();
+
+  const external = externalUrl();
+  if (external) {
+    writeState({ mode: 'external', apiBase: external, workerSlot: 0 }, 0);
+    console.log(`[e2e] external 模式：直连外部 uisrv ${external}（单实例，不自举内核）`);
+    return;
+  }
+
+  const stamp = readStamp();
+  buildFrontend(stamp);
+  buildCore(stamp);
+
+  const workerCount = Math.max(1, config?.workers ?? 1);
+  console.log(`[e2e] 并行自举 ${workerCount} 组隔离双内核（对应 workers=${workerCount}）...`);
+
+  const started: KernelState[] = [];
+  try {
+    const slotStates = await Promise.all(
+      Array.from({ length: workerCount }, async (_, slot) => {
+        const [newFrontend, oldFrontend] = await Promise.all([
+          startKernel('all', 'new', slot),
+          startKernel('0', 'old', slot),
+        ]);
+        started.push(newFrontend, oldFrontend);
+        const st: ServerState = {
+          mode: 'self',
+          apiBase: newFrontend.apiBase,
+          workerSlot: slot,
+          newFrontend,
+          oldFrontend,
+        };
+        writeState(st, slot);
+        return st;
+      }),
+    );
+    for (const st of slotStates) {
+      console.log(
+        `[e2e] 槽位 #${st.workerSlot} 双内核就绪：新前端 ${st.newFrontend!.apiBase}（pid=${st.newFrontend!.pid}）｜` +
+          `旧前端 ${st.oldFrontend!.apiBase}（pid=${st.oldFrontend!.pid}）`,
+      );
+    }
+  } catch (err) {
+    await Promise.all(started.map((k) => stopKernel(k)));
+    throw err;
+  }
+}
+
+async function startKernel(qingNewUi: 'all' | '0', tag: 'new' | 'old', slot: number): Promise<KernelState> {
+  const label = `${KERNEL_LABEL[tag]}#${slot}`;
   const apiPort = await freePort();
   const proxyPort = await freePort();
   const apiBase = `http://127.0.0.1:${apiPort}`;
 
-  // 临时沙箱：配置（QING_CONFIG_DIR）与 CA 证书（-certdir）全部隔离，不污染 ~/.qing；
-  // 两个内核各用各的（前缀 qing-e2e-new- / qing-e2e-old-，便于识别残留）
-  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), `qing-e2e-${tag}-`));
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), `qing-e2e-w${slot}-${tag}-`));
   const configDir = path.join(sandbox, 'config');
   const certDir = path.join(sandbox, 'certs');
   fs.mkdirSync(configDir, { recursive: true });
 
-  const logFile = path.join(STATE_DIR, `core-${tag}.log`);
+  const logFile = path.join(STATE_DIR, `core-w${slot}-${tag}.log`);
   const logStream = fs.openSync(logFile, 'w');
-  console.log(
-    `[e2e] 启动${label}（QING_NEW_UI=${qingNewUi}）：api=${apiBase} proxy=127.0.0.1:${proxyPort} sandbox=${sandbox}`,
-  );
   const child = spawn(
     CORE_BIN,
     ['-addr', `127.0.0.1:${proxyPort}`, '-api', `127.0.0.1:${apiPort}`, '-certdir', certDir],
@@ -183,7 +265,7 @@ async function startKernel(qingNewUi: 'all' | '0', tag: 'new' | 'old'): Promise<
     } catch (e) {
       lastErr = e;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 200));
   }
   try {
     child.kill('SIGKILL');
@@ -193,7 +275,6 @@ async function startKernel(qingNewUi: 'all' | '0', tag: 'new' | 'old'): Promise<
   throw new Error(`等待${label} /api/health 超时（60s）：${String(lastErr)}，日志见 ${logFile}`);
 }
 
-/** 停一个内核进程（SIGTERM → 5s 宽限 → SIGKILL）并删除其沙箱 */
 async function stopKernel(k: KernelState): Promise<void> {
   if (k.pid) {
     try {
@@ -225,20 +306,30 @@ async function stopKernel(k: KernelState): Promise<void> {
   }
 }
 
-/** 清理上一次异常残留的自举内核（兼容单内核旧格式与 #23 起的双内核格式） */
 function killStaleKernels(): void {
-  const stale = readState();
-  if (!stale || stale.mode !== 'self') return;
-  const legacyShape = stale as ServerState & { pid?: number };
-  const pids = [legacyShape.pid, stale.newFrontend?.pid, stale.oldFrontend?.pid].filter(
-    (p): p is number => typeof p === 'number',
-  );
-  for (const pid of pids) {
+  const seenPids = new Set<number>();
+  for (const file of listStateFiles()) {
+    const stale = readStateFromFile(file);
+    if (stale && stale.mode === 'self') {
+      const legacyShape = stale as ServerState & { pid?: number };
+      const pids = [legacyShape.pid, stale.newFrontend?.pid, stale.oldFrontend?.pid].filter(
+        (p): p is number => typeof p === 'number',
+      );
+      for (const pid of pids) {
+        if (seenPids.has(pid)) continue;
+        seenPids.add(pid);
+        try {
+          process.kill(pid, 0);
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          /* 已退出 */
+        }
+      }
+    }
     try {
-      process.kill(pid, 0);
-      process.kill(pid, 'SIGKILL');
+      fs.rmSync(file, { force: true });
     } catch {
-      /* 已退出 */
+      /* ignore */
     }
   }
 }

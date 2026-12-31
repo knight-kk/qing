@@ -74,17 +74,24 @@ external 模式下本套件**不自举内核**：直连给定地址；抓包造�
 （勿与打包脚本的 `QING_SKIP_FRONTEND=1` 混淆：那是「跳过并警告」；本套件的
 `QING_SKIP_FRONTEND_BUILD=1` 是「跳过，但产物必须已存在」。）
 
-### 双引擎与双内核（迁移期回归网底座）
+### 双引擎、多 worker 隔离双内核与构建缓存
 
 **双引擎。** `npx playwright test` 同时跑两个 project：`chromium`（近似 Windows 壳的
 WebView2，Evergreen Chromium 111+）与 `webkit`（近似 mac 壳的 WKWebView，引擎下限
 Safari 16.4 档，见 spec #18「浏览器引擎下限」）。首次使用先 `npx playwright install webkit`；
-两引擎串行共享同一对被测内核。引擎间的现测差异（剪贴板权限、下载、滚动条等）只许在
-测试侧解决（授权、替代断言），不得改旧前端的任何文件。
+引擎间的现测差异（剪贴板权限、下载、滚动条等）只许在测试侧解决（授权、替代断言），不得改旧前端的任何文件。
 
-**双内核。** self 模式自举两个无壳内核（同上「运行」第 2 步），连接信息在
-`tests/e2e/.state/server.json`（`newFrontend` / `oldFrontend` 各含 apiBase、proxyBase、pid、
-sandbox、log）：
+**多 worker 隔离双内核。** self 模式下 `global-setup.ts` 按解析后的 `workers` 数（CI 默认 2，
+本地按 CPU 核数自动取 2~4，可用 `QING_E2E_WORKERS` 覆盖；external 模式自动退回 `workers=1`）
+并行自举多组互不串扰的双内核，按槽位写入 `tests/e2e/.state/server-<slot>.json`
+（槽位 0 同时镜像 `server.json`）。测试进程经 Playwright 注入的 `TEST_PARALLEL_INDEX`
+自动读取本槽位状态文件，全部 28 个 spec 零改动即可跨文件安全并行（单 spec 内部仍串行）。
+
+**构建缓存与失败续跑。** 经 `moon run e2e:*` 运行时，前端与 headless 内核构建由 moon
+内容哈希缓存托管（自动传 `QING_SKIP_FRONTEND_BUILD=1` 与 `QING_SKIP_CORE_BUILD=1`）；
+直接运行 `npm test` / `npm run test:failed` 时，`global-setup.ts` 也会按源码指纹
+（`.state/build-stamp.json`）自动跳过未改动构建（强制重编设 `QING_FORCE_BUILD=1`）。
+失败后执行 `npm run test:failed`（或 `moon run e2e:test-failed`）仅重跑上次失败的 spec。
 
 | 内核 | 环境变量 | 用途 |
 |---|---|---|
@@ -107,7 +114,11 @@ sandbox、log）：
 
 | 命令 | 作用 |
 |---|---|
-| `npm test` | 自举双内核跑全部用例（chromium + webkit 双引擎，单 worker 串行） |
+| `moon run e2e:smoke` / `npm run test:smoke` | Chromium 核心冒烟（10 条主链路，多 worker 并行） |
+| `moon run e2e:test-failed` / `npm run test:failed` | 仅重跑上次失败的 E2E 用例（`--last-failed`，跳过重复构建） |
+| `moon run e2e:test-chromium` / `npm run test:chromium` | 全量 Chromium E2E（多 worker 并行） |
+| `moon run e2e:test-webkit` / `npm run test:webkit` | 全量 WebKit E2E（多 worker 并行） |
+| `moon run e2e:test` / `npm test` | 全量双引擎（chromium + webkit，多 worker 隔离双内核） |
 | `npm run test:headed` | 有头浏览器（本地调试用） |
 | `npx playwright show-trace <trace.zip>` | 失败 trace（`trace: retain-on-failure`） |
 

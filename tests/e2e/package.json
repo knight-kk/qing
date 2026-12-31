@@ -5,6 +5,10 @@
   "description": "qing uisrv 直连 Playwright 用例（无壳回退路径 + 窗口内交互；不测桥）",
   "scripts": {
     "test": "playwright test",
+    "test:failed": "playwright test --last-failed",
+    "test:chromium": "playwright test --project=chromium",
+    "test:webkit": "playwright test --project=webkit",
+    "test:smoke": "playwright test --project=chromium tests/boot.spec.ts tests/kernels.spec.ts tests/settings.spec.ts tests/routes.spec.ts tests/theme.spec.ts tests/qr-entry.spec.ts tests/qr-window.spec.ts tests/write-json-header.spec.ts tests/ui-no-jitter.spec.ts tests/protocol-detail.spec.ts",
     "test:headed": "playwright test --headed",
     "pilot:qr": "playwright test --config=playwright.pilot.config.ts",
     "typecheck": "tsc --noEmit"

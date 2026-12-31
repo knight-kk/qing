@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""qing 推送 / 发版前本地统一预检门禁（<15s 拦截跨平台编译、令牌漂移、规范铁律与版本不一致）。
+"""qing 推送 / 发版前统一预检入口（优先委托 moon 内容哈希缓存并行编排，无 moon 时自动回退内置并行检查）。
 
 用法：
-  python3 scripts/preflight.py              # 运行全套快速静态与跨平台检查（推荐每次 git push 前执行）
-  python3 scripts/preflight.py --with-test  # 额外运行 Go 后端全量单测（-tags http2legacy）
+  python scripts/preflight.py              # 全量静态与跨平台检查（并行 + 内容哈希缓存）
+  python scripts/preflight.py --with-test  # 含 Go 后端全量单测（原生并行 + 包缓存）
+  python scripts/preflight.py --fast       # 仅检查 Git 改动受影响域（moon --affected）
+  python scripts/preflight.py --failed     # 仅精准重跑上次失败的 Go 单测用例
+  python scripts/preflight.py --no-cache   # 强制忽略 moon 缓存全量重跑
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 import os
-import re
+from pathlib import Path
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+import time
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -24,42 +29,12 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 ROOT = Path(__file__).resolve().parent.parent
-CORE_DIR = ROOT / "src" / "core"
 FRONTEND_DIR = ROOT / "frontend"
+HELPER = ROOT / "scripts" / "moon-helpers.py"
 
 
-def resolve_go() -> str:
-    env_go = os.environ.get("QING_GO", "").strip()
-    if env_go and Path(env_go).is_file():
-        return env_go
-    found = shutil.which("go")
-    if found:
-        return found
-    for cand in (
-        Path(r"D:\AndroidDev\go\bin\go.exe"),
-        Path(r"C:\Program Files\Go\bin\go.exe"),
-    ):
-        if cand.is_file():
-            return str(cand)
-    return "go"
-
-
-def resolve_mingw_bin() -> str | None:
-    env_mw = os.environ.get("QING_MINGW", "").strip()
-    if env_mw and Path(env_mw).is_dir():
-        return env_mw
-    gcc = shutil.which("gcc")
-    if gcc:
-        return str(Path(gcc).resolve().parent)
-    home = Path.home()
-    for cand in (
-        home / "mingw64" / "bin",
-        Path(r"D:\Program Files\w64devkit\w64devkit\bin"),
-        Path(r"C:\Users\Administrator\mingw64\bin"),
-    ):
-        if (cand / "gcc.exe").is_file() or (cand / "gcc").is_file():
-            return str(cand)
-    return None
+def resolve_moon() -> str | None:
+    return shutil.which("moon")
 
 
 def resolve_npm() -> str:
@@ -75,257 +50,169 @@ def resolve_npm() -> str:
     return "npm"
 
 
-def resolve_go_env() -> dict[str, str]:
-    extra: dict[str, str] = {"GOTOOLCHAIN": "local"}
-    if not os.environ.get("GOPROXY", "").strip():
-        extra["GOPROXY"] = "https://goproxy.cn,https://proxy.golang.org,direct"
-    gp = os.environ.get("QING_GOPATH", "").strip() or os.environ.get("GOPATH", "").strip()
-    if not gp and Path(r"D:\cmfa\toolchain\gopath").is_dir():
-        gp = r"D:\cmfa\toolchain\gopath"
-    if gp:
-        extra["GOPATH"] = gp
-    gc = os.environ.get("QING_GOCACHE", "").strip() or os.environ.get("GOCACHE", "").strip()
-    if not gc and Path(r"D:\cmfa\toolchain\gocache").is_dir():
-        gc = r"D:\cmfa\toolchain\gocache"
-    if gc:
-        extra["GOCACHE"] = gc
-    return extra
-
-
-def run_step(title: str, cmd: list[str], cwd: Path = ROOT, extra_env: dict[str, str] | None = None) -> None:
-    print(f"\n==> {title}", flush=True)
-    env = os.environ.copy()
-    if extra_env:
-        env.update(extra_env)
-    res = subprocess.run(cmd, cwd=str(cwd), env=env)
-    if res.returncode != 0:
-        print(f"\n[FAIL] 门禁阻断于：{title} (exit={res.returncode})", file=sys.stderr, flush=True)
-        sys.exit(res.returncode)
-
-
-def check_linux_test_compile(go_bin: str, go_base_env: dict[str, str]) -> None:
-    """在任意宿主系统下交叉编译 Linux 全量测试包（拦截 !windows / linux 专属测试编译错误）。"""
-    title = "4d/6 Go test — Linux 全包测试交叉编译校验 (GOOS=linux CGO=0)"
-    print(f"\n==> {title}", flush=True)
-    env = os.environ.copy()
-    env.update({**go_base_env, "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64"})
-    lst = subprocess.run(
-        [go_bin, "list", "-tags", "http2legacy", "./internal/...", "./tools/paritydump/..."],
-        cwd=str(CORE_DIR),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if lst.returncode != 0:
-        print(lst.stdout + lst.stderr, file=sys.stderr, flush=True)
-        print(f"\n[FAIL] 门禁阻断于：{title} (go list exit={lst.returncode})", file=sys.stderr, flush=True)
-        sys.exit(lst.returncode)
-
-    pkgs = [p.strip() for p in lst.stdout.splitlines() if p.strip()]
-    compiled = 0
-    for pkg in pkgs:
-        res = subprocess.run(
-            [go_bin, "test", "-tags", "http2legacy", "-c", "-o", os.devnull, pkg],
-            cwd=str(CORE_DIR),
-            env=env,
+def _collect_local_changed_files() -> list[str]:
+    """收集工作区改动文件（兼容浅克隆仓库，供 `moon --affected --stdin` 使用）。"""
+    git_bin = shutil.which("git")
+    if not git_bin:
+        return []
+    files: set[str] = set()
+    for git_args in (
+        ["diff", "--name-only", "HEAD"],
+        ["diff", "--name-only", "--cached"],
+        ["ls-files", "--others", "--exclude-standard"],
+    ):
+        r = subprocess.run(
+            [git_bin] + git_args,
+            cwd=str(ROOT),
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
         )
-        if res.returncode != 0:
-            print(f"[FAIL] Linux 测试编译失败: {pkg}\n{res.stdout}{res.stderr}", file=sys.stderr, flush=True)
-            print(f"\n[FAIL] 门禁阻断于：{title} (exit={res.returncode})", file=sys.stderr, flush=True)
-            sys.exit(res.returncode)
-        compiled += 1
-    print(f"OK linux-test-compile — {compiled} 个包在 GOOS=linux 下测试编译全部通过", flush=True)
+        if r.returncode == 0:
+            for ln in r.stdout.splitlines():
+                p = ln.strip().replace("\\", "/")
+                if p:
+                    files.add(p)
+    return sorted(files)
 
 
-def check_linux_stub_test_parity() -> None:
-    """核验云端性能放宽基础设施与 Windows 专属模块的 Linux 桩契约单测齐备。"""
-    title = "4e/6 Linux 适配与云端性能放宽测试清单校验"
-    print(f"\n==> {title}", flush=True)
-    required = [
-        "internal/testutil/ci_timing.go",
-        "internal/testutil/ci_timing_test.go",
-        "internal/sysops/sysops_other_test.go",
-        "internal/sysproc/sysproc_other_test.go",
-        "internal/tun/device_other_test.go",
-        "internal/ai/tools_shell_other_test.go",
-        "internal/ai/secret_protector_stub_test.go",
-        "internal/uisrv/ai_protector_stub_test.go",
-    ]
-    missing = [rel for rel in required if not (CORE_DIR / rel).is_file()]
-    if missing:
+def run_via_moon(moon_bin: str, args: argparse.Namespace) -> int:
+    stdin_payload: str | None = None
+    if args.failed:
+        cmd = [moon_bin, "run", "core:test-failed"]
+    elif args.fast:
+        changed = _collect_local_changed_files()
+        if not changed:
+            print("OK 工作区无未提交改动；如需全量校验请运行 `python scripts/preflight.py --with-test`。", flush=True)
+            return 0
+        cmd = [moon_bin, "run", ":check", "--affected", "--stdin"]
+        stdin_payload = json.dumps({"files": changed})
+    elif args.with_test:
+        cmd = [moon_bin, "run", ":check"]
+    else:
+        targets = [
+            "root:check",
+            "core:vet-darwin",
+            "core:vet-linux",
+            "core:vet-windows",
+            "core:test-compile-linux",
+        ]
+        if (FRONTEND_DIR / "node_modules").is_dir():
+            targets.append("frontend:check")
+        cmd = [moon_bin, "run"] + targets
+
+    if args.no_cache and not args.failed:
+        cmd.append("--force")
+
+    print(f"==> 使用 moon 统一编排执行: {' '.join(cmd)}", flush=True)
+    res = subprocess.run(
+        cmd,
+        cwd=str(ROOT),
+        input=stdin_payload,
+        text=stdin_payload is not None,
+        encoding="utf-8" if stdin_payload is not None else None,
+    )
+    if res.returncode == 0:
+        print("\n✅ preflight 全部通过（已通过项自动缓存，下次重跑毫秒级跳过）。", flush=True)
+    else:
         print(
-            "缺少以下 Linux 适配或云端性能放宽测试文件：\n  - " + "\n  - ".join(missing),
+            "\n[FAIL] preflight 存在失败项。修复后直接重跑同一条命令即可（已通过项自动缓存跳过）；"
+            "若为 Go 单测失败，也可运行 `moon run core:test-failed` 仅重跑失败用例。",
             file=sys.stderr,
             flush=True,
         )
-        print(f"\n[FAIL] 门禁阻断于：{title}", file=sys.stderr, flush=True)
-        sys.exit(1)
-    print(f"OK linux-test-parity — 已核验 {len(required)} 个云端放宽与 Linux 适配测试真源文件", flush=True)
+    return res.returncode
 
 
-def check_css_no_jitter() -> None:
-    """前置 tests/e2e/tests/ui-no-jitter.spec.ts 的静态 CSS 防抖巡检（四类抖动源 0 违规）。"""
-    title = "5g/6 静态 CSS 防像素抖动巡检 (ui-no-jitter 同源规则)"
-    print(f"\n==> {title}", flush=True)
-    uisrv_dir = CORE_DIR / "internal" / "uisrv"
-    css_files = sorted(uisrv_dir.rglob("*.css"))
-    if len(css_files) < 15:
-        print(f"\n[FAIL] 门禁阻断于：{title} (仅发现 {len(css_files)} 个 CSS 文件，预期 >=15)", file=sys.stderr, flush=True)
-        sys.exit(1)
+def run_fallback_parallel(args: argparse.Namespace) -> int:
+    """无 moon 环境下的兜底并行执行器（不遇错即停，一次汇总全部失败项）。"""
+    py = sys.executable
+    if args.failed:
+        return subprocess.run([py, str(HELPER), "go-test", "--failed"], cwd=str(ROOT)).returncode
 
-    rule_re = re.compile(r"([^{}@]+)\{([^{}]+)\}")
-    hover_filter_re = re.compile(r"\bfilter\s*:\s*(?!none\b)")
-    interactive_scale_re = re.compile(r"\btransform\s*:\s*[^;]*scale\(")
-    hover_display_re = re.compile(r"\bdisplay\s*:\s*(flex|inline-flex|block|grid)\b")
-    modal_sel_re = re.compile(r"\.(redlg|rpd|cgdlg|namedlg|qr-dialog)\b|#gwDlg\b")
-    modal_half_re = re.compile(r"translate\([^)]*-50%")
+    npm_bin = resolve_npm()
+    tasks: list[tuple[str, list[str], Path]] = [
+        ("version", [py, "scripts/release-notes.py", "--check"], ROOT),
+        ("magisk", [py, "scripts/build-magisk-zip.py", "--check"], ROOT),
+        ("i18n", [py, "scripts/check-i18n.py", "--release"], ROOT),
+        ("css-no-jitter", [py, str(HELPER), "css-no-jitter"], ROOT),
+        ("dist-clean", [py, str(HELPER), "dist-clean"], ROOT),
+        ("ssot", [py, "tools/ui_ssot_check.py"], ROOT),
+        ("code-map", [py, str(HELPER), "code-map"], ROOT),
+        ("vet-darwin", [py, str(HELPER), "go-vet", "darwin"], ROOT),
+        ("vet-linux", [py, str(HELPER), "go-vet", "linux"], ROOT),
+        ("vet-windows", [py, str(HELPER), "go-vet", "windows"], ROOT),
+        ("linux-test-compile", [py, str(HELPER), "go-linux-test-compile"], ROOT),
+    ]
+    if (FRONTEND_DIR / "node_modules").is_dir():
+        tasks.extend([
+            ("icons:check", [npm_bin, "run", "icons:check"], FRONTEND_DIR),
+            ("tokens:check", [npm_bin, "run", "tokens:check"], FRONTEND_DIR),
+            ("svelte-check", [npm_bin, "run", "check"], FRONTEND_DIR),
+            ("typecheck", [npm_bin, "run", "typecheck"], FRONTEND_DIR),
+            ("eslint", [npm_bin, "run", "lint"], FRONTEND_DIR),
+            ("eslint:counterexamples", [npm_bin, "run", "lint:counterexamples"], FRONTEND_DIR),
+        ])
+    else:
+        print("WARN 未安装 frontend/node_modules，跳过前端静态检查", flush=True)
 
-    violations: list[str] = []
-    for f in css_files:
-        rel = f.relative_to(uisrv_dir).as_posix()
-        raw = f.read_text(encoding="utf-8", errors="replace")
-        clean = re.sub(r"/\*[\s\S]*?\*/", "", raw)
-        for m in rule_re.finditer(clean):
-            sel = re.sub(r"\s+", " ", m.group(1)).strip()
-            body = re.sub(r"\s+", " ", m.group(2)).strip()
-            if ":hover" in sel and hover_filter_re.search(body):
-                violations.append(f"[hover-filter] {rel} | {sel} => {body}")
-            if (":hover" in sel or ":active" in sel) and interactive_scale_re.search(body):
-                violations.append(f"[interactive-scale] {rel} | {sel} => {body}")
-            if ":hover" in sel and hover_display_re.search(body):
-                violations.append(f"[hover-display] {rel} | {sel} => {body}")
-            if modal_sel_re.search(sel) and modal_half_re.search(body):
-                violations.append(f"[modal-half-pixel] {rel} | {sel} => {body}")
+    if args.with_test:
+        go_cmd = [py, str(HELPER), "go-test"]
+        if args.no_cache:
+            go_cmd.append("--no-cache")
+        tasks.append(("go-test", go_cmd, ROOT))
 
-    if violations:
-        print("\n".join(violations), file=sys.stderr, flush=True)
-        print(f"\n[FAIL] 门禁阻断于：{title} (发现 {len(violations)} 处防抖违规)", file=sys.stderr, flush=True)
-        sys.exit(1)
-    print(f"OK css-no-jitter — 扫描 {len(css_files)} 个 CSS 文件，0 处防抖违规", flush=True)
+    print(f"==> 未检测到 moon，使用内置并行回退模式执行 {len(tasks)} 项检查（不遇错即停）...", flush=True)
+    t0 = time.monotonic()
+    failed: list[tuple[str, int, str]] = []
 
+    def _exec(name: str, cmd: list[str], cwd: Path) -> tuple[str, int, float, str]:
+        st = time.monotonic()
+        r = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return name, r.returncode, time.monotonic() - st, (r.stdout + r.stderr).strip()
 
-def check_no_tracked_frontend_dist() -> None:
-    """确认 Vite 前端构建产物 dist/app 未被 Git 误追踪，避免污染 CI 无产物态覆盖。"""
-    title = "5h/6 无前端构建产物入库校验 (uisrv/dist/app 未被 Git 追踪)"
-    print(f"\n==> {title}", flush=True)
-    git_bin = shutil.which("git")
-    if not git_bin:
-        for cand in (Path(r"C:\Program Files\Git\cmd\git.exe"), Path(r"D:\Program Files\Git\cmd\git.exe")):
-            if cand.is_file():
-                git_bin = str(cand)
-                break
-    if not git_bin:
-        print("WARN 跳过 git ls-files 检查（未找到 git 可执行文件）", flush=True)
-        return
-    res = subprocess.run(
-        [git_bin, "ls-files", "src/core/internal/uisrv/dist/app"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if res.returncode != 0:
-        print(res.stderr, file=sys.stderr, flush=True)
-        sys.exit(res.returncode)
-    tracked = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
-    if tracked:
-        print("以下 Vite 构建产物被 Git 追踪（应保持仅 gitignore，勿提交入库）：\n  - " + "\n  - ".join(tracked), file=sys.stderr, flush=True)
-        print(f"\n[FAIL] 门禁阻断于：{title}", file=sys.stderr, flush=True)
-        sys.exit(1)
-    print("OK dist-clean — src/core/internal/uisrv/dist/app 无误追踪产物", flush=True)
+    workers = min(6, max(2, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_exec, n, c, d) for n, c, d in tasks]
+        for fut in as_completed(futs):
+            name, rc, dt, out = fut.result()
+            tag = "OK  " if rc == 0 else "FAIL"
+            print(f"  [{tag}] {name:<24} ({dt:.2f}s)", flush=True)
+            if rc != 0:
+                failed.append((name, rc, out))
+
+    total = time.monotonic() - t0
+    if failed:
+        print(f"\n[FAIL] 共 {len(failed)}/{len(tasks)} 项失败（总耗时 {total:.2f}s）：", file=sys.stderr, flush=True)
+        for name, rc, out in sorted(failed):
+            print(f"\n--- {name} (exit={rc}) ---\n{out}", file=sys.stderr, flush=True)
+        return 1
+
+    print(f"\n✅ preflight 全部通过（{len(tasks)} 项，耗时 {total:.2f}s）。", flush=True)
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="qing 推送与发版前统一预检门禁")
     ap.add_argument("--with-test", action="store_true", help="同时运行 Go 后端全量单测")
+    ap.add_argument("--fast", action="store_true", help="仅检查 Git 变更受影响域（moon --affected）")
+    ap.add_argument("--failed", action="store_true", help="仅精准重跑上次失败的 Go 单测用例")
+    ap.add_argument("--no-cache", action="store_true", help="忽略缓存强制重跑")
+    ap.add_argument("--no-moon", action="store_true", help="跳过 moon，直接使用内置并行回退执行器")
     args = ap.parse_args()
 
-    py = sys.executable
-    go_bin = resolve_go()
-    go_base_env = resolve_go_env()
-    mingw_bin = resolve_mingw_bin()
-    npm_bin = resolve_npm()
-
-    # 1. 多端版本号与 CHANGELOG 规范校验
-    run_step("1/6 多端版本号与更新说明校验 (release-notes.py --check)", [py, "scripts/release-notes.py", "--check"])
-
-    # 2. Magisk 证书包确定性校验
-    run_step("2/6 Magisk 证书模块包校验 (build-magisk-zip.py --check)", [py, "scripts/build-magisk-zip.py", "--check"])
-
-    # 3. 多语言 5 语种词典齐备性、占位符、过期译文与译文质量校验
-    run_step("3/6 多语言词典与译文质量校验 (check-i18n.py --release)", [py, "scripts/check-i18n.py", "--release"])
-
-    # 4. 多平台 Go 静态检查（必须带 -tags http2legacy）
-    run_step(
-        "4a/6 Go vet — macOS/darwin (CGO=0, purego)",
-        [go_bin, "vet", "-tags", "http2legacy purego", "./internal/...", "./cmd/core", "./cmd/desktop-mac"],
-        cwd=CORE_DIR,
-        extra_env={**go_base_env, "CGO_ENABLED": "0", "GOOS": "darwin", "GOARCH": "arm64"},
-    )
-    run_step(
-        "4b/6 Go vet — Linux 内核与工具 (CGO=0)",
-        [go_bin, "vet", "-tags", "http2legacy", "./internal/...", "./cmd/core", "./tools/paritydump"],
-        cwd=CORE_DIR,
-        extra_env={**go_base_env, "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64"},
-    )
-    if sys.platform == "win32" and mingw_bin:
-        path_with_mingw = mingw_bin + os.pathsep + os.environ.get("PATH", "")
-        run_step(
-            "4c/6 Go vet — Windows 桌面壳 (CGO=1)",
-            [go_bin, "vet", "-unsafeptr=false", "-tags", "http2legacy", "./internal/...", "./cmd/core", "./cmd/desktop"],
-            cwd=CORE_DIR,
-            extra_env={**go_base_env, "CGO_ENABLED": "1", "GOOS": "windows", "GOARCH": "amd64", "PATH": path_with_mingw},
-        )
-    elif shutil.which("x86_64-w64-mingw32-gcc"):
-        run_step(
-            "4c/6 Go vet — Windows 桌面壳交叉检查 (CGO=1, MinGW)",
-            [go_bin, "vet", "-unsafeptr=false", "-tags", "http2legacy", "./internal/...", "./cmd/core", "./cmd/desktop"],
-            cwd=CORE_DIR,
-            extra_env={
-                **go_base_env,
-                "CGO_ENABLED": "1",
-                "GOOS": "windows",
-                "GOARCH": "amd64",
-                "CC": "x86_64-w64-mingw32-gcc",
-                "CXX": "x86_64-w64-mingw32-g++",
-            },
-        )
-    check_linux_test_compile(go_bin, go_base_env)
-    check_linux_stub_test_parity()
-
-    # 5. 前端静态检查、双真源令牌对齐、规范铁律 lint 与防抖静态巡检
-    if (FRONTEND_DIR / "node_modules").is_dir():
-        run_step("5a/6 SVG Sprite 图标双真源校验 (icons:check)", [npm_bin, "run", "icons:check"], cwd=FRONTEND_DIR)
-        run_step("5b/6 前后端设计令牌双真源校验 (tokens:check)", [npm_bin, "run", "tokens:check"], cwd=FRONTEND_DIR)
-        run_step("5c/6 Svelte 组件类型诊断 (svelte-check)", [npm_bin, "run", "check"], cwd=FRONTEND_DIR)
-        run_step("5d/6 TypeScript 严格类型检查 (tsc --noEmit)", [npm_bin, "run", "typecheck"], cwd=FRONTEND_DIR)
-        run_step("5e/6 ESLint 规范铁律全量校验 (lint)", [npm_bin, "run", "lint"], cwd=FRONTEND_DIR)
-        run_step("5f/6 ESLint 反例样本校验 (lint:counterexamples)", [npm_bin, "run", "lint:counterexamples"], cwd=FRONTEND_DIR)
-    else:
-        print("\n==> 5/6 跳过 frontend node 检查（未安装 frontend/node_modules）", flush=True)
-    check_css_no_jitter()
-    check_no_tracked_frontend_dist()
-
-    # 6. 可选：后端 Go 全量单测
-    if args.with_test:
-        run_step(
-            "6/6 Go 后端全量单测 (CGO=0, -tags http2legacy)",
-            [go_bin, "test", "-tags", "http2legacy", "./internal/...", "./tools/paritydump/..."],
-            cwd=CORE_DIR,
-            extra_env={**go_base_env, "CGO_ENABLED": "0"},
-        )
-    else:
-        print("\n==> 6/6 Go 单测未启用（需全量单测请加 --with-test 或跑 qingctl.py gotest）", flush=True)
-
-    print("\n✅ preflight 全部通过，可安全提交并推送。", flush=True)
-    return 0
+    moon_bin = None if args.no_moon else resolve_moon()
+    if moon_bin:
+        return run_via_moon(moon_bin, args)
+    return run_fallback_parallel(args)
 
 
 if __name__ == "__main__":

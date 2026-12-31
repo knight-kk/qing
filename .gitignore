@@ -15,6 +15,7 @@
 
 # 依赖与构建缓存目录
 **/node_modules/
+/.moon/cache/
 /mobile/build/
 /mobile/.dart_tool/
 /mobile/android/app/src/main/jniLibs/

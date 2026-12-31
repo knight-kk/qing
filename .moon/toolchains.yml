@@ -1,0 +1,2 @@
+# 统一走宿主系统已安装的 Go / Node / Python 工具链，避免离线或受限环境自动下载运行时
+$schema: 'https://moonrepo.dev/schemas/toolchains.json'

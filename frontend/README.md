@@ -75,7 +75,7 @@ npm run dev:smoke # dev 代理冒烟：Origin 改写不被 CSRF 拦 + SSE 不缓
 
 ## e2e（../tests/e2e/）
 
-Playwright 直连真实内核（双引擎 chromium/webkit，双内核 self 自举——`QING_NEW_UI=all` 新前端内核 + `QING_NEW_UI=0` 旧前端内核，见 `tests/e2e/helpers/kernels.ts`）。global-setup 在编内核**之前**先 `npm run build` 前端（go:embed 在 go build 时打包产物）；`QING_SKIP_FRONTEND_BUILD=1` 可跳过构建复用已有产物（产物缺失直接报错）。首次运行需要 `cd tests/e2e && npm ci` 与 `npx playwright install chromium webkit`。令牌一致性用例见 `tests/e2e/tests/token-parity.spec.ts`（2 主题 × 2 强调色 × 4 动效档，逐名对比 computed value）。
+Playwright 直连真实内核（双引擎 chromium/webkit，self 模式下按 `TEST_PARALLEL_INDEX` 为每个并行 worker 独立自举一套 `QING_NEW_UI=all` + `QING_NEW_UI=0` 双内核，见 `tests/e2e/helpers/kernels.ts`）。`global-setup` 在编内核**之前**先构建前端（`go:embed` 在 `go build` 时打包产物），并按 `.state/build-stamp.json` 指纹自动跳过未改动构建；通过 `moon run e2e:smoke` / `e2e:test` 运行时自动复用 `frontend:build` 与 `core:build-headless` 缓存产物（也可手动设 `QING_SKIP_FRONTEND_BUILD=1` / `QING_SKIP_CORE_BUILD=1` 复用已有产物，缺失直接报错）。首次运行需要 `cd tests/e2e && npm ci` 与 `npx playwright install chromium webkit`，失败后直接执行 `moon run e2e:test-failed`（或 `npm run test:failed`）仅重跑失败 spec。令牌一致性用例见 `tests/e2e/tests/token-parity.spec.ts`（2 主题 × 2 强调色 × 4 动效档，逐名对比 computed value）。
 
 **试点性能测量（不进常规 `playwright test`）：**
 

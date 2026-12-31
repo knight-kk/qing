@@ -148,9 +148,11 @@
 # 1. 构建渐进式新前端（可选）
 cd frontend && npm ci && npm run build && cd ..
 
-# 2. 运行 Go 单元测试
-cd src/core
-go test -tags http2legacy ./internal/...
+# 2. 运行统一预检与 Go 单元测试（支持增量快检与缓存续跑）
+python3 scripts/preflight.py --fast        # 仅检查改动受影响项
+python3 scripts/preflight.py --with-test   # 全量门禁（等价于 `moon run :check`）
+# 或直接运行 Go 单元测试：
+cd src/core && go test -tags http2legacy ./internal/...
 
 # 3. 构建 Windows 桌面端（本机 MinGW）
 CGO_ENABLED=0 go build -tags http2legacy -o ../../dist/qingcore.exe ./cmd/core

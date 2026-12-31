@@ -1,8 +1,7 @@
-// global-teardown：停掉 self 模式自举的两个内核（新前端 + 旧前端，#23 双内核底座）
-// 并清理两个临时沙箱，不留残留进程与目录。
+// global-teardown：停掉 self 模式全部并行槽位自举的内核并清理所有临时沙箱，不留残留进程与目录。
 // external 模式（QING_E2E_URL）不归本套管：外部起的 .app 由 CI 步骤自行管理生命周期。
 import * as fs from 'node:fs';
-import { readState, type KernelState } from './helpers/server-state';
+import { listStateFiles, readStateFromFile, type KernelState } from './helpers/server-state';
 
 /** SIGTERM → 5s 宽限 → SIGKILL，确认退出后删沙箱（避免端口/目录泄漏影响下一轮） */
 async function stopKernel(k: KernelState): Promise<boolean> {
@@ -42,17 +41,30 @@ async function stopKernel(k: KernelState): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const state = readState();
-  if (!state || state.mode !== 'self') return;
+  const seenPids = new Set<number>();
+  const tasks: Promise<void>[] = [];
 
-  for (const [label, k] of [
-    ['新前端内核', state.newFrontend],
-    ['旧前端内核', state.oldFrontend],
-  ] as const) {
-    if (k && (await stopKernel(k))) {
-      console.log(`[e2e] ${label}（pid=${k.pid}）已停止，沙箱已清理`);
+  for (const file of listStateFiles()) {
+    const state = readStateFromFile(file);
+    if (!state || state.mode !== 'self') continue;
+    const slot = state.workerSlot ?? 0;
+    for (const [label, k] of [
+      [`新前端内核#${slot}`, state.newFrontend],
+      [`旧前端内核#${slot}`, state.oldFrontend],
+    ] as const) {
+      if (!k?.pid || seenPids.has(k.pid)) continue;
+      seenPids.add(k.pid);
+      tasks.push(
+        stopKernel(k).then((stopped) => {
+          if (stopped) {
+            console.log(`[e2e] ${label}（pid=${k.pid}）已停止，沙箱已清理`);
+          }
+        }),
+      );
     }
   }
+
+  await Promise.all(tasks);
 }
 
 export default main;

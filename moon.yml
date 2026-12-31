@@ -1,0 +1,125 @@
+# 仓库根级静态门禁（版本、Magisk、i18n、CSS 防抖、SSOT、dist 干净）
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'configuration'
+stack: 'infrastructure'
+language: 'unknown'
+
+toolchains:
+  default: 'system'
+
+tasks:
+  check-version:
+    description: '校验多端版本号与 CHANGELOG 规范'
+    command: 'python'
+    args:
+      - 'scripts/release-notes.py'
+      - '--check'
+    inputs:
+      - 'VERSION'
+      - 'CHANGELOG.md'
+      - 'src/assets/app.rc'
+      - 'mobile/pubspec.yaml'
+      - '.github/release-notes-footer.md'
+      - 'scripts/release-notes.py'
+    options:
+      shell: false
+
+  check-magisk:
+    description: '校验 Magisk 证书模块包确定性'
+    command: 'python'
+    args:
+      - 'scripts/build-magisk-zip.py'
+      - '--check'
+    inputs:
+      - 'mobile/magisk/**/*'
+      - 'scripts/build-magisk-zip.py'
+      - 'src/core/internal/certmgr/magisk/**/*'
+    options:
+      shell: false
+
+  check-i18n:
+    description: '校验全端 5 语种词典齐备性与译文质量'
+    command: 'python'
+    args:
+      - 'scripts/check-i18n.py'
+      - '--release'
+    inputs:
+      - 'i18n/**/*'
+      - 'src/core/internal/uisrv/web/i18n/**/*'
+      - 'frontend/src/lib/i18n/**/*'
+      - 'mobile/lib/l10n/**/*'
+      - 'scripts/check-i18n.py'
+      - 'scripts/i18n/**/*'
+    options:
+      shell: false
+
+  check-css:
+    description: '静态 CSS 防像素抖动巡检'
+    command: 'python'
+    args:
+      - 'scripts/moon-helpers.py'
+      - 'css-no-jitter'
+    inputs:
+      - 'src/core/internal/uisrv/**/*.css'
+      - 'scripts/moon-helpers.py'
+    options:
+      shell: false
+
+  check-dist-clean:
+    description: '确认 Vite 构建产物 dist/app 未被 Git 误追踪'
+    command: 'python'
+    args:
+      - 'scripts/moon-helpers.py'
+      - 'dist-clean'
+    inputs:
+      - '.gitignore'
+      - 'scripts/moon-helpers.py'
+    options:
+      shell: false
+      cache: false
+
+  check-ssot:
+    description: 'WebView2 前端 SSOT 样式令牌棘轮门禁'
+    command: 'python'
+    args:
+      - 'tools/ui_ssot_check.py'
+    inputs:
+      - 'tools/ui_ssot_check.py'
+      - 'tools/ui_ssot_baseline.json'
+      - 'src/core/internal/uisrv/index.html'
+      - 'src/core/internal/uisrv/*.css'
+      - 'src/core/internal/uisrv/web/**/*.css'
+      - 'src/core/internal/uisrv/web/**/*.js'
+    options:
+      shell: false
+
+  check-code-map:
+    description: '本地代码地图防漂移校验（按需单独运行，不阻塞 CI）'
+    command: 'python'
+    args:
+      - 'scripts/moon-helpers.py'
+      - 'code-map'
+    inputs:
+      - 'docs/code-map/**/*'
+      - 'src/core/internal/uisrv/web/**/*'
+      - 'scripts/moon-helpers.py'
+    options:
+      shell: false
+      runInCI: false
+
+  check:
+    description: '运行全部仓库根级静态门禁（并行+缓存）'
+    command: 'python'
+    args:
+      - '-c'
+      - 'print("OK root:check")'
+    deps:
+      - 'check-version'
+      - 'check-magisk'
+      - 'check-i18n'
+      - 'check-css'
+      - 'check-dist-clean'
+    options:
+      shell: false
+      cache: false

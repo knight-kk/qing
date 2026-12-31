@@ -11,7 +11,8 @@
 | `build-android-core.ps1` | 通过环境变量探测 Go 与 Android NDK，交叉编译 `libqingcore.so`（`arm64-v8a` / `x86_64`） |
 | `build-android-apk.ps1` | 构建 Android APK（支持 `-Release`、`-SkipCore`、`-UseAliyunMirror`） |
 | `build-magisk-zip.py` | 打包内置 Android Root 系统证书模块 `qing-cert-magisk` zip（供桌面端与 Android 端内嵌） |
-| `preflight.py` | 推送与发版前统一预检门禁（版本、Magisk 包、i18n、多平台 `go vet`、Linux 测试交叉编译、前端图标/令牌/类型/lint 检查，支持 `--with-test`） |
+| `preflight.py` | 推送与发版前统一预检门禁（优先委托 `moon` 并行与内容哈希缓存执行，支持 `--with-test`/`--fast`/`--failed`/`--no-cache`，无 `moon` 时自动回退内置并行检查） |
+| `moon-helpers.py` | 供 `moon` 任务与 `preflight.py`/`qingctl.py` 共用的跨平台测试辅助脚本（Go 原生并行缓存单测、失败用例记录与 `--failed` 精准续跑、三端 `go vet`、并发 Linux 测试交叉编译、CSS 防抖与 dist 干净检查） |
 | `check-desktop-crossplatform.py` | 校验 `cmd/desktop` 跨平台桩函数签名与符号一致性 |
 | `check-i18n.py` | 校验全端 5 语种词典齐备性与占位符一致性 |
 | `gen-release-meta.py` | 生成并校验多平台发布元数据 `latest.json` |

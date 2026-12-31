@@ -1,0 +1,95 @@
+# Playwright E2E 套件（仅显式或云端/CI 运行，复用 moon 构建缓存 + 多 worker 隔离双内核）
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'automation'
+stack: 'frontend'
+language: 'typescript'
+
+dependsOn:
+  - 'frontend'
+  - 'core'
+
+toolchains:
+  default: 'system'
+
+tasks:
+  typecheck:
+    description: 'E2E 用例 TypeScript 类型校验'
+    command: 'npm'
+    args: ['run', 'typecheck']
+    inputs:
+      - '**/*.ts'
+      - 'tsconfig.json'
+      - 'package.json'
+    options:
+      runInCI: false
+
+  smoke:
+    description: 'Chromium 核心冒烟（约 10 条主链路，多 worker 并行）'
+    command: 'npm'
+    args: ['run', 'test:smoke']
+    deps:
+      - 'frontend:build'
+      - 'core:build-headless'
+    env:
+      QING_SKIP_FRONTEND_BUILD: '1'
+      QING_SKIP_CORE_BUILD: '1'
+    options:
+      cache: false
+      runInCI: false
+
+  test-chromium:
+    description: '全量 E2E（仅 Chromium，多 worker 并行）'
+    command: 'npm'
+    args: ['run', 'test:chromium']
+    deps:
+      - 'frontend:build'
+      - 'core:build-headless'
+    env:
+      QING_SKIP_FRONTEND_BUILD: '1'
+      QING_SKIP_CORE_BUILD: '1'
+    options:
+      cache: false
+      runInCI: false
+
+  test-webkit:
+    description: '全量 E2E（仅 WebKit，多 worker 并行）'
+    command: 'npm'
+    args: ['run', 'test:webkit']
+    deps:
+      - 'frontend:build'
+      - 'core:build-headless'
+    env:
+      QING_SKIP_FRONTEND_BUILD: '1'
+      QING_SKIP_CORE_BUILD: '1'
+    options:
+      cache: false
+      runInCI: false
+
+  test:
+    description: '全量双引擎 E2E（Chromium + WebKit，多 worker 并行）'
+    command: 'npm'
+    args: ['test']
+    deps:
+      - 'frontend:build'
+      - 'core:build-headless'
+    env:
+      QING_SKIP_FRONTEND_BUILD: '1'
+      QING_SKIP_CORE_BUILD: '1'
+    options:
+      cache: false
+      runInCI: false
+
+  test-failed:
+    description: '仅重跑上次失败的 E2E 用例（Playwright --last-failed，跳过重复构建）'
+    command: 'npm'
+    args: ['run', 'test:failed']
+    deps:
+      - 'frontend:build'
+      - 'core:build-headless'
+    env:
+      QING_SKIP_FRONTEND_BUILD: '1'
+      QING_SKIP_CORE_BUILD: '1'
+    options:
+      cache: false
+      runInCI: false
