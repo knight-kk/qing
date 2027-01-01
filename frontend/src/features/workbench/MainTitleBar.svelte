@@ -172,7 +172,7 @@
     display: flex;
     align-items: stretch;
     padding: 0 0 0 6px;
-    background: var(--wb-surface-container-low);
+    background: var(--wb-rail-bg);
     border-bottom: 1px solid var(--wb-outline-variant);
     user-select: none;
     -webkit-user-select: none;
@@ -197,8 +197,8 @@
     top: 50%;
     transform: translate(-50%, -50%);
     font-size: var(--wb-fs-title);
-    font-weight: 500;
-    letter-spacing: 0.3px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
     color: var(--wb-on-surface);
     pointer-events: none;
     white-space: nowrap;

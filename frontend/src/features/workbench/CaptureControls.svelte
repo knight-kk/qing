@@ -55,11 +55,14 @@
     align-items: center;
     gap: 5px;
     height: 28px;
-    padding: 0 var(--wb-space-xs);
+    padding: 0 10px;
     border-radius: var(--wb-r-sm);
     border: 1px solid var(--wb-outline-variant);
     background: var(--wb-surface-container);
     color: var(--wb-on-surface-variant);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent),
+      var(--wb-shadow-pill);
     font-family: var(--wb-font-ui-effective, var(--wb-font-ui));
     font-size: var(--wb-fs-sm);
     font-weight: 500;
@@ -76,11 +79,21 @@
   .wb-cap-btn :global(svg) {
     width: 14px;
     height: 14px;
+    flex-shrink: 0;
   }
 
   .wb-cap-btn:hover:not(:disabled) {
     background: var(--wb-surface-container-high);
+    border-color: var(--wb-outline);
     color: var(--wb-on-surface);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 16%, transparent),
+      var(--wb-shadow-pill);
+  }
+
+  .wb-cap-btn:active:not(:disabled) {
+    background: var(--wb-surface-container-highest);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
   }
 
   .wb-cap-btn:focus-visible {
@@ -94,24 +107,42 @@
 
   .wb-cap-btn-primary {
     background: var(--wb-primary);
-    border-color: var(--wb-primary);
+    border-color: color-mix(in srgb, var(--wb-primary) 82%, #000000);
     color: var(--wb-on-primary);
+    font-weight: 600;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      var(--wb-shadow-pill);
   }
 
   .wb-cap-btn-primary:hover:not(:disabled) {
     background: var(--wb-accent-hover);
     border-color: var(--wb-accent-hover);
     color: var(--wb-on-primary);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 2px 6px color-mix(in srgb, var(--wb-primary) 28%, transparent);
+  }
+
+  .wb-cap-btn-primary:active:not(:disabled) {
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
   }
 
   .wb-cap-btn-paused {
     background: var(--wb-success-container);
-    border-color: var(--wb-success);
+    border-color: color-mix(in srgb, var(--wb-success) 55%, transparent);
     color: var(--wb-on-success-container);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 14%, transparent),
+      var(--wb-shadow-pill);
   }
 
   .wb-cap-btn-paused:hover:not(:disabled) {
-    background: var(--wb-success-container);
+    background: color-mix(in srgb, var(--wb-success) 16%, var(--wb-success-container));
+    border-color: var(--wb-success);
     color: var(--wb-on-success-container);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 18%, transparent),
+      var(--wb-shadow-pill);
   }
 </style>

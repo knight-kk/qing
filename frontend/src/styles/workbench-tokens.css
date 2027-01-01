@@ -101,6 +101,15 @@
   /* Ambient elevation (hairlines preferred over heavy shadows) */
   --wb-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.24);
   --wb-shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --wb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --wb-divider-subtle: rgba(148, 160, 178, 0.12);
+  --wb-row-err-bg: rgba(248, 113, 113, 0.10);
+  --wb-row-err-hover: rgba(248, 113, 113, 0.16);
+  --wb-row-warn-bg: rgba(251, 191, 36, 0.09);
+  --wb-row-warn-hover: rgba(251, 191, 36, 0.15);
+  --wb-scrollbar-thumb: rgba(148, 160, 178, 0.24);
+  --wb-scrollbar-thumb-hover: rgba(148, 160, 178, 0.42);
+  --wb-rail-bg: var(--wb-surface-container-low);
 
   /* Shapes (DESIGN.md) */
   --wb-r-xs: 4px;
@@ -232,6 +241,46 @@ body.light {
   /* Ambient elevation (light) */
   --wb-shadow-float: 0 4px 16px rgba(15, 23, 42, 0.08);
   --wb-shadow-pill: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --wb-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --wb-divider-subtle: rgba(15, 23, 42, 0.06);
+  --wb-row-err-bg: rgba(254, 226, 226, 0.55);
+  --wb-row-err-hover: rgba(254, 226, 226, 0.80);
+  --wb-row-warn-bg: rgba(254, 243, 199, 0.55);
+  --wb-row-warn-hover: rgba(254, 243, 199, 0.80);
+  --wb-scrollbar-thumb: rgba(148, 163, 184, 0.36);
+  --wb-scrollbar-thumb-hover: rgba(100, 116, 139, 0.54);
+  --wb-rail-bg: var(--wb-surface-container-lowest);
+}
+
+/* Workbench scoped 6px rounded pill scrollbars */
+.wb-shell ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.wb-shell ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wb-shell ::-webkit-scrollbar-thumb {
+  background: var(--wb-scrollbar-thumb);
+  border-radius: var(--wb-r-full);
+}
+
+.wb-shell ::-webkit-scrollbar-thumb:hover {
+  background: var(--wb-scrollbar-thumb-hover);
+}
+
+.wb-shell ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .wb-shell,
+  .wb-shell * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--wb-scrollbar-thumb) transparent;
+  }
 }
 
 /* Precision numeric & monospace utilities */
