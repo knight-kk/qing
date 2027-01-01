@@ -41,6 +41,7 @@ export interface WorkbenchStatus {
   listening: boolean;
   capturing: boolean;
   listenAddr: string;
+  systemProxy: boolean;
   sslEnabled: boolean;
   totalCount: number;
   visibleCount: number;

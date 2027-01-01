@@ -5,8 +5,14 @@
   // compact bottom status bar. Exposes clean Snippet extension slots for
   // Ticket #3 (12-tool registry / right rail / sysproxy drawer), Ticket #4
   // (7-group sidebar / SSE virtual list), and Ticket #5 (detail viewer).
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import CaptureControls from '../../features/workbench/CaptureControls.svelte';
+  import CaptureWorkspace, {
+    type CaptureCounts,
+  } from '../../features/workbench/CaptureWorkspace.svelte';
   import { getJSON } from '../../lib/api/http';
+  import { createFlowCaptureController } from '../../lib/flow-capture';
+  import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
   import { openNativeWindow } from '../../lib/shell';
   import {
@@ -54,6 +60,8 @@
   interface ProxyConfigPayload {
     liveRunning?: boolean;
     capturing?: boolean;
+    systemProxy?: boolean;
+    systemProxyActual?: boolean;
     autoDecrypt?: boolean;
     listenIP?: string;
     port?: number;
@@ -66,6 +74,8 @@
     workspaceSlot?: Snippet<[WorkbenchView]>;
     rightRailSlot?: Snippet;
     statusSlot?: Snippet<[WorkbenchStatus]>;
+    /** Extension point for Ticket #5 split Request/Response detail inspector. */
+    detailSlot?: Snippet<[FlowSummary]>;
   }
 
   let {
@@ -75,12 +85,19 @@
     workspaceSlot,
     rightRailSlot,
     statusSlot,
+    detailSlot,
   }: Props = $props();
+
+  let captureFlows = $state<FlowSummary[]>([]);
+  let captureBusy = $state(false);
+  let selectedFlow = $state<FlowSummary | null>(null);
+  const captureCtrl = createFlowCaptureController();
 
   let status = $state<WorkbenchStatus>({
     listening: false,
     capturing: false,
     listenAddr: '',
+    systemProxy: false,
     sslEnabled: false,
     totalCount: 0,
     visibleCount: 0,
@@ -143,8 +160,14 @@
             systemProxyActual: res.active,
           };
         }
+        status = {
+          ...status,
+          systemProxy: res.active,
+          ...(res.active ? { listening: true, capturing: true } : {}),
+        };
         if (res.active) {
-          status = { ...status, listening: true, capturing: true };
+          void loadInitialStatus();
+          void captureCtrl.reload();
         }
         toast(t(res.active ? 'cap.sysproxy_on' : 'cap.sysproxy_off'));
       } else if (tool.id === 'ssl') {
@@ -163,10 +186,21 @@
     const actual =
       typeof next.systemProxyActual === 'boolean' ? next.systemProxyActual : next.systemProxy;
     toolStates = { ...toolStates, sysproxy: actual };
+    const statusPatch: Partial<WorkbenchStatus> = { systemProxy: actual };
     if (typeof next.autoDecrypt === 'boolean') {
       toolStates = { ...toolStates, ssl: next.autoDecrypt };
-      status = { ...status, sslEnabled: next.autoDecrypt };
+      statusPatch.sslEnabled = next.autoDecrypt;
     }
+    if (typeof next.liveRunning === 'boolean') {
+      statusPatch.listening = next.liveRunning;
+    }
+    if (typeof next.capturing === 'boolean') {
+      statusPatch.capturing = next.capturing;
+    }
+    if (next.listenIP && next.port) {
+      statusPatch.listenAddr = `${next.listenIP}:${next.port}`;
+    }
+    status = { ...status, ...statusPatch };
   }
 
   function selectView(view: WorkbenchView): void {
@@ -188,6 +222,7 @@
     let listenAddr = status.listenAddr;
     let capturing = status.capturing;
     let listening = status.listening;
+    let systemProxy = status.systemProxy;
     let sslEnabled = status.sslEnabled;
     let version = status.version;
 
@@ -203,6 +238,8 @@
       const p = proxyRes.value;
       if (typeof p.liveRunning === 'boolean') listening = p.liveRunning;
       if (typeof p.capturing === 'boolean') capturing = p.capturing;
+      if (typeof p.systemProxyActual === 'boolean') systemProxy = p.systemProxyActual;
+      else if (typeof p.systemProxy === 'boolean') systemProxy = p.systemProxy;
       if (typeof p.autoDecrypt === 'boolean') sslEnabled = p.autoDecrypt;
       if (!listenAddr && p.listenIP && p.port) {
         listenAddr = `${p.listenIP}:${p.port}`;
@@ -214,6 +251,7 @@
       listening,
       capturing,
       listenAddr,
+      systemProxy,
       sslEnabled,
       version,
     };
@@ -222,11 +260,19 @@
   async function loadInitialTools(): Promise<void> {
     const sync = await fetchAllToolStates();
     toolStates = { ...toolStates, ...sync.states };
+    const statusPatch: Partial<WorkbenchStatus> = {};
     if (sync.sysproxyConfig) {
       sysproxyConfig = sync.sysproxyConfig;
+      statusPatch.systemProxy =
+        typeof sync.sysproxyConfig.systemProxyActual === 'boolean'
+          ? sync.sysproxyConfig.systemProxyActual
+          : sync.sysproxyConfig.systemProxy;
     }
     if (typeof sync.sslEnabled === 'boolean') {
-      status = { ...status, sslEnabled: sync.sslEnabled };
+      statusPatch.sslEnabled = sync.sslEnabled;
+    }
+    if (Object.keys(statusPatch).length > 0) {
+      status = { ...status, ...statusPatch };
     }
   }
 
@@ -277,6 +323,67 @@
     };
   });
 
+  $effect(() => {
+    let lastSnapCapturing: boolean | undefined;
+    const unsub = captureCtrl.subscribe((snap) => {
+      untrack(() => {
+        captureFlows = snap.flows;
+        const nextPatch: Partial<WorkbenchStatus> = {
+          totalCount: snap.flows.length,
+        };
+        if (lastSnapCapturing !== snap.capturing) {
+          lastSnapCapturing = snap.capturing;
+          nextPatch.capturing = snap.capturing;
+          nextPatch.listening = snap.capturing && Boolean(status.listenAddr);
+        }
+        status = {
+          ...status,
+          ...nextPatch,
+        };
+      });
+    });
+    captureCtrl.start();
+    return () => {
+      unsub();
+      captureCtrl.stop();
+    };
+  });
+
+  async function handleToggleCapture(): Promise<void> {
+    captureBusy = true;
+    try {
+      await captureCtrl.setCapturing(!status.capturing);
+      await loadInitialStatus();
+    } finally {
+      captureBusy = false;
+    }
+  }
+
+  async function handleClearFlows(): Promise<void> {
+    captureBusy = true;
+    try {
+      await captureCtrl.clearFlows();
+    } finally {
+      captureBusy = false;
+    }
+  }
+
+  function handleCaptureCounts(counts: CaptureCounts): void {
+    if (
+      status.totalCount === counts.total &&
+      status.visibleCount === counts.visible &&
+      status.selectedCount === counts.selected
+    ) {
+      return;
+    }
+    status = {
+      ...status,
+      totalCount: counts.total,
+      visibleCount: counts.visible,
+      selectedCount: counts.selected,
+    };
+  }
+
   let listenStateText = $derived(
     status.listening
       ? t('cap.listening')
@@ -287,6 +394,10 @@
 
   let sslStateText = $derived(
     `${t('fx.ssl_proxy')} · ${status.sslEnabled ? t('aic.on') : t('di.tcp_closed')}`,
+  );
+
+  let sysproxyStateText = $derived(
+    `${t('menu.proxy.system')} · ${status.systemProxy ? t('aic.on') : t('di.tcp_closed')}`,
   );
 
   let selectionText = $derived(
@@ -331,6 +442,13 @@
       {#if topbarSlot}
         {@render topbarSlot()}
       {:else}
+        <CaptureControls
+          capturing={status.capturing}
+          busy={captureBusy}
+          onToggleCapture={handleToggleCapture}
+          onClearFlows={handleClearFlows}
+        />
+        <span class="wb-divider" aria-hidden="true"></span>
         {#if toolLayout === 'topbar'}
           <TopToolbarGrouped
             badges={toolBadges}
@@ -338,6 +456,7 @@
             onToolClick={(tool) => void handleToolClick(tool)}
             onToolToggle={(tool) => void handleToolToggle(tool)}
           />
+          <span class="wb-divider" aria-hidden="true"></span>
         {/if}
         <ToolLayoutSwitch layout={toolLayout} onChange={handleLayoutChange} />
       {/if}
@@ -386,6 +505,14 @@
     <main class="wb-workspace" data-testid="wb-workspace">
       {#if workspaceSlot}
         {@render workspaceSlot(activeView)}
+      {:else if activeView === 'workbench'}
+        <CaptureWorkspace
+          flows={captureFlows}
+          capturing={status.capturing}
+          bind:selectedFlow
+          onCountsChange={handleCaptureCounts}
+          {detailSlot}
+        />
       {:else}
         {@const viewMeta = currentNavItem()}
         <section class="wb-stage" data-testid="wb-stage-placeholder">
@@ -460,6 +587,15 @@
       >
         <Icon name="ic_indicator_security" />
         <span>{sslStateText}</span>
+      </span>
+      <span class="wb-divider" aria-hidden="true"></span>
+      <span
+        class="wb-status-item wb-status-sysproxy"
+        data-testid="wb-status-sysproxy"
+        data-sysproxy={status.systemProxy ? '1' : '0'}
+      >
+        <Icon name={status.systemProxy ? 'ic_state_network_on' : 'ic_state_network_off'} />
+        <span>{sysproxyStateText}</span>
       </span>
     </div>
 
@@ -785,12 +921,14 @@
     gap: 5px;
   }
 
-  .wb-status-ssl :global(svg) {
+  .wb-status-ssl :global(svg),
+  .wb-status-sysproxy :global(svg) {
     width: 12px;
     height: 12px;
   }
 
-  .wb-status-ssl[data-ssl='1'] {
+  .wb-status-ssl[data-ssl='1'],
+  .wb-status-sysproxy[data-sysproxy='1'] {
     color: var(--wb-success);
   }
 
