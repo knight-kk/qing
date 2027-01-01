@@ -44,14 +44,19 @@ function loadCore(): Promise<CoreBundle> {
       import('@codemirror/search'),
       import('@codemirror/language'),
       import('@lezer/highlight'),
-    ]).then(([state, view, commands, search, language, lezerHighlight]) => ({
-      state,
-      view,
-      commands,
-      search,
-      language,
-      lezerHighlight,
-    }));
+    ])
+      .then(([state, view, commands, search, language, lezerHighlight]) => ({
+        state,
+        view,
+        commands,
+        search,
+        language,
+        lezerHighlight,
+      }))
+      .catch((err) => {
+        corePromise = null;
+        throw err;
+      });
   }
   return corePromise;
 }
@@ -101,8 +106,12 @@ function loadLanguageExtension(lang: CodeLanguage): Promise<LangExtension> {
       p = Promise.resolve([]);
       break;
   }
-  langCache.set(lang, p);
-  return p;
+  const tracked = p.catch((err) => {
+    langCache.delete(lang);
+    throw err;
+  });
+  langCache.set(lang, tracked);
+  return tracked;
 }
 
 export interface CreateViewerOptions {
@@ -168,7 +177,7 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
       backgroundColor: 'var(--wb-surface-container-low)',
       color: 'var(--k-ln, var(--wb-on-surface-variant))',
       borderRight: '1px solid var(--wb-outline-variant)',
-      fontSize: '11px',
+      fontSize: 'var(--wb-fs-xs)',
       fontVariantNumeric: 'tabular-nums',
       minWidth: '38px',
     },
@@ -268,6 +277,7 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
 
   let destroyed = false;
   let currentLang: CodeLanguage = safeLang;
+  let langSeq = 0;
 
   return {
     setDoc(nextDoc: string) {
@@ -282,9 +292,10 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
       if (destroyed) return;
       const docText = docForCheck !== undefined ? docForCheck : editorView.state.doc.toString();
       const target: CodeLanguage = hasGiantLine(docText) ? 'text' : nextLang;
+      const seq = ++langSeq;
       if (target === currentLang) return;
       const ext = await loadLanguageExtension(target);
-      if (destroyed) return;
+      if (destroyed || seq !== langSeq) return;
       currentLang = target;
       editorView.dispatch({
         effects: langCompartment.reconfigure(ext),

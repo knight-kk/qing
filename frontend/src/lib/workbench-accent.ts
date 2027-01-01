@@ -258,6 +258,60 @@ export function deriveWorkbenchAccent(
   };
 }
 
+/**
+ * Resolve which accent should drive Precision Workbench tokens without mutating
+ * legacy theme.ts parity.
+ *
+ * Legacy theme.ts treats ANY `qing.*` localStorage key (including new workbench
+ * keys like `qing.theme` or `qing.motion`) as a legacy user and auto-writes
+ * `qing.accent = '#fcb334'`. When the kernel reports `accentExplicit === false`
+ * (or pre-boot localStorage had no accent before theme.ts ran), that auto-written
+ * amber MUST NOT override DESIGN.md tech blue. Explicit user selections — whether
+ * via `/api/theme` (`accentExplicit: true`), a cross-window `storage` write, or a
+ * non-amber custom hex — remain respected.
+ */
+export interface ResolveAccentContext {
+  storedAccent: string | null | undefined;
+  preBootAccent?: string | null | undefined;
+  kernelAccent?: string | null | undefined;
+  kernelAccentExplicit?: boolean | null | undefined;
+  explicitFromStorageEvent?: string | null | undefined;
+}
+
+export function resolveWorkbenchAccentInput(ctx: ResolveAccentContext): {
+  accent: string | null;
+  isExplicit: boolean;
+} {
+  if (ctx.kernelAccentExplicit === true) {
+    const chosen = normalizeHex(ctx.storedAccent) ?? normalizeHex(ctx.kernelAccent);
+    return chosen ? { accent: chosen, isExplicit: true } : { accent: null, isExplicit: false };
+  }
+
+  const fromEvent = normalizeHex(ctx.explicitFromStorageEvent);
+  if (fromEvent) {
+    return { accent: fromEvent, isExplicit: true };
+  }
+
+  const stored = normalizeHex(ctx.storedAccent);
+  if (!stored) {
+    return { accent: null, isExplicit: false };
+  }
+
+  if (stored === LEGACY_AMBER_ACCENT) {
+    // Kernel explicitly says user has NOT chosen an accent -> ignore legacy auto-persisted amber.
+    if (ctx.kernelAccentExplicit === false) {
+      return { accent: null, isExplicit: false };
+    }
+    // Kernel state unknown (e.g. offline/pending) and localStorage had no accent pre-boot
+    // -> theme.ts's HAD_LEGACY_LS wrote '#fcb334' automatically during boot.
+    if (ctx.preBootAccent === null) {
+      return { accent: null, isExplicit: false };
+    }
+  }
+
+  return { accent: stored, isExplicit: true };
+}
+
 /** Apply derived Precision Workbench accent vars inline onto a DOM element. */
 export function applyWorkbenchAccentToElement(
   el: HTMLElement | null,

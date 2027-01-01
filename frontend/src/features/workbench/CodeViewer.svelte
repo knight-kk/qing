@@ -2,6 +2,7 @@
   // Read-only lazy-loaded CodeMirror 6 viewer (Spec #1 / Ticket #5).
   // All @codemirror/* modules are dynamically imported inside code-viewer-loader.ts
   // so main.html's first-screen bundle excludes CM6 and every language mode.
+  import { untrack } from 'svelte';
   import {
     formatJsonSafe,
     languageExtension,
@@ -43,52 +44,56 @@
   }: Props = $props();
 
   let hostEl = $state<HTMLDivElement | null>(null);
-  let controller = $state<CodeViewerController | null>(null);
+  // Keep controller non-reactive so mount/update $effect never feeds back on itself.
+  let controller: CodeViewerController | null = null;
+  let hasController = $state(false);
   let cmLoading = $state(false);
   let cmError = $state('');
   let wordWrap = $state(true);
-  let transformedText = $state<string | null>(null);
-  let transformMode = $state<'raw' | 'pretty' | 'minified'>('raw');
-  let lastSourceContent = '';
+  let transform = $state<{ source: string; text: string; mode: 'pretty' | 'minified' } | null>(null);
 
-  let displayText = $derived(transformedText !== null ? transformedText : content);
+  let activeTransform = $derived(transform && transform.source === content ? transform : null);
+  let displayText = $derived(activeTransform ? activeTransform.text : content);
+  let transformMode = $derived<'raw' | 'pretty' | 'minified'>(
+    activeTransform ? activeTransform.mode : 'raw',
+  );
   let giantLine = $derived(hasGiantLine(displayText));
   let isJson = $derived(lang === 'json');
   let shownKb = $derived(Math.max(1, Math.round(content.length / 1024)));
 
-  $effect(() => {
-    // Reset local pretty/minify override when upstream flow content changes.
-    if (content !== lastSourceContent) {
-      lastSourceContent = content;
-      transformedText = null;
-      transformMode = 'raw';
+  function destroyController(): void {
+    if (controller) {
+      controller.destroy();
+      controller = null;
+      hasController = false;
     }
-  });
+  }
 
   $effect(() => {
     const el = hostEl;
-    if (!el || !displayText || loading) {
-      if (controller) {
-        controller.destroy();
-        controller = null;
-      }
+    const doc = displayText;
+    const curLang = lang;
+    const isBusy = loading;
+    if (!el || !doc || isBusy) {
+      destroyController();
       return;
     }
 
     if (controller) {
-      controller.setDoc(displayText);
-      void controller.setLanguage(lang, displayText);
+      controller.setDoc(doc);
+      void controller.setLanguage(curLang, doc);
       return;
     }
 
     let cancelled = false;
     cmLoading = true;
     cmError = '';
+    const initialWrap = untrack(() => wordWrap);
     void createCodeViewer({
       parent: el,
-      doc: displayText,
-      lang,
-      wordWrap,
+      doc,
+      lang: curLang,
+      wordWrap: initialWrap,
     })
       .then((ctrl) => {
         if (cancelled) {
@@ -96,6 +101,7 @@
           return;
         }
         controller = ctrl;
+        hasController = true;
         cmLoading = false;
       })
       .catch((err) => {
@@ -111,10 +117,7 @@
 
   $effect(() => {
     return () => {
-      if (controller) {
-        controller.destroy();
-        controller = null;
-      }
+      destroyController();
     };
   });
 
@@ -129,8 +132,7 @@
       toast(t('be.json_err_no_fmt'));
       return;
     }
-    transformedText = res.text;
-    transformMode = 'pretty';
+    transform = { source: content, text: res.text, mode: 'pretty' };
   }
 
   function handleMinify(): void {
@@ -139,13 +141,11 @@
       toast(t('be.json_err_no_min'));
       return;
     }
-    transformedText = res.text;
-    transformMode = 'minified';
+    transform = { source: content, text: res.text, mode: 'minified' };
   }
 
   function handleReset(): void {
-    transformedText = null;
-    transformMode = 'raw';
+    transform = null;
   }
 
   function handleFind(): void {
@@ -161,7 +161,7 @@
       toast(t('common.nothing_to_copy'));
       return;
     }
-    const safeName = sanitizeDownloadFilename(filename, languageExtension(lang));
+    const safeName = sanitizeDownloadFilename(filename, languageExtension(lang), true);
     const blob = new Blob([displayText], { type: 'text/plain;charset=utf-8' });
     await downloadFile(safeName, blob);
   }
@@ -280,7 +280,7 @@
   {/if}
 
   <div class="wb-cv-stage">
-    {#if loading || (cmLoading && !controller)}
+    {#if loading || (cmLoading && !hasController)}
       <div class="wb-cv-empty" data-testid={`wb-cv-loading-${side}`}>{t('fl.loading')}</div>
     {:else if cmError}
       <pre class="wb-cv-fallback wb-mono">{displayText}</pre>
@@ -328,7 +328,7 @@
   }
 
   .wb-cv-lang {
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     font-weight: 600;
     color: var(--wb-on-surface-variant);
     padding: 1px 6px;
@@ -338,7 +338,7 @@
   }
 
   .wb-cv-badge {
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     color: var(--wb-warning);
     white-space: nowrap;
   }
@@ -362,7 +362,7 @@
     border-radius: var(--wb-r-xs);
     background: transparent;
     color: var(--wb-on-surface-variant);
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     font-weight: 500;
     cursor: pointer;
     transition:
@@ -400,7 +400,7 @@
   .wb-cv-banner {
     flex-shrink: 0;
     padding: 4px var(--wb-space-xs);
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     color: var(--wb-warning);
     background: var(--wb-warning-container);
     border-bottom: 1px solid var(--wb-outline-variant);

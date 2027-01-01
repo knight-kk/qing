@@ -25,8 +25,8 @@
     class="wb-layout-opt"
     class:wb-layout-opt-active={layout === 'rail'}
     data-testid="wb-layout-opt-rail"
-    data-tip={t('menu.view.expand_sidebar')}
-    aria-label={t('menu.view.expand_sidebar')}
+    data-tip={t('menu.view.layout_v')}
+    aria-label={t('menu.view.layout_v')}
     aria-pressed={layout === 'rail'}
     onclick={() => onChange('rail')}
   >

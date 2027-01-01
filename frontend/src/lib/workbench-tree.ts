@@ -195,6 +195,22 @@ export function loadWorkbenchTreeState(
   }
 }
 
+function collectFolderIds(folders: readonly LegacyFolder[], field: 'id' | 'domain'): Set<string> {
+  const out = new Set<string>();
+  for (const fo of folders) {
+    if (!fo || !Array.isArray(fo.items)) continue;
+    for (const item of fo.items) {
+      if (typeof item === 'string' && item.trim()) {
+        out.add(field === 'domain' ? item.trim().toLowerCase() : item.trim());
+      } else if (item && typeof item === 'object' && field in item) {
+        const val = String((item as Record<string, unknown>)[field] ?? '').trim();
+        if (val) out.add(field === 'domain' ? val.toLowerCase() : val);
+      }
+    }
+  }
+  return out;
+}
+
 export function saveWorkbenchTreeState(
   state: WorkbenchTreePersisted,
   storage: StorageLike | null = defaultStorage(),
@@ -205,13 +221,56 @@ export function saveWorkbenchTreeState(
     const prevFavFolders = Array.isArray(prev.fav) && prev.fav.length > 0 ? prev.fav.slice() : [{ id: 'fav:my', builtin: true, open: true, items: [] }];
     const prevBmFolders = Array.isArray(prev.bm) && prev.bm.length > 0 ? prev.bm.slice() : [{ id: 'bm:my', builtin: true, open: true, items: [] }];
 
-    prevFavFolders[0] = { ...prevFavFolders[0], id: prevFavFolders[0].id || 'fav:my', builtin: true, items: [...state.favoriteIds] };
-    prevBmFolders[0] = { ...prevBmFolders[0], id: prevBmFolders[0].id || 'bm:my', builtin: true, items: [...state.bookmarkedDomains] };
+    // Preserve multi-folder legacy entries: keep items living in folders 1..N-1 in place
+    // (dropping any that were removed from state), and place remaining items in folder 0.
+    const favKeep = new Set(state.favoriteIds);
+    const favRestFolders = prevFavFolders.slice(1).map((fo) => ({
+      ...fo,
+      items: Array.isArray(fo.items)
+        ? fo.items.filter((item) => {
+            const id =
+              typeof item === 'string'
+                ? item.trim()
+                : item && typeof item === 'object' && 'id' in item
+                  ? String((item as { id?: unknown }).id ?? '').trim()
+                  : '';
+            return Boolean(id && favKeep.has(id));
+          })
+        : [],
+    }));
+    const favInRest = collectFolderIds(favRestFolders, 'id');
+    const favRootItems = state.favoriteIds.filter((id) => !favInRest.has(id));
+    const nextFavFolders = [
+      { ...prevFavFolders[0], id: prevFavFolders[0].id || 'fav:my', builtin: true, items: favRootItems },
+      ...favRestFolders,
+    ];
+
+    const bmKeep = new Set(state.bookmarkedDomains.map((d) => d.toLowerCase()));
+    const bmRestFolders = prevBmFolders.slice(1).map((fo) => ({
+      ...fo,
+      items: Array.isArray(fo.items)
+        ? fo.items.filter((item) => {
+            const d =
+              typeof item === 'string'
+                ? item.trim().toLowerCase()
+                : item && typeof item === 'object' && 'domain' in item
+                  ? String((item as { domain?: unknown }).domain ?? '').trim().toLowerCase()
+                  : '';
+            return Boolean(d && bmKeep.has(d));
+          })
+        : [],
+    }));
+    const bmInRest = collectFolderIds(bmRestFolders, 'domain');
+    const bmRootItems = state.bookmarkedDomains.filter((d) => !bmInRest.has(d.toLowerCase()));
+    const nextBmFolders = [
+      { ...prevBmFolders[0], id: prevBmFolders[0].id || 'bm:my', builtin: true, items: bmRootItems },
+      ...bmRestFolders,
+    ];
 
     const nextLegacy: LegacyWorkTree = {
       ...prev,
-      fav: prevFavFolders,
-      bm: prevBmFolders,
+      fav: nextFavFolders,
+      bm: nextBmFolders,
       open: { ...(prev.open ?? {}), ...state.groupOpen },
       structOpen: { ...state.structOpen },
       active: {
@@ -260,6 +319,21 @@ export function toggleGroupOpen(
     groupOpen: {
       ...state.groupOpen,
       [groupId]: !state.groupOpen[groupId],
+    },
+  };
+}
+
+export function toggleStructNodeOpen(
+  state: WorkbenchTreePersisted,
+  path: string,
+  defaultOpen = false,
+): WorkbenchTreePersisted {
+  const cur = state.structOpen[path] ?? defaultOpen;
+  return {
+    ...state,
+    structOpen: {
+      ...state.structOpen,
+      [path]: !cur,
     },
   };
 }

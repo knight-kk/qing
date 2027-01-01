@@ -5,6 +5,7 @@
   import type { FlowSourceKey, WorkbenchTreeSelection } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { createSplitterHandlers } from '../../lib/ui/splitter';
   import {
     clampSidebarWidth,
     type TreeStructNode,
@@ -16,11 +17,13 @@
     tree: WorkbenchTreeModel;
     selection: WorkbenchTreeSelection;
     groupOpen: Record<WorkbenchGroupId, boolean>;
+    structOpen: Record<string, boolean>;
     width: number;
     collapsed: boolean;
     onWidthChange: (width: number) => void;
     onToggleCollapse: () => void;
     onToggleGroup: (groupId: WorkbenchGroupId) => void;
+    onToggleStructNode: (path: string, defaultOpen: boolean) => void;
     onToggleSelection: (
       group: 'favoriteIds' | 'bookmarkDomains' | 'devices' | 'sources' | 'apps' | 'domains' | 'structPrefixes',
       value: string,
@@ -33,28 +36,19 @@
     tree,
     selection,
     groupOpen,
+    structOpen,
     width,
     collapsed,
     onWidthChange,
     onToggleCollapse,
     onToggleGroup,
+    onToggleStructNode,
     onToggleSelection,
     onToggleBookmarkDomain,
     onClearSelection,
   }: Props = $props();
 
   let dragging = $state(false);
-  let dragStartX = 0;
-  let dragStartWidth = 0;
-
-  let structExpanded = $state<Record<string, boolean>>({});
-
-  function toggleStructNode(path: string): void {
-    structExpanded = {
-      ...structExpanded,
-      [path]: !structExpanded[path],
-    };
-  }
 
   function sourceLabel(key: FlowSourceKey): string {
     switch (key) {
@@ -90,28 +84,16 @@
     );
   }
 
-  function onResizePointerDown(ev: PointerEvent): void {
-    if (collapsed) return;
-    const target = ev.currentTarget as HTMLElement;
-    target.setPointerCapture(ev.pointerId);
-    dragging = true;
-    dragStartX = ev.clientX;
-    dragStartWidth = width;
-  }
-
-  function onResizePointerMove(ev: PointerEvent): void {
-    if (!dragging) return;
-    onWidthChange(clampSidebarWidth(dragStartWidth + (ev.clientX - dragStartX)));
-  }
-
-  function onResizePointerUp(ev: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
-    const target = ev.currentTarget as HTMLElement;
-    if (target.hasPointerCapture(ev.pointerId)) {
-      target.releasePointerCapture(ev.pointerId);
-    }
-  }
+  const splitterHandlers = createSplitterHandlers({
+    axis: 'x',
+    direction: 1,
+    getSize: () => width,
+    setSize: (next) => onWidthChange(next),
+    clamp: clampSidebarWidth,
+    onActiveChange: (active) => {
+      dragging = active;
+    },
+  });
 
   interface FlatStructRow {
     node: TreeStructNode;
@@ -122,7 +104,7 @@
     const out: FlatStructRow[] = [];
     const visit = (nodes: readonly TreeStructNode[]): void => {
       for (const node of nodes) {
-        const expanded = structExpanded[node.path] ?? node.depth === 0;
+        const expanded = structOpen[node.path] ?? node.depth === 0;
         out.push({ node, expanded });
         if (expanded && node.children.length > 0) {
           visit(node.children);
@@ -468,7 +450,7 @@
                         class="wb-st-chev"
                         class:wb-tg-chev-open={row.expanded}
                         aria-label={t('wt.toggle_expand_aria')}
-                        onclick={() => toggleStructNode(row.node.path)}
+                        onclick={() => onToggleStructNode(row.node.path, row.node.depth === 0)}
                       >
                         <Icon name="ui_chevron_down" />
                       </button>
@@ -496,6 +478,8 @@
       </div>
     </aside>
 
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="wb-sb-resize"
       class:wb-sb-resize-active={dragging}
@@ -503,10 +487,15 @@
       role="separator"
       aria-orientation="vertical"
       aria-label={t('ui.drag_width')}
-      onpointerdown={onResizePointerDown}
-      onpointermove={onResizePointerMove}
-      onpointerup={onResizePointerUp}
-      onpointercancel={onResizePointerUp}
+      aria-valuemin={180}
+      aria-valuemax={440}
+      aria-valuenow={width}
+      tabindex="0"
+      onpointerdown={splitterHandlers.onpointerdown}
+      onpointermove={splitterHandlers.onpointermove}
+      onpointerup={splitterHandlers.onpointerup}
+      onpointercancel={splitterHandlers.onpointercancel}
+      onkeydown={splitterHandlers.onkeydown}
     ></div>
   </div>
 {/if}

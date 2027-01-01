@@ -29,8 +29,8 @@ import (
 
 // ProxyOptions 字段与 Windows 版逐字对齐（uisrv 共用同一份调用）。
 type ProxyOptions struct {
-	Server   string // 抓包监听地址，例如 "127.0.0.1:9000"
-	Socks    bool   // true=SOCKS5；false=HTTP/HTTPS
+	Server   string   // 抓包监听地址，例如 "127.0.0.1:9000"
+	Socks    bool     // true=SOCKS5；false=HTTP/HTTPS
 	Rule     int      // Windows 的 ProxyServer 写法（1/2/3）；macOS 无此概念，仅用于对等返回
 	Loopback bool     // true=回环也走代理（等价 Windows 的 <-loopback>）
 	Bypass   []string // 额外绕过域名/网段列表

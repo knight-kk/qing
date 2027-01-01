@@ -193,13 +193,13 @@ async function readResponseError(res: Response): Promise<{ detail: string; rawDe
 }
 
 /** 与旧前端 CORE 同口径：内核同源提供 UI 时用同源地址；非 http(s)（独立调试）回退固定内核地址 */
-function baseOrigin(): string {
+export function baseOrigin(): string {
   const proto = location.protocol;
   if (proto === 'http:' || proto === 'https:') return location.origin;
   return 'http://127.0.0.1:9001';
 }
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   return baseOrigin() + path;
 }
@@ -213,40 +213,62 @@ export interface RequestOptions {
   keepalive?: boolean;
   signal?: AbortSignal;
   cache?: RequestCache;
-  /** 请求超时（毫秒）；未传外部 signal 时自动挂 AbortSignal.timeout */
+  /** 请求超时（毫秒）；与外部 signal 组合生效（兼容 Safari 16.4 / WebKit） */
   timeoutMs?: number;
 }
 
-/**
- * 发请求并解析 JSON 响应。写方法统一带 `Content-Type: application/json`；
- * 非 2xx / 超时 / 解析失败 / 网络层失败均抛结构化 ApiError。
- */
-export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
-  const m = method.toUpperCase();
-  const headers: Record<string, string> = {};
-  if (WRITE_METHODS.has(m)) {
-    // 无 body 的 POST/DELETE 也必须带头（内核 415 的硬契约），见文件头说明
-    headers['Content-Type'] = 'application/json';
+function createRequestSignal(
+  externalSignal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+): { signal: AbortSignal | undefined; isTimedOut: () => boolean; cleanup: () => void } {
+  if (!timeoutMs || timeoutMs <= 0) {
+    return { signal: externalSignal, isTimedOut: () => false, cleanup: () => {} };
   }
-  let body: string | undefined;
-  if (opts.body !== undefined) body = JSON.stringify(opts.body);
-
-  let signal = opts.signal;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  if (!externalSignal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(timeoutMs), isTimedOut: () => false, cleanup: () => {} };
+  }
+  if (typeof AbortController === 'undefined') {
+    return { signal: externalSignal, isTimedOut: () => false, cleanup: () => {} };
+  }
+  const ctrl = new AbortController();
   let timedOut = false;
-  if (opts.timeoutMs && opts.timeoutMs > 0 && !signal) {
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-      signal = AbortSignal.timeout(opts.timeoutMs);
-    } else if (typeof AbortController !== 'undefined') {
-      const ctrl = new AbortController();
-      signal = ctrl.signal;
-      timer = setTimeout(() => {
-        timedOut = true;
-        ctrl.abort();
-      }, opts.timeoutMs);
+  const onExternalAbort = (): void => {
+    ctrl.abort(externalSignal?.reason);
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      ctrl.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
   }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort(
+      typeof DOMException !== 'undefined'
+        ? new DOMException('Request timed out', 'TimeoutError')
+        : undefined,
+    );
+  }, timeoutMs);
+  return {
+    signal: ctrl.signal,
+    isTimedOut: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
 
+async function fetchChecked(
+  method: string,
+  path: string,
+  opts: RequestOptions,
+  headers?: Record<string, string>,
+  body?: string,
+): Promise<Response> {
+  const m = method.toUpperCase();
+  const { signal, isTimedOut, cleanup } = createRequestSignal(opts.signal, opts.timeoutMs);
   let res: Response;
   try {
     res = await fetch(apiUrl(path), {
@@ -258,10 +280,9 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
       cache: opts.cache,
     });
   } catch (err) {
-    if (timer) clearTimeout(timer);
     const errName = err instanceof Error ? err.name : '';
     const errMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    if (timedOut || errName === 'TimeoutError') {
+    if (isTimedOut() || errName === 'TimeoutError') {
       throw new ApiError({
         category: 'timeout',
         status: 0,
@@ -284,7 +305,7 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
       cause: err,
     });
   } finally {
-    if (timer) clearTimeout(timer);
+    cleanup();
   }
   if (!res.ok) {
     const { detail, rawDetail } = await readResponseError(res);
@@ -297,6 +318,22 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
       rawDetail,
     });
   }
+  return res;
+}
+
+/**
+ * 发请求并解析 JSON 响应。写方法统一带 `Content-Type: application/json`；
+ * 非 2xx / 超时 / 解析失败 / 网络层失败均抛结构化 ApiError。
+ */
+export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  const m = method.toUpperCase();
+  const headers: Record<string, string> = {};
+  if (WRITE_METHODS.has(m)) {
+    // 无 body 的 POST/DELETE 也必须带头（内核 415 的硬契约），见文件头说明
+    headers['Content-Type'] = 'application/json';
+  }
+  const body = opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+  const res = await fetchChecked(m, path, opts, headers, body);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   if (!text) return undefined as T;
@@ -344,70 +381,7 @@ export async function getTextWithHeaders(
   path: string,
   opts: Omit<RequestOptions, 'body'> = {},
 ): Promise<TextWithHeadersResponse> {
-  let signal = opts.signal;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let timedOut = false;
-  if (opts.timeoutMs && opts.timeoutMs > 0 && !signal) {
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-      signal = AbortSignal.timeout(opts.timeoutMs);
-    } else if (typeof AbortController !== 'undefined') {
-      const ctrl = new AbortController();
-      signal = ctrl.signal;
-      timer = setTimeout(() => {
-        timedOut = true;
-        ctrl.abort();
-      }, opts.timeoutMs);
-    }
-  }
-
-  let res: Response;
-  try {
-    res = await fetch(apiUrl(path), {
-      method: 'GET',
-      keepalive: opts.keepalive,
-      signal,
-      cache: opts.cache,
-    });
-  } catch (err) {
-    if (timer) clearTimeout(timer);
-    const errName = err instanceof Error ? err.name : '';
-    const errMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    if (timedOut || errName === 'TimeoutError') {
-      throw new ApiError({
-        category: 'timeout',
-        status: 0,
-        method: 'GET',
-        path,
-        timeoutMs: opts.timeoutMs,
-        detail: `GET ${sanitizePath(path)}`,
-        rawDetail: errMsg,
-        cause: err,
-      });
-    }
-    if (errName === 'AbortError') throw err;
-    throw new ApiError({
-      category: 'transport',
-      status: 0,
-      method: 'GET',
-      path,
-      detail: `${errMsg} [GET ${sanitizePath(path)}]`,
-      rawDetail: `${errMsg} [GET ${sanitizePath(path)}]`,
-      cause: err,
-    });
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-  if (!res.ok) {
-    const { detail, rawDetail } = await readResponseError(res);
-    throw new ApiError({
-      category: 'http',
-      status: res.status,
-      method: 'GET',
-      path,
-      detail,
-      rawDetail,
-    });
-  }
+  const res = await fetchChecked('GET', path, opts);
   return {
     text: await res.text(),
     headers: res.headers,

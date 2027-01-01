@@ -203,6 +203,28 @@ test.describe('Precision Workbench 设计令牌完整性与对比度', () => {
             expect(snapshot.values[name], `令牌 ${name} 必须解析为非空值`).not.toBe('');
           }
 
+          // Default boot must keep DESIGN.md tech blue even with qing.theme / qing.motion persisted
+          if (!accent) {
+            const expectedPrimary = theme === 'light' ? '#0050cb' : '#5e9bff';
+            expect(snapshot.values['--wb-primary'].toLowerCase(), `${theme} default --wb-primary`).toBe(
+              expectedPrimary,
+            );
+            // Reload (now theme.ts HAD_LEGACY_LS may have auto-written qing.accent=#fcb334) and re-assert
+            await page.reload();
+            await page.waitForFunction(() => !document.body.classList.contains('booting'), undefined, {
+              timeout: 15_000,
+            });
+            await expect
+              .poll(
+                () =>
+                  page.evaluate(() =>
+                    getComputedStyle(document.body).getPropertyValue('--wb-primary').trim().toLowerCase(),
+                  ),
+                { timeout: 5_000 },
+              )
+              .toBe(expectedPrimary);
+          }
+
           // Font stack priority: Inter & JetBrains Mono first
           expect(snapshot.values['--wb-font-ui']).toContain('Inter');
           expect(snapshot.values['--wb-font-mono']).toContain('JetBrains Mono');

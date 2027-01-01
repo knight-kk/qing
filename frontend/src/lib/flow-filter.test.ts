@@ -219,6 +219,14 @@ describe('multi-dimensional filterFlows', () => {
     const cleared = clearAllFilters(filter);
     expect(cleared.tab).toBe('favorites');
     expect(buildActiveFilterChips(cleared)).toEqual([]);
+
+    const favChips = buildActiveFilterChips(
+      { ...createEmptyFilter('debug'), tree: { favoriteIds: ['__all__'] } },
+      { favoritesAll: 'My Favorites' },
+    );
+    expect(favChips).toEqual([
+      { id: 'favorite:__all__', dimension: 'favorite', value: '__all__', label: 'My Favorites' },
+    ]);
   });
 
   it('persists, loads, and applies saved filter presets', () => {

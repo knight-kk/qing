@@ -124,7 +124,7 @@
   /* Typography — Inter / JetBrains Mono first, graceful system fallback */
   --wb-font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   --wb-font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Microsoft YaHei", monospace;
-  --wb-fs-xs: 11px;
+  --wb-fs-xs: 12px;
   --wb-fs-sm: 12px;
   --wb-fs-md: 13px;
   --wb-fs-title: 14px;
@@ -162,7 +162,7 @@ body.light {
   --wb-on-tertiary-container: #003641;
 
   /* Semantic status */
-  --wb-success: #15803d;
+  --wb-success: #136c33;
   --wb-on-success: #ffffff;
   --wb-success-container: #dcfce7;
   --wb-on-success-container: #14532d;
@@ -205,7 +205,7 @@ body.light {
   --wb-method-get-bg: #ddf6fc;
   --wb-method-get-fg: #006275;
   --wb-method-post-bg: #dcfce7;
-  --wb-method-post-fg: #15803d;
+  --wb-method-post-fg: #136c33;
   --wb-method-put-bg: #fef3c7;
   --wb-method-put-fg: #b45309;
   --wb-method-patch-bg: #f3e8ff;

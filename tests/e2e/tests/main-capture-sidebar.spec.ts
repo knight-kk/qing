@@ -160,7 +160,7 @@ test.describe('实时抓包虚拟列表、多页签筛选与工作台 7 分组�
       const readRowStyle = () =>
         firstRow.evaluate((el) => {
           const st = getComputedStyle(el);
-          const idCell = el.querySelector('span:nth-child(2)');
+          const idCell = el.querySelector('[data-testid="wb-flow-cell-id"]');
           return {
             borderLeftWidth: st.borderLeftWidth,
             borderLeftColor: st.borderLeftColor,

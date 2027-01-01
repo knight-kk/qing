@@ -294,10 +294,23 @@ export function computeTimingBreakdown(
   const fallbackTotal = Math.max(0, Number(flow.durationMs) || 0);
 
   if (reqStart > 0 && respEnd >= reqStart) {
+    if (respStart <= 0) {
+      const totalMs = Math.max(respEnd - reqStart, fallbackTotal);
+      return {
+        sendMs: 0,
+        ttfbMs: 0,
+        downloadMs: 0,
+        totalMs,
+        sendPct: 0,
+        ttfbPct: 0,
+        downloadPct: 0,
+        hasDetailedPhases: false,
+      };
+    }
     const sendMs = reqEnd >= reqStart ? reqEnd - reqStart : 0;
     const ttfbBase = reqEnd >= reqStart ? reqEnd : reqStart;
     const ttfbMs = respStart >= ttfbBase ? respStart - ttfbBase : 0;
-    const dlBase = respStart >= reqStart ? respStart : ttfbBase;
+    const dlBase = respStart >= ttfbBase ? respStart : ttfbBase;
     const downloadMs = respEnd >= dlBase ? respEnd - dlBase : 0;
     const totalMs = Math.max(respEnd - reqStart, sendMs + ttfbMs + downloadMs, fallbackTotal);
     const denom = totalMs > 0 ? totalMs : 1;
@@ -343,7 +356,11 @@ export function minifyJsonSafe(text: string): JsonTransformResult {
   }
 }
 
-export function sanitizeDownloadFilename(raw: string, fallbackExt = 'txt'): string {
+export function sanitizeDownloadFilename(
+  raw: string,
+  fallbackExt = 'txt',
+  forceExt = false,
+): string {
   const trimmed = String(raw ?? '').trim();
   const baseName = trimmed.replace(/^.*[/\\]/, '');
   let cleaned = '';
@@ -356,8 +373,13 @@ export function sanitizeDownloadFilename(raw: string, fallbackExt = 'txt'): stri
   const base = cleaned.trim();
   const ext = fallbackExt.replace(/^\.+/, '') || 'txt';
   if (!base || base === '.' || base === '..') return `payload.${ext}`;
+  if (forceExt) {
+    if (base.toLowerCase().endsWith(`.${ext.toLowerCase()}`)) return base;
+    return `${base}.${ext}`;
+  }
   const dot = base.lastIndexOf('.');
-  if (dot <= 0) return `${base}.${ext}`;
+  const candidateExt = dot > 0 ? base.slice(dot + 1) : '';
+  if (dot <= 0 || !/^[a-z0-9]{1,10}$/i.test(candidateExt)) return `${base}.${ext}`;
   return base;
 }
 

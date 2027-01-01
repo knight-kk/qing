@@ -488,7 +488,7 @@
     border-radius: var(--wb-r-full);
     background: var(--wb-primary);
     color: var(--wb-on-primary);
-    font-size: 10px;
+    font-size: var(--wb-fs-xs);
     font-family: var(--wb-font-mono);
   }
 

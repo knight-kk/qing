@@ -17,8 +17,10 @@
     removeBypassDomain,
   } from '../../lib/tool-registry';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { createSplitterHandlers } from '../../lib/ui/splitter';
   import { toast, toastError } from '../../lib/ui/toast';
   import {
+    fetchSysproxyConfig,
     resetSysproxy,
     saveSysproxyConfig,
     type SysproxyConfig,
@@ -51,8 +53,17 @@
   let busy = $state(false);
   let bypassInput = $state('');
   let dragging = $state(false);
-  let dragStartX = 0;
-  let dragStartWidth = 320;
+
+  // Track queued patch mutations so rapid clicks/chip edits are serialized instead of dropped.
+  type ConfigPatch = Partial<
+    Pick<
+      SysproxyConfig,
+      'proxyType' | 'sysProxyRule' | 'sysProxyLoopback' | 'sysProxyAuto' | 'sysProxyBypass'
+    >
+  >;
+  let patchQueue: Array<{ patch: ConfigPatch; successMsg?: string }> = [];
+  let draining = false;
+  let pendingBypassOverride: string[] | null = null;
 
   let bypassDomains = $derived(parseBypassList(config?.sysProxyBypass));
   let proxyType = $derived(config?.proxyType ?? 'http');
@@ -60,79 +71,64 @@
   let sysProxyAuto = $derived(config?.sysProxyAuto ?? false);
   let sysProxyLoopback = $derived(config?.sysProxyLoopback ?? true);
 
-  function handleSplitterPointerDown(e: PointerEvent): void {
-    const el = e.currentTarget as HTMLElement;
-    dragging = true;
-    dragStartX = e.clientX;
-    dragStartWidth = width;
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-  }
+  const splitterHandlers = createSplitterHandlers({
+    axis: 'x',
+    direction: -1,
+    getSize: () => width,
+    setSize: (next) => onResize(next),
+    clamp: clampDrawerWidth,
+    onActiveChange: (active) => {
+      dragging = active;
+    },
+  });
 
-  function handleSplitterPointerMove(e: PointerEvent): void {
-    if (!dragging) return;
-    const delta = dragStartX - e.clientX;
-    onResize(clampDrawerWidth(dragStartWidth + delta));
-  }
-
-  function handleSplitterPointerUp(e: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
-    const el = e.currentTarget as HTMLElement;
-    try {
-      el.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function handleSplitterKeydown(e: KeyboardEvent): void {
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      onResize(clampDrawerWidth(width + 16));
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      onResize(clampDrawerWidth(width - 16));
-    }
-  }
-
-  async function patchConfig(
-    patch: Partial<
-      Pick<
-        SysproxyConfig,
-        'proxyType' | 'sysProxyRule' | 'sysProxyLoopback' | 'sysProxyAuto' | 'sysProxyBypass'
-      >
-    >,
-    successMsg?: string,
-  ): Promise<void> {
-    if (busy) return;
+  async function drainPatchQueue(): Promise<void> {
+    if (draining) return;
+    draining = true;
     busy = true;
     try {
-      const next = await saveSysproxyConfig(patch);
-      onConfigChange(next);
-      if (successMsg) toast(successMsg);
-    } catch (err) {
-      toastError(t('cap.op_failed'), err);
+      while (patchQueue.length > 0) {
+        const item = patchQueue.shift()!;
+        try {
+          const next = await saveSysproxyConfig(item.patch);
+          onConfigChange(next);
+          if (item.successMsg) toast(item.successMsg);
+        } catch (err) {
+          toastError(t('cap.op_failed'), err);
+        }
+      }
     } finally {
+      pendingBypassOverride = null;
+      draining = false;
       busy = false;
     }
   }
 
+  function patchConfig(patch: ConfigPatch, successMsg?: string): Promise<void> {
+    patchQueue.push({ patch, successMsg });
+    return drainPatchQueue();
+  }
+
   async function handleAddBypass(e: SubmitEvent): Promise<void> {
     e.preventDefault();
-    const clean = bypassInput.trim();
-    if (!clean) return;
-    const nextList = addBypassDomain(bypassDomains, clean);
+    const raw = bypassInput.trim();
+    if (!raw) return;
+    const baseList = pendingBypassOverride ?? bypassDomains;
+    const entries = parseBypassList(raw);
+    let nextList = baseList;
+    for (const entry of entries) {
+      nextList = addBypassDomain(nextList, entry);
+    }
     bypassInput = '';
-    if (nextList.length === bypassDomains.length) return;
+    if (nextList.length === baseList.length) return;
+    pendingBypassOverride = nextList;
     await patchConfig({ sysProxyBypass: formatBypassList(nextList) }, t('fx.saved'));
   }
 
   async function handleRemoveBypass(domain: string): Promise<void> {
-    const nextList = removeBypassDomain(bypassDomains, domain);
+    const baseList = pendingBypassOverride ?? bypassDomains;
+    const nextList = removeBypassDomain(baseList, domain);
+    pendingBypassOverride = nextList;
     await patchConfig({ sysProxyBypass: formatBypassList(nextList) }, t('fx.saved'));
   }
 
@@ -143,15 +139,30 @@
       const res = await resetSysproxy();
       if (res.stillActive) {
         toast(t('cap.sysproxy_reset_still_active', { addr: res.currentServer || '-' }));
+        if (config) {
+          onConfigChange({
+            ...config,
+            systemProxyActual: true,
+          });
+        }
+        try {
+          const fresh = await fetchSysproxyConfig();
+          onConfigChange({
+            ...fresh,
+            systemProxyActual: fresh.systemProxyActual ?? true,
+          });
+        } catch {
+          /* preserve systemProxyActual: true */
+        }
       } else {
         toast(t('cap.sysproxy_reset_ok'));
-      }
-      if (config) {
-        onConfigChange({
-          ...config,
-          systemProxy: false,
-          systemProxyActual: false,
-        });
+        if (config) {
+          onConfigChange({
+            ...config,
+            systemProxy: false,
+            systemProxyActual: false,
+          });
+        }
       }
     } catch (err) {
       toastError(t('cap.sysproxy_reset_fail', { msg: err instanceof Error ? err.message : String(err) }), err);
@@ -186,16 +197,16 @@
     data-testid="wb-sysproxy-splitter"
     role="separator"
     aria-orientation="vertical"
-    aria-label={t('aic.sidebar_resize_aria')}
+    aria-label={t('ui.drag_width')}
     aria-valuemin={DRAWER_MIN_WIDTH}
     aria-valuemax={DRAWER_MAX_WIDTH}
     aria-valuenow={width}
     tabindex="0"
-    onpointerdown={handleSplitterPointerDown}
-    onpointermove={handleSplitterPointerMove}
-    onpointerup={handleSplitterPointerUp}
-    onpointercancel={handleSplitterPointerUp}
-    onkeydown={handleSplitterKeydown}
+    onpointerdown={splitterHandlers.onpointerdown}
+    onpointermove={splitterHandlers.onpointermove}
+    onpointerup={splitterHandlers.onpointerup}
+    onpointercancel={splitterHandlers.onpointercancel}
+    onkeydown={splitterHandlers.onkeydown}
   ></div>
 
   <aside
@@ -272,7 +283,6 @@
               class:wb-seg-btn-active={proxyType === 'http'}
               data-testid="wb-sysproxy-proto-http"
               aria-pressed={proxyType === 'http'}
-              disabled={busy}
               onclick={() => void patchConfig({ proxyType: 'http' })}
             >
               {t('menu.proxy.web')}
@@ -283,7 +293,6 @@
               class:wb-seg-btn-active={proxyType === 'socks5'}
               data-testid="wb-sysproxy-proto-socks5"
               aria-pressed={proxyType === 'socks5'}
-              disabled={busy}
               onclick={() => void patchConfig({ proxyType: 'socks5' })}
             >
               {t('menu.proxy.socks')}
@@ -304,7 +313,6 @@
                 class:wb-seg-btn-active={sysProxyRule === n}
                 data-testid="wb-sysproxy-rule-{n}"
                 aria-pressed={sysProxyRule === n}
-                disabled={busy}
                 onclick={() => void patchConfig({ sysProxyRule: n as 1 | 2 | 3 }, t('up.rule_switched', { n }))}
               >
                 {t('up.rule_idx', { n })}
@@ -317,7 +325,6 @@
               type="checkbox"
               data-testid="wb-sysproxy-auto"
               checked={sysProxyAuto}
-              disabled={busy}
               onchange={(e) =>
                 void patchConfig({ sysProxyAuto: (e.currentTarget as HTMLInputElement).checked })}
             />
@@ -329,7 +336,6 @@
               type="checkbox"
               data-testid="wb-sysproxy-loopback"
               checked={sysProxyLoopback}
-              disabled={busy}
               onchange={(e) => {
                 const checked = (e.currentTarget as HTMLInputElement).checked;
                 void patchConfig(
@@ -362,7 +368,7 @@
               type="submit"
               class="wb-add-btn"
               data-testid="wb-sysproxy-bypass-add"
-              disabled={busy || !bypassInput.trim()}
+              disabled={!bypassInput.trim()}
             >
               {t('fx.add')}
             </button>
@@ -378,7 +384,6 @@
                     class="wb-chip-del"
                     data-testid="wb-sysproxy-bypass-remove"
                     aria-label={t('common.delete')}
-                    disabled={busy}
                     onclick={() => void handleRemoveBypass(domain)}
                   >
                     <Icon name="ic_close" />

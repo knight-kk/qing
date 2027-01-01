@@ -51,6 +51,34 @@ export function upsertFlowBatch(
   };
 }
 
+export function replaceFlowBatch(
+  state: FlowBatchState,
+  incoming: readonly FlowSummary[],
+): FlowBatchState {
+  const flows: FlowSummary[] = [];
+  const indexById = new Map<string, number>();
+
+  for (let i = 0; i < incoming.length; i++) {
+    const f = incoming[i];
+    if (!f || !f.id) continue;
+    const id = String(f.id);
+    const existingIdx = indexById.get(id);
+    if (existingIdx !== undefined) {
+      flows[existingIdx] = f;
+    } else {
+      indexById.set(id, flows.length);
+      flows.push(f);
+    }
+  }
+
+  return {
+    flows,
+    indexById,
+    clearedSeq: state.clearedSeq,
+    version: state.version + 1,
+  };
+}
+
 export function applyClear(state: FlowBatchState, clearedSeq?: number): FlowBatchState {
   const nextSeq =
     typeof clearedSeq === 'number' && Number.isFinite(clearedSeq)

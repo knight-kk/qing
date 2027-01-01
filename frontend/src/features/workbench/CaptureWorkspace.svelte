@@ -21,6 +21,7 @@
     type SavedFilterPreset,
     type StatusFilter,
   } from '../../lib/flow-filter';
+  import { t } from '../../lib/i18n.svelte';
   import {
     buildWorkbenchTree,
     clampSidebarWidth,
@@ -31,6 +32,7 @@
     toggleBookmarkDomain,
     toggleFavoriteFlow,
     toggleGroupOpen,
+    toggleStructNodeOpen,
     type WorkbenchGroupId,
     type WorkbenchTreePersisted,
   } from '../../lib/workbench-tree';
@@ -114,6 +116,10 @@
 
   function handleToggleGroup(groupId: WorkbenchGroupId): void {
     persistTree(toggleGroupOpen(treePersisted, groupId));
+  }
+
+  function handleToggleStructNode(path: string, defaultOpen: boolean): void {
+    persistTree(toggleStructNodeOpen(treePersisted, path, defaultOpen));
   }
 
   function handleToggleFavorite(flowId: string): void {
@@ -215,7 +221,9 @@
       bookmarkedDomains: bookmarkedSet,
     }),
   );
-  let activeChips = $derived(buildActiveFilterChips(filter));
+  let activeChips = $derived(
+    buildActiveFilterChips(filter, { favoritesAll: t('fx.my_favorites') }),
+  );
 
   $effect(() => {
     // Keep selection coherent when flows are cleared or updated
@@ -244,11 +252,13 @@
     tree={treeModel}
     selection={filter.tree}
     groupOpen={treePersisted.groupOpen}
+    structOpen={treePersisted.structOpen}
     width={sidebarWidth}
     collapsed={sidebarCollapsed}
     onWidthChange={handleSidebarWidth}
     onToggleCollapse={handleToggleCollapse}
     onToggleGroup={handleToggleGroup}
+    onToggleStructNode={handleToggleStructNode}
     onToggleSelection={handleToggleTreeSelection}
     onToggleBookmarkDomain={handleToggleBookmarkDomain}
     onClearSelection={handleClearTreeSelection}

@@ -40,6 +40,7 @@
     onToggleFavorite,
   }: Props = $props();
 
+  let headEl: HTMLDivElement | null = $state(null);
   let viewportEl: HTMLDivElement | null = $state(null);
   let viewportHeight = $state(420);
   let scrollTop = $state(0);
@@ -58,7 +59,9 @@
   });
 
   function onScroll(ev: Event): void {
-    scrollTop = (ev.currentTarget as HTMLDivElement).scrollTop;
+    const target = ev.currentTarget as HTMLDivElement;
+    scrollTop = target.scrollTop;
+    if (headEl) headEl.scrollLeft = target.scrollLeft;
   }
 
   let win = $derived(
@@ -75,7 +78,7 @@
 </script>
 
 <div class="wb-fl" data-testid="wb-flow-list">
-  <div class="wb-fl-head" role="row">
+  <div class="wb-fl-head" role="row" bind:this={headEl}>
     <span class="wb-col wb-col-fav" aria-hidden="true"></span>
     <span class="wb-col wb-col-id">#</span>
     <span class="wb-col wb-col-method">{t('fl.find_method')}</span>
@@ -146,7 +149,7 @@
               <Icon name="ui_star_fill" />
             </button>
           </span>
-          <span class="wb-col wb-col-id wb-mono wb-muted">{flow.id}</span>
+          <span class="wb-col wb-col-id wb-mono wb-muted" data-testid="wb-flow-cell-id">{flow.id}</span>
           <span class="wb-col wb-col-method">
             <span class={`wb-badge-method wb-m-${mTone} wb-mono`}>{flow.method}</span>
           </span>
@@ -196,6 +199,7 @@
     font-weight: 600;
     color: var(--wb-on-surface-variant);
     flex-shrink: 0;
+    overflow: hidden;
     user-select: none;
   }
 
@@ -362,7 +366,7 @@
     height: 18px;
     padding: 0 5px;
     border-radius: var(--wb-r-xs);
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;

@@ -159,13 +159,24 @@ describe('computeTimingBreakdown', () => {
     expect(Math.round(t.sendPct + t.ttfbPct + t.downloadPct)).toBe(100);
   });
 
-  it('falls back cleanly when only durationMs is available', () => {
+  it('falls back cleanly when only durationMs is available or respStartMs is missing', () => {
     const t = computeTimingBreakdown({ durationMs: 45 });
     expect(t.hasDetailedPhases).toBe(false);
     expect(t.totalMs).toBe(45);
     expect(t.sendMs).toBe(0);
     expect(t.ttfbMs).toBe(0);
     expect(t.downloadMs).toBe(0);
+
+    const noRespStart = computeTimingBreakdown({
+      reqStartMs: 1000,
+      reqEndMs: 1010,
+      respStartMs: 0,
+      respEndMs: 1120,
+      durationMs: 120,
+    });
+    expect(noRespStart.hasDetailedPhases).toBe(false);
+    expect(noRespStart.totalMs).toBe(120);
+    expect(noRespStart.downloadMs).toBe(0);
   });
 });
 
@@ -193,6 +204,11 @@ describe('sanitizeDownloadFilename', () => {
     expect(sanitizeDownloadFilename('../../api/user:profile?.json', 'json')).toBe('user_profile_.json');
     expect(sanitizeDownloadFilename('   ', 'txt')).toBe('payload.txt');
     expect(sanitizeDownloadFilename('response-data', 'json')).toBe('response-data.json');
+    expect(sanitizeDownloadFilename('api.example.com-42-req', 'json')).toBe('api.example.com-42-req.json');
+    expect(sanitizeDownloadFilename('api.example.com', 'json', true)).toBe('api.example.com.json');
+    expect(sanitizeDownloadFilename('api.example.com-42-resp.json', 'json', true)).toBe(
+      'api.example.com-42-resp.json',
+    );
   });
 });
 

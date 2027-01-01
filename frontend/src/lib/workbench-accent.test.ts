@@ -5,6 +5,7 @@ import {
   contrastRatio,
   deriveWorkbenchAccent,
   normalizeHex,
+  resolveWorkbenchAccentInput,
 } from './workbench-accent';
 
 const LIGHT_SURFACE_LOWEST = '#ffffff';
@@ -114,5 +115,60 @@ describe('deriveWorkbenchAccent', () => {
     const cyanLight = deriveWorkbenchAccent('#38bdf8', 'light', { isExplicit: true });
     expect(amberLight['--wb-primary']).not.toBe(cyanLight['--wb-primary']);
     expect(amberLight['--wb-primary-container']).not.toBe(cyanLight['--wb-primary-container']);
+  });
+});
+
+describe('resolveWorkbenchAccentInput', () => {
+  it('ignores legacy auto-persisted #fcb334 when kernel accentExplicit is false', () => {
+    expect(
+      resolveWorkbenchAccentInput({
+        storedAccent: '#fcb334',
+        preBootAccent: '#fcb334',
+        kernelAccent: '#fcb334',
+        kernelAccentExplicit: false,
+      }),
+    ).toEqual({ accent: null, isExplicit: false });
+  });
+
+  it('ignores legacy auto-persisted #fcb334 when kernel status is unknown and pre-boot storage was empty', () => {
+    expect(
+      resolveWorkbenchAccentInput({
+        storedAccent: '#fcb334',
+        preBootAccent: null,
+        kernelAccent: null,
+        kernelAccentExplicit: null,
+      }),
+    ).toEqual({ accent: null, isExplicit: false });
+  });
+
+  it('honors #fcb334 when explicitly chosen via /api/theme or cross-window storage event', () => {
+    expect(
+      resolveWorkbenchAccentInput({
+        storedAccent: '#fcb334',
+        preBootAccent: '#fcb334',
+        kernelAccent: '#fcb334',
+        kernelAccentExplicit: true,
+      }),
+    ).toEqual({ accent: '#fcb334', isExplicit: true });
+
+    expect(
+      resolveWorkbenchAccentInput({
+        storedAccent: '#fcb334',
+        preBootAccent: null,
+        kernelAccent: '#fcb334',
+        kernelAccentExplicit: false,
+        explicitFromStorageEvent: '#fcb334',
+      }),
+    ).toEqual({ accent: '#fcb334', isExplicit: true });
+  });
+
+  it('honors non-amber custom hex stored locally', () => {
+    expect(
+      resolveWorkbenchAccentInput({
+        storedAccent: '#057aff',
+        preBootAccent: '#057aff',
+        kernelAccentExplicit: false,
+      }),
+    ).toEqual({ accent: '#057aff', isExplicit: true });
   });
 });

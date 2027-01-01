@@ -3,12 +3,13 @@
 // Connects to `GET /api/flows/stream?batch=1` via EventSource and syncs
 // backlog/pause/clear via `lib/api/http.ts`.
 // ============================================================
-import { deleteJSON, getJSON, postJSON } from './api/http';
+import { apiUrl, deleteJSON, getJSON, postJSON } from './api/http';
 import type { FlowSummary } from './flow-filter';
 import {
   applyClear,
   createBatchFlushQueue,
   createFlowBatchState,
+  replaceFlowBatch,
   upsertFlowBatch,
 } from './flow-store';
 
@@ -47,9 +48,11 @@ interface ProxyConfigStatus {
 }
 
 function streamUrl(): string {
-  const proto = location.protocol;
-  const origin = proto === 'http:' || proto === 'https:' ? location.origin : 'http://127.0.0.1:9001';
-  return `${origin}/api/flows/stream?batch=1`;
+  return apiUrl('/api/flows/stream?batch=1');
+}
+
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
 }
 
 export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureController {
@@ -58,6 +61,10 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
   let connected = false;
   let error = '';
   let clearEpoch = 0;
+  let clearInFlight = false;
+  let framesDuringClear = false;
+  let hadStreamError = false;
+  let reloadArrivals: FlowSummary[] | null = null;
   let es: EventSource | null = null;
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<(snap: FlowCaptureSnapshot) => void>();
@@ -79,6 +86,13 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
   }
 
   const queue = createBatchFlushQueue((batch) => {
+    if (clearInFlight) {
+      framesDuringClear = true;
+      return;
+    }
+    if (reloadArrivals) {
+      reloadArrivals.push(...batch);
+    }
     batchState = upsertFlowBatch(batchState, batch);
     emit();
   });
@@ -101,6 +115,12 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
   function handleFlowPayload(raw: string): void {
     try {
       const parsed: unknown = JSON.parse(raw);
+      if (clearInFlight) {
+        if (Array.isArray(parsed) ? parsed.length > 0 : parsed && typeof parsed === 'object' && 'id' in parsed) {
+          framesDuringClear = true;
+        }
+        return;
+      }
       if (Array.isArray(parsed)) {
         queue.enqueueMany(parsed as FlowSummary[]);
         scheduleFlush();
@@ -122,6 +142,10 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
     source.onopen = () => {
       connected = true;
       error = '';
+      if (hadStreamError) {
+        hadStreamError = false;
+        void reload();
+      }
       emit();
     };
 
@@ -135,6 +159,7 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
     });
 
     source.onerror = () => {
+      hadStreamError = true;
       connected = false;
       emit();
     };
@@ -146,30 +171,44 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
       es = null;
     }
     connected = false;
+    hadStreamError = false;
   }
 
   async function reload(): Promise<void> {
     const epochAtStart = clearEpoch;
-    try {
-      const [flowsRes, cfgRes] = await Promise.allSettled([
-        getJSON<FlowSummary[]>(`/api/flows?limit=${backlogLimit}`, { cache: 'no-store' }),
-        getJSON<ProxyConfigStatus>('/api/proxy/config', { cache: 'no-store' }),
-      ]);
-      if (epochAtStart !== clearEpoch) return;
-      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
-        const cfg = cfgRes.value;
-        capturing = Boolean(cfg.liveRunning ?? cfg.capturing);
-      }
-      if (flowsRes.status === 'fulfilled' && Array.isArray(flowsRes.value)) {
-        batchState = upsertFlowBatch(batchState, flowsRes.value);
-        error = '';
-      }
-      emit();
-    } catch (err) {
-      if (epochAtStart !== clearEpoch) return;
-      error = err instanceof Error ? err.message : String(err);
-      emit();
+    const arrivals: FlowSummary[] = [];
+    reloadArrivals = arrivals;
+
+    const [flowsRes, cfgRes] = await Promise.allSettled([
+      getJSON<FlowSummary[]>(`/api/flows?limit=${backlogLimit}`, { cache: 'no-store' }),
+      getJSON<ProxyConfigStatus>('/api/proxy/config', { cache: 'no-store' }),
+    ]);
+
+    if (reloadArrivals === arrivals) {
+      reloadArrivals = null;
     }
+    if (epochAtStart !== clearEpoch) return;
+
+    const errors: string[] = [];
+    if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+      const cfg = cfgRes.value;
+      capturing = Boolean(cfg.liveRunning ?? cfg.capturing);
+    } else if (cfgRes.status === 'rejected') {
+      errors.push(errorMessage(cfgRes.reason));
+    }
+
+    if (flowsRes.status === 'fulfilled' && Array.isArray(flowsRes.value)) {
+      let nextState = replaceFlowBatch(batchState, flowsRes.value);
+      if (arrivals.length > 0) {
+        nextState = upsertFlowBatch(nextState, arrivals);
+      }
+      batchState = nextState;
+    } else if (flowsRes.status === 'rejected') {
+      errors.push(errorMessage(flowsRes.reason));
+    }
+
+    error = errors.join('; ');
+    emit();
   }
 
   async function setCapturing(enable: boolean): Promise<boolean> {
@@ -192,6 +231,10 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
 
   async function clearFlows(): Promise<number> {
     clearEpoch += 1;
+    const myEpoch = clearEpoch;
+    clearInFlight = true;
+    framesDuringClear = false;
+    reloadArrivals = null;
     cancelFlush();
     queue.clear();
     batchState = applyClear(batchState);
@@ -199,15 +242,24 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
     try {
       const res = await deleteJSON<ClearFlowsResponse>('/api/flows');
       const seq = typeof res?.clearedSeq === 'number' ? res.clearedSeq : batchState.clearedSeq;
-      if (seq > batchState.clearedSeq) {
+      if (myEpoch === clearEpoch) {
+        clearInFlight = false;
         batchState = applyClear(batchState, seq);
+        error = '';
+        emit();
+        if (framesDuringClear) {
+          framesDuringClear = false;
+          void reload();
+        }
       }
-      error = '';
-      emit();
       return seq;
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
-      emit();
+      if (myEpoch === clearEpoch) {
+        clearInFlight = false;
+        framesDuringClear = false;
+        error = err instanceof Error ? err.message : String(err);
+        emit();
+      }
       return batchState.clearedSeq;
     }
   }
@@ -220,6 +272,7 @@ export function createFlowCaptureController(backlogLimit = 2000): FlowCaptureCon
     stop() {
       cancelFlush();
       queue.clear();
+      reloadArrivals = null;
       disconnectStream();
     },
     reload,

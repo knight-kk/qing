@@ -3,11 +3,13 @@
 // mutations to Precision Workbench accent tokens (--wb-*).
 // Keeps theme.ts untouched so legacy parity stays unaffected.
 // ============================================================
+import { getJSON } from './api/http';
 import { defineSignal, stringCodec } from './xwin';
 import {
   applyWorkbenchAccentToElement,
   deriveWorkbenchAccent,
   normalizeHex,
+  resolveWorkbenchAccentInput,
   type WorkbenchAccentTokens,
   type WorkbenchTheme,
 } from './workbench-accent';
@@ -15,17 +17,36 @@ import {
 const ACCENT_KEY = 'qing.accent';
 const UI_FONT_KEY = 'qing.uifont';
 
+interface KernelThemeAccent {
+  accent?: string;
+  accentExplicit?: boolean;
+}
+
 const UI_FONT_DEFAULT_STACK =
   '"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 const UI_FONT_SYSTEM_STACK =
   'system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif';
 
-function readExplicitAccent(): string | null {
+let preBootAccent: string | null | undefined;
+let kernelAccent: string | null = null;
+let kernelAccentExplicit: boolean | null = null;
+let explicitFromStorageEvent: string | null = null;
+
+function readStoredAccent(): string | null {
   try {
     return normalizeHex(localStorage.getItem(ACCENT_KEY));
   } catch {
     return null;
   }
+}
+
+/**
+ * Snapshot `localStorage['qing.accent']` BEFORE legacy `theme.ts`'s `bootTheme()` runs,
+ * so we can distinguish an auto-written legacy `#fcb334` from an existing value.
+ */
+export function capturePreBootAccentSnapshot(): void {
+  if (preBootAccent !== undefined) return;
+  preBootAccent = readStoredAccent();
 }
 
 function readEffectiveTheme(): WorkbenchTheme {
@@ -58,13 +79,35 @@ function syncWorkbenchFont(): void {
 /** Recompute and apply Precision Workbench accent tokens for the current DOM theme. */
 export function syncWorkbenchAccent(explicitOverride?: string | null): WorkbenchAccentTokens {
   const effective = readEffectiveTheme();
-  const explicit = explicitOverride !== undefined ? explicitOverride : readExplicitAccent();
-  const tokens = deriveWorkbenchAccent(explicit, effective, {
-    isExplicit: Boolean(explicit),
+  const resolved =
+    explicitOverride !== undefined
+      ? { accent: normalizeHex(explicitOverride), isExplicit: Boolean(normalizeHex(explicitOverride)) }
+      : resolveWorkbenchAccentInput({
+          storedAccent: readStoredAccent(),
+          preBootAccent,
+          kernelAccent,
+          kernelAccentExplicit,
+          explicitFromStorageEvent,
+        });
+  const tokens = deriveWorkbenchAccent(resolved.accent, effective, {
+    isExplicit: resolved.isExplicit,
   });
   applyWorkbenchAccentToElement(document.documentElement, tokens);
   applyWorkbenchAccentToElement(document.body, tokens);
   return tokens;
+}
+
+async function refreshKernelAccentMeta(): Promise<void> {
+  try {
+    const tj = await getJSON<KernelThemeAccent>('/api/theme', { cache: 'no-store' });
+    if (tj && typeof tj.accentExplicit === 'boolean') {
+      kernelAccentExplicit = tj.accentExplicit;
+      kernelAccent = normalizeHex(tj.accent);
+      syncWorkbenchAccent();
+    }
+  } catch {
+    /* ignore: keep pre-boot snapshot heuristic */
+  }
 }
 
 let bound = false;
@@ -76,10 +119,19 @@ let bound = false;
 export function bindWorkbenchAccentSync(): void {
   syncWorkbenchFont();
   syncWorkbenchAccent();
+  void refreshKernelAccentMeta();
   if (bound) return;
   bound = true;
 
-  defineSignal(ACCENT_KEY, stringCodec()).subscribe(() => {
+  defineSignal(ACCENT_KEY, stringCodec()).subscribe((v, cause) => {
+    if (cause === 'storage') {
+      explicitFromStorageEvent = normalizeHex(v);
+      if (!v) {
+        kernelAccentExplicit = false;
+        kernelAccent = null;
+      }
+      void refreshKernelAccentMeta();
+    }
     syncWorkbenchAccent();
   });
 

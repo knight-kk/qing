@@ -12,7 +12,6 @@
     getHeaderValue,
     parseRequestCookies,
     parseResponseSetCookies,
-    sanitizeDownloadFilename,
     type FlowDetail,
     type HeaderPair,
   } from '../../lib/flow-detail';
@@ -20,6 +19,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { createSplitterHandlers } from '../../lib/ui/splitter';
   import CodeViewer from './CodeViewer.svelte';
   import {
     DEFAULT_BODY_PREVIEW_BYTES,
@@ -74,9 +74,8 @@
 
   let inspectorEl = $state<HTMLElement | null>(null);
   let heightPx = $state<number>(loadInitialHeight());
+  let maxHeightPx = $state<number>(560);
   let dragging = $state(false);
-  let dragStartY = 0;
-  let dragStartH = DEFAULT_HEIGHT;
 
   let activeTab = $state<DetailTabId>('overview');
   let detail = $state<FlowDetail | null>(null);
@@ -87,6 +86,8 @@
   let respBodyText = $state('');
   let reqBodyLoading = $state(false);
   let respBodyLoading = $state(false);
+  let reqBodyError = $state('');
+  let respBodyError = $state('');
   let reqBodyTruncated = $state(false);
   let respBodyTruncated = $state(false);
   let reqBodyTotalBytes = $state(0);
@@ -112,12 +113,9 @@
   let rawRequest = $derived(buildRawRequest(effectiveFlow, reqBodyText));
   let rawResponse = $derived(buildRawResponse(effectiveFlow, respBodyText));
 
-  let reqFilename = $derived(
-    sanitizeDownloadFilename(`${effectiveFlow.host || 'request'}-${effectiveFlow.id}-req`),
-  );
-  let respFilename = $derived(
-    sanitizeDownloadFilename(`${effectiveFlow.host || 'response'}-${effectiveFlow.id}-resp`),
-  );
+  // Pass raw filename stem (no premature sanitization/extension) so CodeViewer appends the true lang ext.
+  let reqFilename = $derived(`${effectiveFlow.host || 'request'}-${effectiveFlow.id}-req`);
+  let respFilename = $derived(`${effectiveFlow.host || 'response'}-${effectiveFlow.id}-resp`);
 
   let mTone = $derived(methodTone(effectiveFlow.method));
   let sTone = $derived(statusTone(effectiveFlow.statusCode, effectiveFlow.pending));
@@ -141,6 +139,8 @@
     respBodyText = '';
     reqBodyLoading = false;
     respBodyLoading = false;
+    reqBodyError = '';
+    respBodyError = '';
     reqBodyTruncated = false;
     respBodyTruncated = false;
     reqBodyTotalBytes = 0;
@@ -169,8 +169,10 @@
               if (b.totalBytes > 0) reqBodyTotalBytes = b.totalBytes;
               reqBodyLoading = false;
             })
-            .catch(() => {
-              if (!ctrl.signal.aborted) reqBodyLoading = false;
+            .catch((err) => {
+              if (ctrl.signal.aborted) return;
+              reqBodyError = err instanceof Error ? err.message : String(err);
+              reqBodyLoading = false;
             });
         }
         if (loaded.respBodyLite) {
@@ -183,8 +185,10 @@
               if (b.totalBytes > 0) respBodyTotalBytes = b.totalBytes;
               respBodyLoading = false;
             })
-            .catch(() => {
-              if (!ctrl.signal.aborted) respBodyLoading = false;
+            .catch((err) => {
+              if (ctrl.signal.aborted) return;
+              respBodyError = err instanceof Error ? err.message : String(err);
+              respBodyLoading = false;
             });
         }
       })
@@ -199,30 +203,35 @@
     };
   });
 
-  function onSplitterDown(e: PointerEvent): void {
-    const target = e.currentTarget as HTMLElement;
-    dragging = true;
-    dragStartY = e.clientY;
-    dragStartH = heightPx;
-    target.setPointerCapture(e.pointerId);
-    e.preventDefault();
-  }
+  $effect(() => {
+    const parent = inspectorEl?.parentElement?.parentElement;
+    if (!parent) return;
+    const syncMax = (): void => {
+      const nextMax = maxHeightForContainer();
+      maxHeightPx = nextMax;
+      if (heightPx > nextMax) heightPx = nextMax;
+      if (heightPx < MIN_HEIGHT) heightPx = MIN_HEIGHT;
+    };
+    syncMax();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncMax);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  });
 
-  function onSplitterMove(e: PointerEvent): void {
-    if (!dragging) return;
-    const delta = dragStartY - e.clientY;
-    heightPx = clampHeight(dragStartH + delta);
-  }
-
-  function onSplitterUp(e: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
-    const target = e.currentTarget as HTMLElement;
-    if (target.hasPointerCapture(e.pointerId)) {
-      target.releasePointerCapture(e.pointerId);
-    }
-    persistHeight(heightPx);
-  }
+  const splitterHandlers = createSplitterHandlers({
+    axis: 'y',
+    direction: -1,
+    getSize: () => heightPx,
+    setSize: (next) => {
+      heightPx = next;
+    },
+    clamp: clampHeight,
+    onActiveChange: (active) => {
+      dragging = active;
+    },
+    onCommit: persistHeight,
+  });
 
   function onSplitterDoubleClick(): void {
     heightPx = clampHeight(DEFAULT_HEIGHT);
@@ -245,6 +254,8 @@
   aria-label={t('win.title.detailwin')}
 >
   <!-- Pointer-captured horizontal splitter (no document listeners, no fixed overlay) -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="wb-det-splitter"
     class:wb-det-splitter-active={dragging}
@@ -252,11 +263,16 @@
     role="separator"
     aria-orientation="horizontal"
     aria-label={t('df.kv_resize_h_tip')}
+    aria-valuemin={MIN_HEIGHT}
+    aria-valuemax={maxHeightPx}
+    aria-valuenow={heightPx}
+    tabindex="0"
     data-tip={t('df.kv_resize_h_tip')}
-    onpointerdown={onSplitterDown}
-    onpointermove={onSplitterMove}
-    onpointerup={onSplitterUp}
-    onpointercancel={onSplitterUp}
+    onpointerdown={splitterHandlers.onpointerdown}
+    onpointermove={splitterHandlers.onpointermove}
+    onpointerup={splitterHandlers.onpointerup}
+    onpointercancel={splitterHandlers.onpointercancel}
+    onkeydown={splitterHandlers.onkeydown}
     ondblclick={onSplitterDoubleClick}
   >
     <span class="wb-det-grip" aria-hidden="true"></span>
@@ -470,16 +486,22 @@
             <span>{t('diff.tab_req_body')}</span>
             <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.reqBodySize ?? effectiveFlow.reqSize)}</span>
           </div>
-          <CodeViewer
-            side="req"
-            content={reqBodyText}
-            lang={reqLang}
-            filename={reqFilename}
-            emptyText={t('fa.no_req_body')}
-            loading={detailLoading || reqBodyLoading}
-            truncated={reqBodyTruncated}
-            totalBytes={reqBodyTotalBytes}
-          />
+          {#if reqBodyError}
+            <div class="wb-det-error" data-testid="wb-detail-req-body-error">
+              {t('ds.load_fail', { msg: reqBodyError })}
+            </div>
+          {:else}
+            <CodeViewer
+              side="req"
+              content={reqBodyText}
+              lang={reqLang}
+              filename={reqFilename}
+              emptyText={t('fa.no_req_body')}
+              loading={detailLoading || reqBodyLoading}
+              truncated={reqBodyTruncated}
+              totalBytes={reqBodyTotalBytes}
+            />
+          {/if}
         </div>
 
         <div class="wb-det-pane">
@@ -487,16 +509,22 @@
             <span>{t('diff.tab_resp_body')}</span>
             <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.respBodySize ?? effectiveFlow.respSize)}</span>
           </div>
-          <CodeViewer
-            side="resp"
-            content={respBodyText}
-            lang={respLang}
-            filename={respFilename}
-            emptyText={t('di.empty_resp_body')}
-            loading={detailLoading || respBodyLoading}
-            truncated={respBodyTruncated}
-            totalBytes={respBodyTotalBytes}
-          />
+          {#if respBodyError}
+            <div class="wb-det-error" data-testid="wb-detail-resp-body-error">
+              {t('ds.load_fail', { msg: respBodyError })}
+            </div>
+          {:else}
+            <CodeViewer
+              side="resp"
+              content={respBodyText}
+              lang={respLang}
+              filename={respFilename}
+              emptyText={t('di.empty_resp_body')}
+              loading={detailLoading || respBodyLoading}
+              truncated={respBodyTruncated}
+              totalBytes={respBodyTotalBytes}
+            />
+          {/if}
         </div>
       </div>
     {:else if activeTab === 'raw'}
@@ -516,7 +544,7 @@
             content={rawRequest}
             lang="text"
             filename={`${reqFilename}-raw`}
-            loading={detailLoading}
+            loading={detailLoading || reqBodyLoading}
           />
         </div>
 
@@ -529,7 +557,7 @@
             content={rawResponse}
             lang="text"
             filename={`${respFilename}-raw`}
-            loading={detailLoading}
+            loading={detailLoading || respBodyLoading}
           />
         </div>
       </div>
@@ -622,7 +650,11 @@
           <div class="wb-wf-row">
             <span class="wb-wf-label">{t('det.wf_send')}</span>
             <div class="wb-wf-track">
-              <div class="wb-wf-bar wb-wf-send" style={`width: ${timing.sendPct.toFixed(1)}%`}></div>
+              <div
+                class="wb-wf-bar wb-wf-send"
+                style:width={`${timing.sendPct.toFixed(1)}%`}
+                style:min-width={timing.sendMs > 0 ? '2px' : '0'}
+              ></div>
             </div>
             <span class="wb-wf-val wb-mono wb-tabular">{timing.sendMs} ms</span>
             <span class="wb-wf-pct wb-mono wb-tabular">{timing.sendPct.toFixed(0)}%</span>
@@ -631,7 +663,11 @@
           <div class="wb-wf-row">
             <span class="wb-wf-label">{t('det.wf_ttfb')}</span>
             <div class="wb-wf-track">
-              <div class="wb-wf-bar wb-wf-ttfb" style={`width: ${timing.ttfbPct.toFixed(1)}%`}></div>
+              <div
+                class="wb-wf-bar wb-wf-ttfb"
+                style:width={`${timing.ttfbPct.toFixed(1)}%`}
+                style:min-width={timing.ttfbMs > 0 ? '2px' : '0'}
+              ></div>
             </div>
             <span class="wb-wf-val wb-mono wb-tabular">{timing.ttfbMs} ms</span>
             <span class="wb-wf-pct wb-mono wb-tabular">{timing.ttfbPct.toFixed(0)}%</span>
@@ -640,7 +676,11 @@
           <div class="wb-wf-row">
             <span class="wb-wf-label">{t('det.wf_download')}</span>
             <div class="wb-wf-track">
-              <div class="wb-wf-bar wb-wf-dl" style={`width: ${timing.downloadPct.toFixed(1)}%`}></div>
+              <div
+                class="wb-wf-bar wb-wf-dl"
+                style:width={`${timing.downloadPct.toFixed(1)}%`}
+                style:min-width={timing.downloadMs > 0 ? '2px' : '0'}
+              ></div>
             </div>
             <span class="wb-wf-val wb-mono wb-tabular">{timing.downloadMs} ms</span>
             <span class="wb-wf-pct wb-mono wb-tabular">{timing.downloadPct.toFixed(0)}%</span>
@@ -649,7 +689,11 @@
           <div class="wb-wf-row wb-wf-total-row">
             <span class="wb-wf-label">{t('det.wf_total')}</span>
             <div class="wb-wf-track">
-              <div class="wb-wf-bar wb-wf-total" style={`width: ${timing.totalMs > 0 ? 100 : 0}%`}></div>
+              <div
+                class="wb-wf-bar wb-wf-total"
+                style:width={`${timing.totalMs > 0 ? 100 : 0}%`}
+                style:min-width={timing.totalMs > 0 ? '2px' : '0'}
+              ></div>
             </div>
             <span class="wb-wf-val wb-mono wb-tabular">{timing.totalMs} ms</span>
             <span class="wb-wf-pct wb-mono wb-tabular">100%</span>
@@ -722,7 +766,7 @@
   .wb-det-method,
   .wb-det-status {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     font-weight: 600;
     padding: 1px 6px;
     border-radius: var(--wb-r-xs);
@@ -759,7 +803,7 @@
 
   .wb-det-pill {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     padding: 1px 6px;
     border-radius: var(--wb-r-xs);
     background: var(--wb-surface-container);
@@ -854,7 +898,7 @@
   }
 
   .wb-det-tab-count {
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     color: var(--wb-on-surface-variant);
     background: var(--wb-surface-container-high);
     border-radius: var(--wb-r-full);
@@ -903,7 +947,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     font-weight: 600;
     color: var(--wb-on-surface-variant);
     background: var(--wb-surface-container);
@@ -956,7 +1000,7 @@
   }
 
   .wb-det-table thead th {
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     color: var(--wb-on-surface-variant);
     background: var(--wb-surface-container-low);
     font-weight: 600;
@@ -1009,7 +1053,7 @@
   }
 
   .wb-ck-chip {
-    font-size: 11px;
+    font-size: var(--wb-fs-xs);
     padding: 0 5px;
     border-radius: var(--wb-r-xs);
     background: var(--wb-surface-container);
@@ -1061,7 +1105,6 @@
   .wb-wf-bar {
     height: 100%;
     border-radius: var(--wb-r-full);
-    min-width: 2px;
     transition: width var(--wb-dur-pane) var(--wb-ease-pane);
   }
 

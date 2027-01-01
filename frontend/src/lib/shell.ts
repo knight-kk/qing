@@ -210,40 +210,36 @@ interface MacShellBridge {
   zoom?: () => unknown;
 }
 
-export function hasMacShell(): boolean {
+function getMacBridge(): MacShellBridge | null {
   const win = getWin();
-  if (!win) return false;
+  if (!win) return null;
   const m = win['__qingMacShell'];
-  return typeof m === 'object' && m !== null;
+  return typeof m === 'object' && m !== null ? (m as MacShellBridge) : null;
+}
+
+export function hasMacShell(): boolean {
+  return getMacBridge() !== null;
 }
 
 export const macShell = {
   drag: (): boolean => {
-    const win = getWin();
-    if (!win || !hasMacShell()) return false;
+    const m = getMacBridge();
+    if (!m || typeof m.drag !== 'function') return false;
     try {
-      const m = win['__qingMacShell'] as MacShellBridge;
-      if (typeof m.drag === 'function') {
-        m.drag();
-        return true;
-      }
+      m.drag();
+      return true;
     } catch {
       return false;
     }
-    return false;
   },
   zoom: (): boolean => {
-    const win = getWin();
-    if (!win || !hasMacShell()) return false;
+    const m = getMacBridge();
+    if (!m || typeof m.zoom !== 'function') return false;
     try {
-      const m = win['__qingMacShell'] as MacShellBridge;
-      if (typeof m.zoom === 'function') {
-        m.zoom();
-        return true;
-      }
+      m.zoom();
+      return true;
     } catch {
       return false;
     }
-    return false;
   },
 };

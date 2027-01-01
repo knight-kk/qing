@@ -128,20 +128,7 @@ func ParseBypassDomains(raw string) []string {
 	if len(parts) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(parts))
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		item := strings.TrimSpace(p)
-		if item == "" {
-			continue
-		}
-		key := strings.ToLower(item)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, item)
-	}
+	out := mergeBypassDomains(nil, parts)
 	if len(out) == 0 {
 		return nil
 	}

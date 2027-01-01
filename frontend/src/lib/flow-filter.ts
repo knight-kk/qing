@@ -368,7 +368,14 @@ export function filterFlows(
   return result;
 }
 
-export function buildActiveFilterChips(filter: FlowFilterState): FilterChip[] {
+export interface FilterChipLabels {
+  favoritesAll?: string;
+}
+
+export function buildActiveFilterChips(
+  filter: FlowFilterState,
+  labels?: FilterChipLabels,
+): FilterChip[] {
   const chips: FilterChip[] = [];
   for (const v of filter.protocols) {
     chips.push({ id: `protocol:${v}`, dimension: 'protocol', value: v, label: v });
@@ -385,7 +392,8 @@ export function buildActiveFilterChips(filter: FlowFilterState): FilterChip[] {
   }
   const { tree } = filter;
   for (const v of tree.favoriteIds ?? []) {
-    chips.push({ id: `favorite:${v}`, dimension: 'favorite', value: v, label: v });
+    const label = v === '__all__' ? labels?.favoritesAll || 'Favorites' : v;
+    chips.push({ id: `favorite:${v}`, dimension: 'favorite', value: v, label });
   }
   for (const v of tree.bookmarkDomains ?? []) {
     chips.push({ id: `bookmark:${v}`, dimension: 'bookmark', value: v, label: v });

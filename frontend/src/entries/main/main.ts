@@ -22,7 +22,7 @@ import { bindThemeSync, bootTheme } from '../../lib/theme';
 import { installStaleHover } from '../../lib/ui/stale-hover';
 import { mountTip } from '../../lib/ui/tip';
 import { mountToast } from '../../lib/ui/toast';
-import { bindWorkbenchAccentSync } from '../../lib/workbench-accent-sync';
+import { bindWorkbenchAccentSync, capturePreBootAccentSnapshot } from '../../lib/workbench-accent-sync';
 import App from './App.svelte';
 
 markBoot('scriptStart');
@@ -36,6 +36,7 @@ mount(App, { target: document.body });
 
 async function boot(): Promise<void> {
   markBoot('initStart');
+  capturePreBootAccentSnapshot();
   bootMotion();
   bindMotionSync();
   await bootLocale();

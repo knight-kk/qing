@@ -164,7 +164,6 @@
         status = {
           ...status,
           systemProxy: res.active,
-          ...(res.active ? { listening: true, capturing: true } : {}),
         };
         if (res.active) {
           void loadInitialStatus();
@@ -335,7 +334,13 @@
         if (lastSnapCapturing !== snap.capturing) {
           lastSnapCapturing = snap.capturing;
           nextPatch.capturing = snap.capturing;
-          nextPatch.listening = snap.capturing && Boolean(status.listenAddr);
+          if (!snap.capturing) {
+            nextPatch.listening = false;
+          } else if (status.listenAddr) {
+            nextPatch.listening = true;
+          } else {
+            void loadInitialStatus();
+          }
         }
         status = {
           ...status,

@@ -221,22 +221,33 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
     await page.getByTestId('wb-cv-find-resp').click();
     await expect(respViewer.locator('input[name="search"]')).toBeVisible();
 
-    // Code theme reactive CSS custom property switch (Atom One -> Tokyo Night)
+    // Code theme reactive syntax token color switch (Atom One -> Tokyo Night)
     await page.evaluate(() => {
       document.body.setAttribute('data-codetheme', 'atom-one');
     });
+    const readStringTokenColor = async () =>
+      respViewer.evaluate((root) => {
+        const spans = Array.from(root.querySelectorAll('[role="textbox"] span'));
+        const hit = spans.find((el) => (el.textContent || '').includes('qing-detail'));
+        return hit ? getComputedStyle(hit).color : '';
+      });
+    const atomTokenColor = await readStringTokenColor();
     const atomKw = await page.evaluate(() =>
       getComputedStyle(document.body).getPropertyValue('--hl-string').trim(),
     );
     await page.evaluate(() => {
       document.body.setAttribute('data-codetheme', 'tokyo-night');
     });
+    const tokyoTokenColor = await readStringTokenColor();
     const tokyoKw = await page.evaluate(() =>
       getComputedStyle(document.body).getPropertyValue('--hl-string').trim(),
     );
     expect(atomKw.length).toBeGreaterThan(0);
     expect(tokyoKw.length).toBeGreaterThan(0);
     expect(tokyoKw).not.toBe(atomKw);
+    expect(atomTokenColor.length).toBeGreaterThan(0);
+    expect(tokyoTokenColor.length).toBeGreaterThan(0);
+    expect(tokyoTokenColor).not.toBe(atomTokenColor);
 
     // Copy & Save (no-shell 501 toast fallback with zero uncaught errors)
     await page.getByTestId('wb-cv-copy-resp').click();

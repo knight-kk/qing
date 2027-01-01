@@ -6,6 +6,7 @@ import {
   saveWorkbenchTreeState,
   toggleBookmarkDomain,
   toggleFavoriteFlow,
+  toggleStructNodeOpen,
   type WorkbenchTreePersisted,
 } from './workbench-tree';
 import type { FlowSummary } from './flow-filter';
@@ -117,5 +118,39 @@ describe('workbench-tree 7-group builder', () => {
     const reloaded = loadWorkbenchTreeState(storage);
     expect(reloaded.favoriteIds).toContain('42');
     expect(reloaded.bookmarkedDomains).toContain('api.aurora.dev');
+  });
+
+  it('does not duplicate multi-folder legacy entries into folder 0 and persists structOpen', () => {
+    const storage = makeMemoryStorage();
+    storage.setItem(
+      WORK_TREE_STORAGE_KEY,
+      JSON.stringify({
+        fav: [
+          { id: 'fav:my', builtin: true, open: true, items: ['1'] },
+          { id: 'fav:custom', open: true, items: ['2'] },
+        ],
+        bm: [
+          { id: 'bm:my', builtin: true, open: true, items: ['a.dev'] },
+          { id: 'bm:custom', open: true, items: ['b.dev'] },
+        ],
+        structOpen: {},
+      }),
+    );
+
+    let state = loadWorkbenchTreeState(storage);
+    state = toggleFavoriteFlow(state, '3');
+    state = toggleStructNodeOpen(state, 'https://a.dev', false);
+    saveWorkbenchTreeState(state, storage);
+
+    const raw = JSON.parse(storage.getItem(WORK_TREE_STORAGE_KEY) || '{}') as {
+      fav?: Array<{ id: string; items: string[] }>;
+      bm?: Array<{ id: string; items: string[] }>;
+      structOpen?: Record<string, boolean>;
+    };
+    expect(raw.fav?.[0]?.items).toEqual(['1', '3']);
+    expect(raw.fav?.[1]?.items).toEqual(['2']);
+    expect(raw.bm?.[0]?.items).toEqual(['a.dev']);
+    expect(raw.bm?.[1]?.items).toEqual(['b.dev']);
+    expect(raw.structOpen?.['https://a.dev']).toBe(true);
   });
 });
