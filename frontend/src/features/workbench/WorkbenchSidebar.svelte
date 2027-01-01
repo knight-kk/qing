@@ -1,13 +1,18 @@
 <script lang="ts">
-  // Collapsible, resizable 7-group Workbench sidebar (Spec #1 / Ticket #4).
-  // Groups: Favorites, Bookmarks, Devices, Sources, Apps, Domains, Structure.
-  // Resizing uses pointer capture directly on the handle element (no document listeners).
+  // Collapsible, resizable 7-group Workbench sidebar (Spec #1 / Ticket #4 + M1-Parity #20).
+  // Groups: Favorites (multi-folder + snapshots), Bookmarks (multi-folder CRUD),
+  // Devices (server + local aliases, pin), Sources, Apps (/api/appicon + /api/apppath),
+  // Domains (pin + bookmark toggle), Structure.
+  import { SvelteSet } from 'svelte/reactivity';
   import type { FlowSourceKey, WorkbenchTreeSelection } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
+  import { copyText } from '../../lib/ui/clipboard';
+  import { showContextMenu, type ContextMenuItem } from '../../lib/ui/context-menu-types';
   import Icon from '../../lib/ui/Icon.svelte';
   import { createSplitterHandlers } from '../../lib/ui/splitter';
   import {
     clampSidebarWidth,
+    getAppIconUrl,
     type TreeStructNode,
     type WorkbenchGroupId,
     type WorkbenchTreeModel,
@@ -20,6 +25,7 @@
     structOpen: Record<string, boolean>;
     width: number;
     collapsed: boolean;
+    appMetaRev?: number;
     onWidthChange: (width: number) => void;
     onToggleCollapse: () => void;
     onToggleGroup: (groupId: WorkbenchGroupId) => void;
@@ -30,6 +36,20 @@
     ) => void;
     onToggleBookmarkDomain: (domain: string) => void;
     onClearSelection: () => void;
+    onCreateFavFolder?: () => void;
+    onRenameFavFolder?: (folderId: string, currentName: string) => void;
+    onDeleteFavFolder?: (folderId: string, folderName: string) => void;
+    onOpenFavFolderTab?: (folderId: string) => void;
+    onCreateBmFolder?: () => void;
+    onRenameBmFolder?: (folderId: string, currentName: string) => void;
+    onDeleteBmFolder?: (folderId: string, folderName: string) => void;
+    onAddBookmarkToFolder?: (folderId: string) => void;
+    onEditBookmarkDomain?: (folderId: string, domain: string) => void;
+    onRemoveBookmarkFromFolder?: (folderId: string, domain: string) => void;
+    onToggleFolderOpen?: (kind: 'fav' | 'bm', folderId: string) => void;
+    onSetDeviceAlias?: (deviceKey: string, currentLabel: string) => void;
+    onTogglePin?: (group: 'devices' | 'apps' | 'domains', value: string) => void;
+    onCopyAppDir?: (appName: string) => void;
   }
 
   let {
@@ -39,6 +59,7 @@
     structOpen,
     width,
     collapsed,
+    appMetaRev = 0,
     onWidthChange,
     onToggleCollapse,
     onToggleGroup,
@@ -46,9 +67,29 @@
     onToggleSelection,
     onToggleBookmarkDomain,
     onClearSelection,
+    onCreateFavFolder,
+    onRenameFavFolder,
+    onDeleteFavFolder,
+    onOpenFavFolderTab,
+    onCreateBmFolder,
+    onRenameBmFolder,
+    onDeleteBmFolder,
+    onAddBookmarkToFolder,
+    onEditBookmarkDomain,
+    onRemoveBookmarkFromFolder,
+    onToggleFolderOpen,
+    onSetDeviceAlias,
+    onTogglePin,
+    onCopyAppDir,
   }: Props = $props();
 
   let dragging = $state(false);
+  let failedAppIcons = new SvelteSet<string>();
+
+  $effect(() => {
+    void appMetaRev;
+    failedAppIcons.clear();
+  });
 
   function sourceLabel(key: FlowSourceKey): string {
     switch (key) {
@@ -64,10 +105,7 @@
     }
   }
 
-  function isSelected(
-    group: keyof WorkbenchTreeSelection,
-    value: string,
-  ): boolean {
+  function isSelected(group: keyof WorkbenchTreeSelection, value: string): boolean {
     const arr = selection[group] as readonly string[] | undefined;
     return Boolean(arr && arr.includes(value));
   }
@@ -116,6 +154,169 @@
   });
 
   const bookmarkedSet = $derived(new Set(tree.bookmarks.domains.map((d) => d.domain)));
+  const hasMultipleBmFolders = $derived(tree.bookmarks.folders.length > 1);
+
+  function openFavFolderMenu(ev: MouseEvent, folderId: string, name: string, builtin: boolean): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      ...(onOpenFavFolderTab
+        ? [{ id: 'fav-open-tab', label: t('fx.view'), action: () => onOpenFavFolderTab(folderId) }]
+        : []),
+      ...(onCreateFavFolder
+        ? [{ id: 'fav-new-folder', label: t('wp.new_folder'), action: () => onCreateFavFolder() }]
+        : []),
+      ...(!builtin && onRenameFavFolder
+        ? [{ id: 'fav-rename', label: t('wp.rename'), action: () => onRenameFavFolder(folderId, name) }]
+        : []),
+      ...(!builtin && onDeleteFavFolder
+        ? [
+            { kind: 'separator' as const },
+            {
+              id: 'fav-delete',
+              label: t('common.delete'),
+              danger: true,
+              action: () => onDeleteFavFolder(folderId, name),
+            },
+          ]
+        : []),
+    ];
+    if (items.length > 0) showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 168 });
+  }
+
+  function openBmFolderMenu(ev: MouseEvent, folderId: string, name: string, builtin: boolean): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      ...(onAddBookmarkToFolder
+        ? [{ id: 'bm-add-domain', label: t('fx.add_bookmark'), action: () => onAddBookmarkToFolder(folderId) }]
+        : []),
+      ...(onCreateBmFolder
+        ? [{ id: 'bm-new-folder', label: t('wp.new_folder'), action: () => onCreateBmFolder() }]
+        : []),
+      ...(!builtin && onRenameBmFolder
+        ? [{ id: 'bm-rename', label: t('wp.rename'), action: () => onRenameBmFolder(folderId, name) }]
+        : []),
+      ...(!builtin && onDeleteBmFolder
+        ? [
+            { kind: 'separator' as const },
+            {
+              id: 'bm-delete',
+              label: t('common.delete'),
+              danger: true,
+              action: () => onDeleteBmFolder(folderId, name),
+            },
+          ]
+        : []),
+    ];
+    if (items.length > 0) showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 168 });
+  }
+
+  function openBmDomainMenu(ev: MouseEvent, folderId: string, domain: string): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      { id: 'bm-copy', label: t('wp.copy_domain'), action: () => copyText(domain) },
+      ...(onEditBookmarkDomain
+        ? [{ id: 'bm-edit', label: t('wp.edit_bookmark'), action: () => onEditBookmarkDomain(folderId, domain) }]
+        : []),
+      {
+        id: 'bm-remove',
+        label: t('fx.remove_bookmark'),
+        danger: true,
+        action: () => {
+          if (onRemoveBookmarkFromFolder) onRemoveBookmarkFromFolder(folderId, domain);
+          else onToggleBookmarkDomain(domain);
+        },
+      },
+    ];
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 168 });
+  }
+
+  function openDeviceMenu(ev: MouseEvent, key: string, label: string, pinned: boolean): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      ...(onSetDeviceAlias
+        ? [{ id: 'dev-alias', testId: 'ctx-dev-alias', label: t('wp.set_alias'), action: () => onSetDeviceAlias(key, label) }]
+        : []),
+      ...(onTogglePin
+        ? [
+            {
+              id: 'dev-pin',
+              label: pinned ? t('wp.unpin') : t('wp.pin'),
+              action: () => onTogglePin('devices', key),
+            },
+          ]
+        : []),
+      { id: 'dev-copy', label: t('common.copy'), action: () => copyText(label) },
+    ];
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 160 });
+  }
+
+  function openAppMenu(ev: MouseEvent, key: string, label: string, isPkg: boolean, pinned: boolean): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      {
+        id: 'app-copy-name',
+        label: t('wp.copy_name'),
+        action: () => copyText(label, t('wp.copied_name')),
+      },
+      ...(isPkg
+        ? [
+            {
+              id: 'app-copy-pkg',
+              label: t('wp.copy_pkg'),
+              action: () => copyText(key, t('wp.copied_pkg')),
+            },
+          ]
+        : []),
+      ...(onCopyAppDir
+        ? [
+            {
+              id: 'app-copy-dir',
+              label: t('wp.copy_dir'),
+              action: () => onCopyAppDir(label),
+            },
+          ]
+        : []),
+      ...(onTogglePin
+        ? [
+            { kind: 'separator' as const },
+            {
+              id: 'app-pin',
+              label: pinned ? t('wp.unpin') : t('wp.pin'),
+              action: () => onTogglePin('apps', key),
+            },
+          ]
+        : []),
+    ];
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 168 });
+  }
+
+  function openDomainMenu(ev: MouseEvent, host: string, pinned: boolean, isBm: boolean): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const items: ContextMenuItem[] = [
+      { id: 'dom-copy', label: t('wp.copy_domain'), action: () => copyText(host) },
+      {
+        id: 'dom-bm',
+        label: isBm ? t('fx.remove_bookmark') : t('fx.add_bookmark'),
+        action: () => onToggleBookmarkDomain(host),
+      },
+      ...(onTogglePin
+        ? [
+            {
+              id: 'dom-pin',
+              label: pinned ? t('wp.unpin') : t('wp.pin'),
+              action: () => onTogglePin('domains', host),
+            },
+          ]
+        : []),
+    ];
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 168 });
+  }
 </script>
 
 {#if collapsed}
@@ -172,76 +373,183 @@
       </div>
 
       <div class="wb-sb-scroll">
-        <!-- 1. Favorites -->
+        <!-- 1. Favorites (multi custom folders with Clear-resilient snapshots) -->
         <section class="wb-tg" data-testid="wb-tree-group-favorites" data-open={groupOpen.favorites ? '1' : '0'}>
-          <button
-            type="button"
-            class="wb-tg-head"
-            data-testid="wb-tree-toggle-favorites"
-            aria-expanded={groupOpen.favorites}
-            onclick={() => onToggleGroup('favorites')}
-          >
-            <span class="wb-tg-chev" class:wb-tg-chev-open={groupOpen.favorites} aria-hidden="true">
-              <Icon name="ui_chevron_down" />
-            </span>
-            <span>{t('wt.fav_group')}</span>
-          </button>
-          {#if groupOpen.favorites}
-            <div class="wb-tg-body">
+          <div class="wb-tg-head-row">
+            <button
+              type="button"
+              class="wb-tg-head"
+              data-testid="wb-tree-toggle-favorites"
+              aria-expanded={groupOpen.favorites}
+              onclick={() => onToggleGroup('favorites')}
+            >
+              <span class="wb-tg-chev" class:wb-tg-chev-open={groupOpen.favorites} aria-hidden="true">
+                <Icon name="ui_chevron_down" />
+              </span>
+              <span>{t('wt.fav_group')}</span>
+            </button>
+            {#if onCreateFavFolder}
               <button
                 type="button"
-                class="wb-ti"
-                class:wb-ti-active={isSelected('favoriteIds', '__all__')}
-                data-testid="wb-tree-item-favorites-all"
-                aria-pressed={isSelected('favoriteIds', '__all__')}
-                onclick={() => onToggleSelection('favoriteIds', '__all__')}
+                class="wb-tg-add-btn"
+                data-testid="wb-fav-new-folder"
+                data-tip={t('wp.new_folder')}
+                aria-label={t('wp.new_folder')}
+                onclick={onCreateFavFolder}
               >
-                <span class="wb-ti-label">
-                  <span class="wb-star-ico" aria-hidden="true"><Icon name="ui_star_fill" /></span>
-                  <span>{t('fx.my_favorites')}</span>
-                </span>
-                <span class="wb-ti-count wb-tabular">{tree.favorites.count}</span>
+                <Icon name="ic_action_add" size={11} />
               </button>
+            {/if}
+          </div>
+          {#if groupOpen.favorites}
+            <div class="wb-tg-body">
+              {#each tree.favorites.folders as fo (fo.id)}
+                {#if fo.builtin}
+                  <button
+                    type="button"
+                    class="wb-ti"
+                    class:wb-ti-active={isSelected('favoriteIds', '__all__')}
+                    data-testid="wb-tree-item-favorites-all"
+                    aria-pressed={isSelected('favoriteIds', '__all__')}
+                    onclick={() => onToggleSelection('favoriteIds', '__all__')}
+                    ondblclick={() => onOpenFavFolderTab?.(fo.id)}
+                    oncontextmenu={(e) => openFavFolderMenu(e, fo.id, t('fx.my_favorites'), true)}
+                  >
+                    <span class="wb-ti-label">
+                      <span class="wb-star-ico" aria-hidden="true"><Icon name="ui_star_fill" /></span>
+                      <span>{t('fx.my_favorites')}</span>
+                    </span>
+                    <span class="wb-ti-count wb-tabular">{fo.count}</span>
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="wb-ti"
+                    data-testid="wb-tree-item-fav-folder"
+                    data-folder-id={fo.id}
+                    onclick={() => onOpenFavFolderTab?.(fo.id)}
+                    oncontextmenu={(e) => openFavFolderMenu(e, fo.id, fo.name, false)}
+                  >
+                    <span class="wb-ti-label">
+                      <Icon name="ic_tab_favorite" />
+                      <span class="wb-trunc">{fo.name}</span>
+                    </span>
+                    <span class="wb-ti-count wb-tabular">{fo.count}</span>
+                  </button>
+                {/if}
+              {/each}
             </div>
           {/if}
         </section>
 
-        <!-- 2. Bookmarks -->
+        <!-- 2. Bookmarks (multi custom folders CRUD) -->
         <section class="wb-tg" data-testid="wb-tree-group-bookmarks" data-open={groupOpen.bookmarks ? '1' : '0'}>
-          <button
-            type="button"
-            class="wb-tg-head"
-            data-testid="wb-tree-toggle-bookmarks"
-            aria-expanded={groupOpen.bookmarks}
-            onclick={() => onToggleGroup('bookmarks')}
-          >
-            <span class="wb-tg-chev" class:wb-tg-chev-open={groupOpen.bookmarks} aria-hidden="true">
-              <Icon name="ui_chevron_down" />
-            </span>
-            <span>{t('fx.bookmark_label')}</span>
-          </button>
+          <div class="wb-tg-head-row">
+            <button
+              type="button"
+              class="wb-tg-head"
+              data-testid="wb-tree-toggle-bookmarks"
+              aria-expanded={groupOpen.bookmarks}
+              onclick={() => onToggleGroup('bookmarks')}
+            >
+              <span class="wb-tg-chev" class:wb-tg-chev-open={groupOpen.bookmarks} aria-hidden="true">
+                <Icon name="ui_chevron_down" />
+              </span>
+              <span>{t('fx.bookmark_label')}</span>
+            </button>
+            {#if onCreateBmFolder}
+              <button
+                type="button"
+                class="wb-tg-add-btn"
+                data-testid="wb-bm-new-folder"
+                data-tip={t('wp.new_folder')}
+                aria-label={t('wp.new_folder')}
+                onclick={onCreateBmFolder}
+              >
+                <Icon name="ic_action_add" size={11} />
+              </button>
+            {/if}
+          </div>
           {#if groupOpen.bookmarks}
             <div class="wb-tg-body">
-              {#if tree.bookmarks.domains.length === 0}
-                <div class="wb-tg-empty">{t('wt.my_bookmarks')}</div>
+              {#if !hasMultipleBmFolders}
+                {@const rootFo = tree.bookmarks.folders[0]}
+                {#if !rootFo || rootFo.domains.length === 0}
+                  <div
+                    class="wb-tg-empty"
+                    role="button"
+                    tabindex="-1"
+                    oncontextmenu={(e) => rootFo && openBmFolderMenu(e, rootFo.id, t('wt.my_bookmarks'), true)}
+                  >
+                    {t('wt.my_bookmarks')}
+                  </div>
+                {:else}
+                  {#each rootFo.domains as item (item.domain)}
+                    {@const active = isSelected('bookmarkDomains', item.domain)}
+                    <button
+                      type="button"
+                      class="wb-ti wb-ti-mono"
+                      class:wb-ti-active={active}
+                      data-testid="wb-tree-item-bookmarks"
+                      data-value={item.domain}
+                      aria-pressed={active}
+                      onclick={() => onToggleSelection('bookmarkDomains', item.domain)}
+                      oncontextmenu={(e) => openBmDomainMenu(e, rootFo.id, item.domain)}
+                    >
+                      <span class="wb-ti-label">
+                        <Icon name="ic_action_folder_bookmark" />
+                        <span class="wb-trunc">{item.domain}</span>
+                      </span>
+                      <span class="wb-ti-count wb-tabular">{item.count}</span>
+                    </button>
+                  {/each}
+                {/if}
               {:else}
-                {#each tree.bookmarks.domains as item (item.domain)}
-                  {@const active = isSelected('bookmarkDomains', item.domain)}
+                {#each tree.bookmarks.folders as fo (fo.id)}
+                  {@const foLabel = fo.builtin ? t('wt.my_bookmarks') : fo.name}
                   <button
                     type="button"
-                    class="wb-ti wb-ti-mono"
-                    class:wb-ti-active={active}
-                    data-testid="wb-tree-item-bookmarks"
-                    data-value={item.domain}
-                    aria-pressed={active}
-                    onclick={() => onToggleSelection('bookmarkDomains', item.domain)}
+                    class="wb-ti wb-ti-folder"
+                    data-testid="wb-tree-item-bm-folder"
+                    data-folder-id={fo.id}
+                    onclick={() => onToggleFolderOpen?.('bm', fo.id)}
+                    oncontextmenu={(e) => openBmFolderMenu(e, fo.id, foLabel, fo.builtin)}
                   >
                     <span class="wb-ti-label">
-                      <Icon name="ic_action_folder_bookmark" />
-                      <span class="wb-trunc">{item.domain}</span>
+                      <span class="wb-tg-chev" class:wb-tg-chev-open={fo.open} aria-hidden="true">
+                        <Icon name="ui_chevron_down" />
+                      </span>
+                      <span class="wb-trunc">{foLabel}</span>
                     </span>
-                    <span class="wb-ti-count wb-tabular">{item.count}</span>
+                    <span class="wb-ti-count wb-tabular">{fo.domains.length}</span>
                   </button>
+                  {#if fo.open}
+                    <div class="wb-tg-sub">
+                      {#if fo.domains.length === 0}
+                        <div class="wb-tg-empty">{t('wp.folder_empty')}</div>
+                      {:else}
+                        {#each fo.domains as item (`${fo.id}:${item.domain}`)}
+                          {@const active = isSelected('bookmarkDomains', item.domain)}
+                          <button
+                            type="button"
+                            class="wb-ti wb-ti-mono"
+                            class:wb-ti-active={active}
+                            data-testid="wb-tree-item-bookmarks"
+                            data-value={item.domain}
+                            aria-pressed={active}
+                            onclick={() => onToggleSelection('bookmarkDomains', item.domain)}
+                            oncontextmenu={(e) => openBmDomainMenu(e, fo.id, item.domain)}
+                          >
+                            <span class="wb-ti-label">
+                              <Icon name="ic_action_folder_bookmark" />
+                              <span class="wb-trunc">{item.domain}</span>
+                            </span>
+                            <span class="wb-ti-count wb-tabular">{item.count}</span>
+                          </button>
+                        {/each}
+                      {/if}
+                    </div>
+                  {/if}
                 {/each}
               {/if}
             </div>
@@ -269,6 +577,7 @@
               {:else}
                 {#each tree.devices as dev (dev.key)}
                   {@const active = isSelected('devices', dev.key)}
+                  {@const labelText = dev.key === 'local' ? t('fc.local') : dev.label}
                   <button
                     type="button"
                     class="wb-ti"
@@ -277,10 +586,14 @@
                     data-value={dev.key}
                     aria-pressed={active}
                     onclick={() => onToggleSelection('devices', dev.key)}
+                    oncontextmenu={(e) => openDeviceMenu(e, dev.key, labelText, Boolean(dev.pinned))}
                   >
                     <span class="wb-ti-label">
                       <Icon name={dev.key === 'local' ? 'ic_device_desktop' : 'ic_device_iphone'} />
-                      <span class="wb-trunc">{dev.key === 'local' ? t('fc.local') : dev.label}</span>
+                      <span class="wb-trunc">{labelText}</span>
+                      {#if dev.pinned}
+                        <span class="wb-pin-dot" aria-label={t('wp.pin')}>●</span>
+                      {/if}
                     </span>
                     <span class="wb-ti-count wb-tabular">{dev.count}</span>
                   </button>
@@ -350,6 +663,7 @@
               {:else}
                 {#each tree.apps as app (app.key)}
                   {@const active = isSelected('apps', app.key)}
+                  {@const useImg = !failedAppIcons.has(app.key)}
                   <button
                     type="button"
                     class="wb-ti"
@@ -358,8 +672,25 @@
                     data-value={app.key}
                     aria-pressed={active}
                     onclick={() => onToggleSelection('apps', app.key)}
+                    oncontextmenu={(e) =>
+                      openAppMenu(e, app.key, app.label, Boolean(app.isPkg), Boolean(app.pinned))}
                   >
-                    <span class="wb-ti-label wb-trunc">{app.label}</span>
+                    <span class="wb-ti-label">
+                      {#if useImg}
+                        <img
+                          class="wb-app-ico"
+                          src={getAppIconUrl(app.key, Boolean(app.isPkg), appMetaRev)}
+                          alt=""
+                          onerror={() => failedAppIcons.add(app.key)}
+                        />
+                      {:else}
+                        <Icon name={app.isPkg ? 'ic_device_iphone' : 'ic_device_desktop'} />
+                      {/if}
+                      <span class="wb-trunc">{app.label}</span>
+                      {#if app.pinned}
+                        <span class="wb-pin-dot" aria-label={t('wp.pin')}>●</span>
+                      {/if}
+                    </span>
                     <span class="wb-ti-count wb-tabular">{app.count}</span>
                   </button>
                 {/each}
@@ -399,8 +730,14 @@
                       data-value={dom.host}
                       aria-pressed={active}
                       onclick={() => onToggleSelection('domains', dom.host)}
+                      oncontextmenu={(e) => openDomainMenu(e, dom.host, Boolean(dom.pinned), isBm)}
                     >
-                      <span class="wb-ti-label wb-trunc">{dom.host}</span>
+                      <span class="wb-ti-label">
+                        <span class="wb-trunc">{dom.host}</span>
+                        {#if dom.pinned}
+                          <span class="wb-pin-dot" aria-label={t('wp.pin')}>●</span>
+                        {/if}
+                      </span>
                       <span class="wb-ti-count wb-tabular">{dom.count}</span>
                     </button>
                     <button
@@ -537,7 +874,8 @@
   }
 
   .wb-sb-expand-btn,
-  .wb-sb-icon-btn {
+  .wb-sb-icon-btn,
+  .wb-tg-add-btn {
     width: 24px;
     height: 24px;
     display: inline-flex;
@@ -553,6 +891,17 @@
       color var(--wb-dur-state) var(--wb-ease-state);
   }
 
+  .wb-tg-add-btn {
+    width: 20px;
+    height: 20px;
+    opacity: 0;
+  }
+
+  .wb-tg-head-row:hover .wb-tg-add-btn,
+  .wb-tg-add-btn:focus-visible {
+    opacity: 1;
+  }
+
   .wb-sb-expand-btn :global(svg),
   .wb-sb-icon-btn :global(svg) {
     width: 14px;
@@ -560,7 +909,8 @@
   }
 
   .wb-sb-expand-btn:hover,
-  .wb-sb-icon-btn:hover {
+  .wb-sb-icon-btn:hover,
+  .wb-tg-add-btn:hover {
     background: var(--wb-surface-container-high);
     color: var(--wb-on-surface);
   }
@@ -621,8 +971,15 @@
     gap: 2px;
   }
 
+  .wb-tg-head-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
   .wb-tg-head {
     width: 100%;
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -680,6 +1037,13 @@
     padding-left: 8px;
   }
 
+  .wb-tg-sub {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding-left: 12px;
+  }
+
   .wb-tg-empty {
     padding: 3px 8px;
     font-size: var(--wb-fs-xs);
@@ -727,6 +1091,12 @@
       border-left-color var(--wb-dur-state) var(--wb-ease-state);
   }
 
+  .wb-ti-folder {
+    font-weight: 500;
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-on-surface-variant);
+  }
+
   .wb-ti-grow {
     flex: 1 1 auto;
     width: auto;
@@ -770,6 +1140,20 @@
     height: 13px;
     flex-shrink: 0;
     color: var(--wb-on-surface-variant);
+  }
+
+  .wb-app-ico {
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .wb-pin-dot {
+    font-size: 8px;
+    color: var(--wb-primary);
+    flex-shrink: 0;
   }
 
   .wb-ti-active .wb-ti-label :global(svg) {

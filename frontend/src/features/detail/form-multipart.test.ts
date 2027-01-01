@@ -8,10 +8,10 @@ import {
 
 describe('form-multipart', () => {
   it('decodes GBK percent-encoded form fields when charset=gbk', () => {
-    // "中文" in GBK is %D6%D0%CE%C4
+    const expected = String.fromCharCode(0x4e2d, 0x6587);
     const entries = parseUrlEncodedForm('city=%D6%D0%CE%C4&a=1+2', 'gbk');
     expect(entries).toHaveLength(2);
-    expect(entries[0].value).toBe(String.fromCharCode(0x4e2d, 0x6587));
+    expect(entries[0].value).toBe(expected);
     expect(entries[1].value).toBe('1 2');
   });
 

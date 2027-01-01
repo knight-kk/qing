@@ -4,6 +4,7 @@
   // Supports: key/value/regex search with match stepping, expand depth (1/2/3/all/0),
   // copy JSONPath/value, inline smart decode badges (JWT/Unix ts/URL/Base64),
   // #qdJsonMenu right-click menu, and double-click opening KvOverlay.
+  import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
@@ -40,7 +41,7 @@
   let useRegex = $state(false);
   let caseSensitive = $state(false);
   let activeMatchIdx = $state(0);
-  let expandedPaths = $state<Set<string>>(new Set(['$']));
+  const expandedPaths = new SvelteSet<string>(['$']);
   let scrollEl: HTMLDivElement | null = $state(null);
   let scrollTop = $state(0);
   let viewportHeight = $state(320);
@@ -191,35 +192,36 @@
   // Reset initial expansion depth=2 whenever root content changes
   $effect(() => {
     void content;
-    if (rootValue !== null) {
-      const next = new SvelteSet<string>(['$']);
-      const seed = (v: QJsonValue, path: string, depth: number): void => {
-        if (depth >= 2 || !isContainerVal(v)) return;
-        next.add(path);
-        if (Array.isArray(v)) {
-          for (let i = 0; i < Math.min(v.length, 30); i++) seed(v[i], qjsonPath(path, i), depth + 1);
-        } else {
-          for (const k of Object.keys(v).slice(0, 40)) seed(v[k], qjsonPath(path, k), depth + 1);
-        }
-      };
-      seed(rootValue, '$', 0);
-      expandedPaths = next;
-    }
+    const root = rootValue;
+    untrack(() => {
+      if (root !== null) {
+        expandedPaths.clear();
+        expandedPaths.add('$');
+        const seed = (v: QJsonValue, path: string, depth: number): void => {
+          if (depth >= 2 || !isContainerVal(v)) return;
+          expandedPaths.add(path);
+          if (Array.isArray(v)) {
+            for (let i = 0; i < Math.min(v.length, 30); i++) seed(v[i], qjsonPath(path, i), depth + 1);
+          } else {
+            for (const k of Object.keys(v).slice(0, 40)) seed(v[k], qjsonPath(path, k), depth + 1);
+          }
+        };
+        seed(root, '$', 0);
+      }
+    });
   });
 
   function togglePath(path: string): void {
-    const next = new SvelteSet(expandedPaths);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
-    expandedPaths = next;
+    if (expandedPaths.has(path)) expandedPaths.delete(path);
+    else expandedPaths.add(path);
   }
 
   function expandToDepth(maxDepth: number): void {
     if (rootValue === null) return;
-    const next = new SvelteSet<string>();
+    expandedPaths.clear();
     const walk = (v: QJsonValue, path: string, d: number): void => {
-      if (!isContainerVal(v) || d >= maxDepth || next.size > 10_000) return;
-      next.add(path);
+      if (!isContainerVal(v) || d >= maxDepth || expandedPaths.size > 10_000) return;
+      expandedPaths.add(path);
       if (Array.isArray(v)) {
         for (let i = 0; i < v.length; i++) walk(v[i], qjsonPath(path, i), d + 1);
       } else {
@@ -227,15 +229,13 @@
       }
     };
     walk(rootValue, '$', 0);
-    expandedPaths = next;
   }
 
   function expandBranch(node: FlatNode, expand: boolean): void {
-    const next = new SvelteSet(expandedPaths);
     const walk = (v: QJsonValue, path: string, guard: { n: number }): void => {
       if (!isContainerVal(v) || guard.n++ > 4000) return;
-      if (expand) next.add(path);
-      else next.delete(path);
+      if (expand) expandedPaths.add(path);
+      else expandedPaths.delete(path);
       if (Array.isArray(v)) {
         for (let i = 0; i < v.length; i++) walk(v[i], qjsonPath(path, i), guard);
       } else {
@@ -243,7 +243,6 @@
       }
     };
     walk(node.value, node.path, { n: 0 });
-    expandedPaths = next;
   }
 
   function stepMatch(delta: number): void {

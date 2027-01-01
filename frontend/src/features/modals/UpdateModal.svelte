@@ -286,6 +286,17 @@
     return asset.browserUrl || asset.downloadUrl || asset.githubUrl || '';
   }
 
+  function closeModal(): void {
+    open = false;
+    onClose?.();
+  }
+
+  function handleRemindButton(action: 'later' | 'skip' | 'releases' | 'download'): void {
+    if (remindData) onRemindAction?.(action, remindData);
+    remindOpen = false;
+    onRemindClose?.();
+  }
+
   $effect(() => {
     if (open && !wasOpen) {
       wasOpen = true;
@@ -640,7 +651,7 @@
           {t('upd.open_cn_releases')}
         </button>
       {/if}
-      <button type="button" class="sm-btn" onclick={() => (open = false)}>
+      <button type="button" class="sm-btn" data-testid="upd-close-btn" onclick={closeModal}>
         {t('common.close')}
       </button>
       <button
@@ -691,10 +702,7 @@
         type="button"
         class="sm-btn"
         data-testid="upd-remind-later"
-        onclick={() => {
-          if (remindData) onRemindAction?.('later', remindData);
-          remindOpen = false;
-        }}
+        onclick={() => handleRemindButton('later')}
       >
         {t('upd.remind_later')}
       </button>
@@ -702,10 +710,7 @@
         type="button"
         class="sm-btn"
         data-testid="upd-remind-skip"
-        onclick={() => {
-          if (remindData) onRemindAction?.('skip', remindData);
-          remindOpen = false;
-        }}
+        onclick={() => handleRemindButton('skip')}
       >
         {t('upd.remind_skip')}
       </button>
@@ -714,10 +719,7 @@
         type="button"
         class="sm-btn"
         data-testid="upd-remind-releases"
-        onclick={() => {
-          if (remindData) onRemindAction?.('releases', remindData);
-          remindOpen = false;
-        }}
+        onclick={() => handleRemindButton('releases')}
       >
         {t('upd.remind_releases')}
       </button>
@@ -725,10 +727,7 @@
         type="button"
         class="sm-btn primary"
         data-testid="upd-remind-download"
-        onclick={() => {
-          if (remindData) onRemindAction?.('download', remindData);
-          remindOpen = false;
-        }}
+        onclick={() => handleRemindButton('download')}
       >
         {t('upd.remind_download')}
       </button>

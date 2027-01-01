@@ -4,11 +4,18 @@
 // Ported from legacy `flow_list.js` + `main_events_search.js` (M1-Parity #20).
 // Zero hardcoded CJK literals.
 // ============================================================
-import { getJSON } from '../../lib/api/http';
 import type { FlowSummary } from '../../lib/flow-filter';
-import { t } from '../../lib/i18n.svelte';
+import type { I18nKey } from '../../lib/i18n.svelte';
 import { flowURL, getHeaderValue } from './flow-columns';
 import { HIGHLIGHT_LABEL_KEYS, type HighlightColor } from './flow-highlights';
+
+export type SearchTranslator = (key: I18nKey, params?: Record<string, string | number>) => string;
+const fallbackSearchTr: SearchTranslator = (key, params) => {
+  if (!params) return key;
+  return `${key}(${Object.entries(params)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(',')})`;
+};
 
 export const FIND_MAX_RULES = 10;
 
@@ -146,20 +153,20 @@ export function isSearchRuleActive(r: SearchRule): boolean {
   return String(r.value || '').trim().length > 0;
 }
 
-export function getPickValues(field: SearchField): string[] {
+export function getPickValues(field: SearchField, tr: SearchTranslator = fallbackSearchTr): string[] {
   if (field === 'method') return [...FIND_METHODS];
   if (field === 'status') return [...FIND_STATUSES];
   if (field === 'highlight') {
     const keys: HighlightColor[] = ['', 'red', 'yellow', 'green', 'blue', 'teal', 'strike'];
-    return keys.map((k) => t(HIGHLIGHT_LABEL_KEYS[k] as Parameters<typeof t>[0]));
+    return keys.map((k) => tr(HIGHLIGHT_LABEL_KEYS[k] as I18nKey));
   }
   if (field === 'interceptor') {
     return [
-      t('fl.itc_mirror'),
-      t('fl.itc_gate'),
-      t('fl.itc_rewrite'),
-      t('fl.itc_breakpoint'),
-      t('fl.itc_script'),
+      tr('fl.itc_mirror'),
+      tr('fl.itc_gate'),
+      tr('fl.itc_rewrite'),
+      tr('fl.itc_breakpoint'),
+      tr('fl.itc_script'),
     ];
   }
   return [];
@@ -236,16 +243,16 @@ function hostPortValues(ip: string | undefined, port: number | undefined): strin
   return port ? [ip, `${ip}:${port}`] : [ip];
 }
 
-function interceptorValues(f: FlowSummary): string[] {
+function interceptorValues(f: FlowSummary, tr: SearchTranslator = fallbackSearchTr): string[] {
   const list = f.interceptors || [];
   if (list.length === 0) return [''];
   const labelMap: Record<string, string> = {
-    gate: t('fl.itc_gate'),
-    rewrite: t('fl.itc_rewrite'),
-    mapLocal: t('fl.itc_rewrite'),
-    breakpoint: t('fl.itc_breakpoint'),
-    mirror: t('fl.itc_mirror'),
-    script: t('fl.itc_script'),
+    gate: tr('fl.itc_gate'),
+    rewrite: tr('fl.itc_rewrite'),
+    mapLocal: tr('fl.itc_rewrite'),
+    breakpoint: tr('fl.itc_breakpoint'),
+    mirror: tr('fl.itc_mirror'),
+    script: tr('fl.itc_script'),
   };
   const out: string[] = [];
   for (const k of list) {
@@ -273,7 +280,12 @@ function consoleValues(f: FlowSummary): string[] {
   return lines;
 }
 
-export function getSearchFieldValues(f: FlowSummary, field: SearchField, deep = false): string[] {
+export function getSearchFieldValues(
+  f: FlowSummary,
+  field: SearchField,
+  deep = false,
+  tr: SearchTranslator = fallbackSearchTr,
+): string[] {
   switch (field) {
     case 'all': {
       const parts = [
@@ -287,9 +299,9 @@ export function getSearchFieldValues(f: FlowSummary, field: SearchField, deep = 
       ];
       if (f.highlight) {
         const key = HIGHLIGHT_LABEL_KEYS[f.highlight as HighlightColor];
-        if (key) parts.push(t(key as Parameters<typeof t>[0]));
+        if (key) parts.push(tr(key as I18nKey));
       }
-      parts.push(...interceptorValues(f));
+      parts.push(...interceptorValues(f, tr));
       parts.push(...hostPortValues(f.serverIP, f.serverPort));
       parts.push(...hostPortValues(f.clientIP, f.clientPort));
       parts.push(...consoleValues(f));
@@ -323,10 +335,10 @@ export function getSearchFieldValues(f: FlowSummary, field: SearchField, deep = 
     case 'highlight': {
       const k = (f.highlight || '') as HighlightColor;
       const lblKey = HIGHLIGHT_LABEL_KEYS[k] ?? 'fl.hl_none';
-      return [t(lblKey as Parameters<typeof t>[0])];
+      return [tr(lblKey as I18nKey)];
     }
     case 'interceptor':
-      return interceptorValues(f);
+      return interceptorValues(f, tr);
     case 'note':
       return [f.remark || ''];
     case 'console': {
@@ -374,12 +386,16 @@ export function compileSearchRegExp(pat: string, cs = false): RegExp | null {
   return getCachedRx(key, () => new RegExp(pat, cs ? '' : 'i'));
 }
 
-export function matchSearchRule(f: FlowSummary, r: SearchRule): boolean {
+export function matchSearchRule(
+  f: FlowSummary,
+  r: SearchRule,
+  tr: SearchTranslator = fallbackSearchTr,
+): boolean {
   const op = r.op;
   const cs = r.cs;
   const negate = op === 'ncontains' || op === 'neq' || op === 'nwildcard' || op === 'nregex';
   const targets = Array.isArray(r.value) ? r.value : [String(r.value ?? '')];
-  const vals = getSearchFieldValues(f, r.field, r.deep);
+  const vals = getSearchFieldValues(f, r.field, r.deep, tr);
 
   let hit = false;
   outer: for (let vi = 0; vi < vals.length; vi++) {
@@ -432,6 +448,7 @@ export function matchesSearchRules(
   orMode: boolean,
   srvIds?: ReadonlySet<string> | null,
   useServerForRule?: (r: SearchRule) => boolean,
+  tr: SearchTranslator = fallbackSearchTr,
 ): boolean {
   const active = rules.filter(isSearchRuleActive);
   if (active.length === 0) return true;
@@ -443,7 +460,7 @@ export function matchesSearchRules(
         if (srvIds.has(String(f.id))) return true;
         continue;
       }
-      if (matchSearchRule(f, r)) return true;
+      if (matchSearchRule(f, r, tr)) return true;
     }
     return false;
   }
@@ -453,7 +470,7 @@ export function matchesSearchRules(
       if (!srvIds.has(String(f.id))) return false;
       continue;
     }
-    if (!matchSearchRule(f, r)) return false;
+    if (!matchSearchRule(f, r, tr)) return false;
   }
   return true;
 }
@@ -536,6 +553,7 @@ async function runSingleRuleOnServer(
   let totalFlows = 0;
   let nextCursor = extra?.cursor ?? 0;
 
+  const { getJSON } = await import('../../lib/api/http');
   for (const v of vals) {
     const path = buildServerSearchPath(basePath, v, rule.field, m.op, m.negate, rule.cs, rule.deep, extra);
     const j = await getJSON<SearchApiResponse>(path, { signal, cache: 'no-store' });
@@ -603,7 +621,11 @@ export async function runServerSearch(
 }
 
 /** Format `#stFind` progress indicator text matching legacy `updateFindStats`. */
-export function formatSearchProgress(sf: ServerSearchState, hasActiveServerRule: boolean): SearchProgressStatus {
+export function formatSearchProgress(
+  sf: ServerSearchState,
+  hasActiveServerRule: boolean,
+  tr: SearchTranslator = fallbackSearchTr,
+): SearchProgressStatus {
   const visible = hasActiveServerRule && (sf.pending || sf.ids !== null || Boolean(sf.err));
   if (!visible) {
     return { visible: false, text: '', pending: false, error: '', hits: 0, scanned: 0, totalFlows: 0, truncated: false };
@@ -611,18 +633,18 @@ export function formatSearchProgress(sf: ServerSearchState, hasActiveServerRule:
   let text = '';
   const hits = sf.ids?.size ?? 0;
   if (sf.err) {
-    text = t('ms.server_search_err', { err: sf.err });
+    text = tr('ms.server_search_err', { err: sf.err });
   } else if (sf.ids === null) {
-    text = t('fl.searching');
+    text = tr('fl.searching');
   } else if (sf.totalFlows > 0) {
-    text = t('ms.scan_progress_total', { hits, scanned: sf.scanned, total: sf.totalFlows });
-    if (sf.fileScanned > 0) text += t('ms.scan_file_part', { n: sf.fileScanned });
-    if (sf.pending) text += ` · ${t('fl.searching')}`;
+    text = tr('ms.scan_progress_total', { hits, scanned: sf.scanned, total: sf.totalFlows });
+    if (sf.fileScanned > 0) text += tr('ms.scan_file_part', { n: sf.fileScanned });
+    if (sf.pending) text += ` · ${tr('fl.searching')}`;
   } else {
-    text = t('ms.scan_progress', { hits, scanned: sf.scanned });
-    if (sf.fileScanned > 0) text += t('ms.scan_file_part', { n: sf.fileScanned });
-    if (sf.truncated) text += t('ms.scan_truncated');
-    if (sf.pending) text += ` ${t('fl.searching')}`;
+    text = tr('ms.scan_progress', { hits, scanned: sf.scanned });
+    if (sf.fileScanned > 0) text += tr('ms.scan_file_part', { n: sf.fileScanned });
+    if (sf.truncated) text += tr('ms.scan_truncated');
+    if (sf.pending) text += ` ${tr('fl.searching')}`;
   }
   return {
     visible: true,

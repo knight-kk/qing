@@ -104,7 +104,17 @@
         oncontextmenu={(e) => handleContextMenu(e, tool)}
       >
         <Icon name={iconName} />
-        {#if meta?.count && meta.count > 0}
+        {#if tool.id === 'ssl' && meta?.count && meta.count > 0}
+          <span
+            id="sslMainAbWatch"
+            class="wb-rr-count"
+            class:wb-rr-count-warn={tone === 'warning'}
+            class:wb-rr-count-err={tone === 'error'}
+            data-testid="wb-ssl-ab-watch"
+          >
+            {meta.count > 99 ? '99+' : meta.count}
+          </span>
+        {:else if meta?.count && meta.count > 0}
           <span class="wb-rr-count" data-testid="wb-badge-count-{tool.id}">
             {meta.count > 99 ? '99+' : meta.count}
           </span>
@@ -199,7 +209,17 @@
         oncontextmenu={(e) => handleContextMenu(e, tool)}
       >
         <Icon name={iconName} />
-        {#if meta?.count && meta.count > 0}
+        {#if tool.id === 'ssl' && meta?.count && meta.count > 0}
+          <span
+            id="sslMainAbWatch"
+            class="wb-rr-count"
+            class:wb-rr-count-warn={tone === 'warning'}
+            class:wb-rr-count-err={tone === 'error'}
+            data-testid="wb-ssl-ab-watch"
+          >
+            {meta.count > 99 ? '99+' : meta.count}
+          </span>
+        {:else if meta?.count && meta.count > 0}
           <span
             class="wb-rr-count"
             class:wb-rr-count-warn={tone === 'warning'}

@@ -2,8 +2,7 @@
 // 21-language request code generator + cURL / download cURL builders.
 // Ported from legacy `flow_codegen.js` (M1-Parity #20).
 // ============================================================
-import type { FlowSummary } from '../../lib/flow-filter';
-import { flowURL, getHeaderValue } from './flow-columns';
+import { flowURL, getHeaderValue, type FlowSummary } from '../../lib/flow-filter';
 
 export interface CodegenTarget {
   id: string;

@@ -66,18 +66,22 @@ export interface UpstreamPreset {
   url: string;
 }
 
-export interface RuleEngineFolder {
-  id?: string;
-  name?: string;
-}
+export type RuleEngineFolder =
+  | string
+  | {
+      id?: string;
+      name?: string;
+    };
 
 export interface RuleEngineItem {
   id?: string;
+  kind?: string;
   name?: string;
   host?: string;
   urlPattern?: string;
   pattern?: string;
   url?: string;
+  folder?: string;
   folderId?: string;
   enabled?: boolean;
 }
@@ -86,6 +90,7 @@ export interface RuleEngineData {
   enabled: boolean;
   folders: RuleEngineFolder[];
   rules: RuleEngineItem[];
+  activeIndex?: number;
 }
 
 export interface ToolStatesSyncResult {
@@ -395,33 +400,50 @@ export async function fetchRuleEngineData(kind: ToolId): Promise<RuleEngineData 
   }
   if (kind === 'rewrite') {
     const [cfg, list] = await Promise.all([
-      getJSON<{ enabled?: boolean }>('/api/rewrite/config', { cache: 'no-store' }),
-      getJSON<{ folders?: RuleEngineFolder[]; rules?: RuleEngineItem[] }>('/api/rewrite', {
+      getJSON<{ enabled?: boolean; folders?: RuleEngineFolder[] }>('/api/rewrite/config', {
         cache: 'no-store',
       }),
+      getJSON<RuleEngineItem[] | { folders?: RuleEngineFolder[]; rules?: RuleEngineItem[] }>(
+        '/api/rules',
+        { cache: 'no-store' },
+      ),
     ]);
+    const rules = Array.isArray(list) ? list : Array.isArray(list?.rules) ? list.rules : [];
+    const folders = Array.isArray(cfg?.folders)
+      ? cfg.folders
+      : !Array.isArray(list) && Array.isArray(list?.folders)
+        ? list.folders
+        : [];
     return {
-      enabled: Boolean(cfg?.enabled),
-      folders: Array.isArray(list?.folders) ? list.folders : [],
-      rules: Array.isArray(list?.rules) ? list.rules : [],
+      enabled: typeof cfg?.enabled === 'boolean' ? cfg.enabled : rules.length > 0,
+      folders,
+      rules,
     };
   }
   if (kind === 'breakpoint') {
     const j = await getJSON<{
       enabled?: boolean;
       folders?: RuleEngineFolder[];
+      items?: RuleEngineItem[];
       rules?: RuleEngineItem[];
       breakpoints?: RuleEngineItem[];
     }>('/api/breakpoints', { cache: 'no-store' });
     return {
       enabled: Boolean(j?.enabled),
       folders: Array.isArray(j?.folders) ? j.folders : [],
-      rules: Array.isArray(j?.rules) ? j.rules : Array.isArray(j?.breakpoints) ? j.breakpoints : [],
+      rules: Array.isArray(j?.items)
+        ? j.items
+        : Array.isArray(j?.rules)
+          ? j.rules
+          : Array.isArray(j?.breakpoints)
+            ? j.breakpoints
+            : [],
     };
   }
   if (kind === 'throttle') {
     const j = await getJSON<{
       enabled?: boolean;
+      index?: number;
       folders?: RuleEngineFolder[];
       rules?: RuleEngineItem[];
       profiles?: RuleEngineItem[];
@@ -429,7 +451,8 @@ export async function fetchRuleEngineData(kind: ToolId): Promise<RuleEngineData 
     return {
       enabled: Boolean(j?.enabled),
       folders: Array.isArray(j?.folders) ? j.folders : [],
-      rules: Array.isArray(j?.rules) ? j.rules : Array.isArray(j?.profiles) ? j.profiles : [],
+      rules: Array.isArray(j?.profiles) ? j.profiles : Array.isArray(j?.rules) ? j.rules : [],
+      activeIndex: typeof j?.index === 'number' ? j.index : -1,
     };
   }
   if (kind === 'mirror' || kind === 'script') {
@@ -446,10 +469,14 @@ export async function fetchRuleEngineData(kind: ToolId): Promise<RuleEngineData 
     }>('/api/interceptors', { cache: 'no-store' });
     const cfg = j?.config ?? {};
     const isMirror = kind === 'mirror';
+    const allRules = Array.isArray(j?.rules) ? j.rules : [];
+    const filtered = allRules.filter((r) => !r.kind || r.kind === kind);
     return {
       enabled: Boolean(isMirror ? cfg.mirrorEnabled : cfg.scriptEnabled),
       folders: isMirror ? (cfg.mirrorFolders ?? []) : (cfg.scriptFolders ?? []),
-      rules: isMirror ? (j?.mirrorRules ?? []) : (j?.scriptRules ?? j?.rules ?? []),
+      rules: isMirror
+        ? (j?.mirrorRules ?? filtered)
+        : (j?.scriptRules ?? filtered),
     };
   }
   return null;

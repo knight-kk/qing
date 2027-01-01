@@ -5,7 +5,6 @@
   // direct system cert install, Magisk/KSU/APatch module flash/list/remove,
   // and reboot prompt.
   // ============================================================
-  import { SvelteSet } from 'svelte/reactivity';
   import './modals.css';
   import { t } from '../../lib/i18n.svelte';
   import { confirmDialog } from '../../lib/ui/dialog-service';
@@ -133,11 +132,7 @@
 
   function pruneDelSet(next: AndroidCertStatus | null): void {
     const valid = new Set((next?.moduleCerts ?? []).map((c) => c.fileName));
-    const pruned = new SvelteSet<string>();
-    for (const name of delSet) {
-      if (valid.has(name)) pruned.add(name);
-    }
-    delSet = pruned;
+    delSet = new Set(Array.from(delSet).filter((name) => valid.has(name)));
     if (!next?.moduleInstalled && view === 'manager') view = 'main';
   }
 
@@ -327,10 +322,14 @@
   }
 
   function toggleCert(name: string, checked: boolean): void {
-    const next = new SvelteSet(delSet);
-    if (checked) next.add(name);
-    else next.delete(name);
-    delSet = next;
+    delSet = checked
+      ? new Set([...delSet, name])
+      : new Set(Array.from(delSet).filter((x) => x !== name));
+  }
+
+  function closeModal(): void {
+    open = false;
+    onClose?.();
   }
 
   function toggleAll(checked: boolean): void {
@@ -699,7 +698,7 @@
         </button>
       {/if}
       <span class="sm-spacer"></span>
-      <button type="button" class="sm-btn" onclick={() => (open = false)}>
+      <button type="button" class="sm-btn" data-testid="android-cert-close-btn" onclick={closeModal}>
         {t('common.close')}
       </button>
       {#if view === 'main'}

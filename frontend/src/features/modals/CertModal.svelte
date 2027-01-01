@@ -354,6 +354,11 @@
   function openQrWindow(): void {
     window.open('/qr', '_blank', 'noopener,noreferrer');
   }
+
+  function closeModal(): void {
+    open = false;
+    onClose?.();
+  }
 </script>
 
 <ModalShell
@@ -663,7 +668,7 @@
         </button>
       {/if}
       <span class="sm-spacer"></span>
-      <button type="button" class="sm-btn" onclick={() => (open = false)}>
+      <button type="button" class="sm-btn" data-testid="cert-close-btn" onclick={closeModal}>
         {t('common.close')}
       </button>
     </div>

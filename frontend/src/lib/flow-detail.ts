@@ -87,7 +87,7 @@ export interface RespSnapshot {
   hasBodyFile?: boolean;
 }
 
-export interface FlowDetail extends Omit<FlowSummary, 'interceptorHits'> {
+export interface FlowDetail extends FlowSummary {
   reqHeaders?: HeaderPair[];
   respHeaders?: HeaderPair[];
   reqTrailers?: HeaderPair[];
@@ -166,7 +166,7 @@ export interface FlowDetail extends Omit<FlowSummary, 'interceptorHits'> {
   tls?: TLSInfo;
 }
 
-export type CodeLanguage = 'json' | 'html' | 'xml' | 'javascript' | 'css' | 'yaml' | 'text';
+export type CodeLanguage = 'json' | 'html' | 'xml' | 'javascript' | 'css' | 'yaml' | 'http-raw' | 'text';
 
 export interface ParsedCookie {
   name: string;

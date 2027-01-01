@@ -1,49 +1,144 @@
 <script lang="ts">
-  // High-density virtualized flow list (Spec #1 / Ticket #4).
-  // Uses pure computeVirtualWindow math with calm tinted selection row +
-  // 2px left indicator bar (no full-row solid fill), tabular-nums, and
-  // semantic method/status/protocol badges.
+  // 32-column customizable virtualized flow list (Spec #1 / Ticket #4 + M1-Parity #20).
+  // Supports header right-click menu, pointer-capture column resize, drag reorder,
+  // click-to-sort, scroll-top anti-jump anchor, deferred flush while scrolling,
+  // multi-select (Ctrl/Shift/Ctrl+A/Shift+A/soft unfocused), keyboard nav,
+  // single-click select + double-click open detail, hover prefetch, 6-color highlights,
+  // unread dimming, note & rule hit icons, diff baseline marker, and Load Older footer.
+  import { SvelteSet } from 'svelte/reactivity';
   import type { FlowSummary } from '../../lib/flow-filter';
-  import { getFlowHost } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
+  import { showContextMenu } from '../../lib/ui/context-menu-types';
+  import { toast } from '../../lib/ui/toast';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { computeVirtualWindow, DEFAULT_FLOW_ROW_HEIGHT } from '../../lib/virtual-list';
   import {
-    computeVirtualWindow,
-    DEFAULT_FLOW_ROW_HEIGHT,
-  } from '../../lib/virtual-list';
+    applyColumnSort,
+    buildColumnHeaderMenuItems,
+    createDefaultColumnState,
+    flowCellText,
+    flowContentIconName,
+    getColumnLabel,
+    getColumnWidth,
+    getVisibleColumns,
+    reorderColumns,
+    resetColumns,
+    resetColumnWidth,
+    resizeColumn,
+    sortFlowsByColumn,
+    toggleColumn,
+    type ColumnState,
+    type FlowColumnSpec,
+  } from '../capture/flow-columns';
   import {
-    displayFlowPath,
-    flowProtocolLabel,
-    formatBytes,
-    formatDuration,
-    formatTimeShort,
-    methodTone,
-    protocolTone,
-    statusTone,
-  } from './format';
+    HIGHLIGHT_HEX,
+    parseHighlightHotkey,
+    type HighlightColor,
+  } from '../capture/flow-highlights';
+  import { flowProtocolLabel, methodTone, protocolTone, statusTone } from './format';
 
   interface Props {
     flows: FlowSummary[];
     selectedId: string;
+    selectedIds?: Set<string>;
     favoriteIds: Set<string>;
     rowHeight?: number;
+    columnState?: ColumnState;
+    diffBaseId?: string;
+    hasOlder?: boolean;
+    olderBusy?: boolean;
+    olderDone?: boolean;
+    emptyText?: string;
     onSelect: (flow: FlowSummary) => void;
+    onSelectIdsChange?: (ids: Set<string>, primary: FlowSummary | null) => void;
+    onOpenDetail?: (flow: FlowSummary) => void;
+    onHoverPrefetchFlow?: (flow: FlowSummary) => void;
     onToggleFavorite: (flowId: string) => void;
+    onColumnStateChange?: (next: ColumnState) => void;
+    onRowContextMenu?: (ev: MouseEvent, flow: FlowSummary) => void;
+    onHighlightShortcut?: (color: HighlightColor) => void;
+    onDeleteSelected?: () => void;
+    onLoadOlder?: () => void;
   }
 
   let {
     flows,
     selectedId,
+    selectedIds,
     favoriteIds,
     rowHeight = DEFAULT_FLOW_ROW_HEIGHT,
+    columnState = createDefaultColumnState(),
+    diffBaseId = '',
+    hasOlder = false,
+    olderBusy = false,
+    olderDone = false,
+    emptyText,
     onSelect,
+    onSelectIdsChange,
+    onOpenDetail,
+    onHoverPrefetchFlow,
     onToggleFavorite,
+    onColumnStateChange,
+    onRowContextMenu,
+    onHighlightShortcut,
+    onDeleteSelected,
+    onLoadOlder,
   }: Props = $props();
 
   let headEl: HTMLDivElement | null = $state(null);
   let viewportEl: HTMLDivElement | null = $state(null);
   let viewportHeight = $state(420);
   let scrollTop = $state(0);
+  let hasFocus = $state(true);
+  let anchorId = $state('');
+  let dragColKey = $state<string | null>(null);
+  let resizingColKey = $state<string | null>(null);
+  let resizeStartX = 0;
+  let resizeStartWidth = 0;
+  let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Anti-jump scroll anchor tracking
+  let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  let userScrolling = $state(false);
+  let lastAnchorInfo: { id: string; index: number } | null = null;
+  let sortedCache = $state<FlowSummary[]>([]);
+
+  let visibleCols = $derived(getVisibleColumns(columnState));
+
+  $effect(() => {
+    const nextSorted = sortFlowsByColumn(flows, columnState.sort);
+    if (!userScrolling) {
+      sortedCache = nextSorted;
+    } else {
+      // Deferred flush after active scroll finishes unless list shrank dramatically
+      if (nextSorted.length === 0 || sortedCache.length === 0) {
+        sortedCache = nextSorted;
+      }
+    }
+  });
+
+  // Anti-jump compensation when items prepend while scrolled down
+  $effect(() => {
+    const el = viewportEl;
+    const list = sortedCache;
+    if (!el || scrollTop <= 4) {
+      lastAnchorInfo = list.length > 0 ? { id: list[0].id, index: 0 } : null;
+      return;
+    }
+    const prev = lastAnchorInfo;
+    if (prev) {
+      const idx = list.findIndex((f) => f.id === prev.id);
+      if (idx > 0 && idx !== prev.index) {
+        const delta = (idx - prev.index) * rowHeight;
+        el.scrollTop = Math.max(0, el.scrollTop + delta);
+        scrollTop = el.scrollTop;
+      }
+    }
+    const curFirstIdx = Math.min(list.length - 1, Math.max(0, Math.floor(scrollTop / rowHeight)));
+    lastAnchorInfo = curFirstIdx >= 0 && list[curFirstIdx]
+      ? { id: list[curFirstIdx].id, index: curFirstIdx }
+      : null;
+  });
 
   $effect(() => {
     const el = viewportEl;
@@ -62,11 +157,28 @@
     const target = ev.currentTarget as HTMLDivElement;
     scrollTop = target.scrollTop;
     if (headEl) headEl.scrollLeft = target.scrollLeft;
+
+    userScrolling = true;
+    if (scrollIdleTimer !== null) clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = setTimeout(() => {
+      scrollIdleTimer = null;
+      userScrolling = false;
+      sortedCache = sortFlowsByColumn(flows, columnState.sort);
+    }, 100);
+
+    const curFirstIdx = Math.min(
+      sortedCache.length - 1,
+      Math.max(0, Math.floor(scrollTop / rowHeight)),
+    );
+    lastAnchorInfo =
+      curFirstIdx >= 0 && sortedCache[curFirstIdx]
+        ? { id: sortedCache[curFirstIdx].id, index: curFirstIdx }
+        : null;
   }
 
   let win = $derived(
     computeVirtualWindow({
-      totalItems: flows.length,
+      totalItems: sortedCache.length,
       rowHeight,
       viewportHeight,
       scrollTop,
@@ -74,107 +186,407 @@
     }),
   );
 
-  let visibleFlows = $derived(flows.slice(win.startIndex, win.endIndex));
+  let visibleFlows = $derived(sortedCache.slice(win.startIndex, win.endIndex));
+
+  function isRowSelected(id: string): boolean {
+    if (selectedIds && selectedIds.size > 0) return selectedIds.has(id);
+    return id === selectedId;
+  }
+
+  function handleRowClick(ev: MouseEvent, flow: FlowSummary, idx: number): void {
+    if (ev.ctrlKey || ev.metaKey) {
+      const next = new SvelteSet(selectedIds ?? (selectedId ? [selectedId] : []));
+      if (next.has(flow.id)) next.delete(flow.id);
+      else next.add(flow.id);
+      anchorId = flow.id;
+      const primary = next.has(flow.id)
+        ? flow
+        : sortedCache.find((f) => next.has(f.id)) ?? null;
+      onSelectIdsChange?.(next, primary);
+      if (primary) onSelect(primary);
+      return;
+    }
+    if (ev.shiftKey && anchorId) {
+      const aIdx = sortedCache.findIndex((f) => f.id === anchorId);
+      if (aIdx >= 0) {
+        const lo = Math.min(aIdx, idx);
+        const hi = Math.max(aIdx, idx);
+        const next = new SvelteSet<string>();
+        for (let i = lo; i <= hi; i++) next.add(sortedCache[i].id);
+        onSelectIdsChange?.(next, flow);
+        onSelect(flow);
+        return;
+      }
+    }
+    anchorId = flow.id;
+    onSelectIdsChange?.(new SvelteSet([flow.id]), flow);
+    onSelect(flow);
+  }
+
+  function scrollIndexIntoView(idx: number): void {
+    if (!viewportEl) return;
+    const top = idx * rowHeight;
+    const bot = top + rowHeight;
+    if (top < viewportEl.scrollTop) viewportEl.scrollTop = top;
+    else if (bot > viewportEl.scrollTop + viewportHeight) {
+      viewportEl.scrollTop = Math.max(0, bot - viewportHeight);
+    }
+  }
+
+  function handleViewportKeyDown(ev: KeyboardEvent): void {
+    const target = ev.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+    const hl = parseHighlightHotkey(ev);
+    if (hl !== undefined) {
+      ev.preventDefault();
+      onHighlightShortcut?.(hl);
+      return;
+    }
+
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') {
+      ev.preventDefault();
+      const all = new SvelteSet(sortedCache.map((f) => f.id));
+      const primary = sortedCache.find((f) => f.id === selectedId) ?? sortedCache[0] ?? null;
+      onSelectIdsChange?.(all, primary);
+      return;
+    }
+
+    if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.key.toLowerCase() === 'a') {
+      ev.preventDefault();
+      const cur = selectedIds ?? (selectedId ? new SvelteSet([selectedId]) : new SvelteSet<string>());
+      const inverted = new SvelteSet<string>();
+      for (const f of sortedCache) {
+        if (!cur.has(f.id)) inverted.add(f.id);
+      }
+      const primary = sortedCache.find((f) => inverted.has(f.id)) ?? null;
+      onSelectIdsChange?.(inverted, primary);
+      if (primary) onSelect(primary);
+      return;
+    }
+
+    if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      if ((selectedIds?.size ?? 0) > 0 || selectedId) {
+        ev.preventDefault();
+        onDeleteSelected?.();
+      }
+      return;
+    }
+
+    if (sortedCache.length === 0) return;
+    const curIdx = Math.max(0, sortedCache.findIndex((f) => f.id === selectedId));
+    let nextIdx = -1;
+    const pageStep = Math.max(1, Math.floor(viewportHeight / rowHeight) - 1);
+
+    if (ev.key === 'ArrowDown') nextIdx = Math.min(sortedCache.length - 1, curIdx + 1);
+    else if (ev.key === 'ArrowUp') nextIdx = Math.max(0, curIdx - 1);
+    else if (ev.key === 'Home') nextIdx = 0;
+    else if (ev.key === 'End') nextIdx = sortedCache.length - 1;
+    else if (ev.key === 'PageDown') nextIdx = Math.min(sortedCache.length - 1, curIdx + pageStep);
+    else if (ev.key === 'PageUp') nextIdx = Math.max(0, curIdx - pageStep);
+
+    if (nextIdx >= 0) {
+      ev.preventDefault();
+      const targetFlow = sortedCache[nextIdx];
+      anchorId = targetFlow.id;
+      onSelectIdsChange?.(new Set([targetFlow.id]), targetFlow);
+      onSelect(targetFlow);
+      scrollIndexIntoView(nextIdx);
+    }
+  }
+
+  function openHeaderMenu(ev: MouseEvent, colKey: string): void {
+    ev.preventDefault();
+    const items = buildColumnHeaderMenuItems(
+      columnState,
+      colKey,
+      {
+        onToggleColumn: (key) => {
+          const res = toggleColumn(columnState, key);
+          if (res.rejected === 'keep_one') {
+            toast(t('fcu.keep_one'));
+            return;
+          }
+          onColumnStateChange?.(res.state);
+        },
+        onResetColumnWidth: (key) => onColumnStateChange?.(resetColumnWidth(columnState, key)),
+        onResetAll: () => onColumnStateChange?.(resetColumns()),
+      },
+      t,
+    );
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 210 });
+  }
+
+  function onResizeDown(ev: PointerEvent, col: FlowColumnSpec): void {
+    if (col.pinned) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const el = ev.currentTarget as HTMLElement;
+    resizingColKey = col.key;
+    resizeStartX = ev.clientX;
+    resizeStartWidth = getColumnWidth(col, columnState);
+    try {
+      el.setPointerCapture(ev.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function onResizeMove(ev: PointerEvent, col: FlowColumnSpec): void {
+    if (resizingColKey !== col.key) return;
+    const dx = ev.clientX - resizeStartX;
+    onColumnStateChange?.(resizeColumn(columnState, col.key, resizeStartWidth + dx));
+  }
+
+  function onResizeUp(ev: PointerEvent): void {
+    if (!resizingColKey) return;
+    resizingColKey = null;
+    try {
+      (ev.currentTarget as HTMLElement).releasePointerCapture(ev.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function schedulePrefetch(flow: FlowSummary): void {
+    if (!onHoverPrefetchFlow) return;
+    if (prefetchTimer !== null) clearTimeout(prefetchTimer);
+    prefetchTimer = setTimeout(() => {
+      prefetchTimer = null;
+      onHoverPrefetchFlow(flow);
+    }, 80);
+  }
+
+  function colTestId(key: string): string | undefined {
+    if (key === 'id') return 'wb-flow-cell-id';
+    return undefined;
+  }
+
+  function rowHasNotesOrItc(flow: FlowSummary): boolean {
+    return Boolean(
+      (flow.interceptors && flow.interceptors.length > 0) ||
+        (flow.interceptorHits && flow.interceptorHits.length > 0) ||
+        flow.remark ||
+        flow.replay,
+    );
+  }
 </script>
 
-<div class="wb-fl" data-testid="wb-flow-list">
-  <div class="wb-fl-head" role="row" bind:this={headEl}>
-    <span class="wb-col wb-col-fav" aria-hidden="true"></span>
-    <span class="wb-col wb-col-id">#</span>
-    <span class="wb-col wb-col-method">{t('fl.find_method')}</span>
-    <span class="wb-col wb-col-status">{t('fl.find_status')}</span>
-    <span class="wb-col wb-col-proto">{t('col.proto')}</span>
-    <span class="wb-col wb-col-host">{t('col.host')}</span>
-    <span class="wb-col wb-col-path">{t('fc.path')}</span>
-    <span class="wb-col wb-col-time">{t('di.col_time')}</span>
-    <span class="wb-col wb-col-dur">{t('diff.ov_duration')}</span>
-    <span class="wb-col wb-col-size">{t('di.col_size')}</span>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div
+  class="wb-fl"
+  class:wb-fl-unfocused={!hasFocus}
+  data-testid="wb-flow-list"
+  role="region"
+  aria-label={t('tool.workbench')}
+  onfocusin={() => (hasFocus = true)}
+  onfocusout={() => (hasFocus = false)}
+  onkeydown={handleViewportKeyDown}
+>
+  <div
+    class="wb-fl-head"
+    role="row"
+    tabindex="-1"
+    bind:this={headEl}
+    oncontextmenu={(e) => openHeaderMenu(e, '')}
+  >
+    {#each visibleCols as col (col.key)}
+      {@const w = getColumnWidth(col, columnState)}
+      {@const sorted = columnState.sort.key === col.key}
+      {@const isFlex = col.key === 'path' || col.key === 'url'}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <div
+        class={`wb-hcell wb-col-${col.key}`}
+        class:wb-hcell-flex={isFlex}
+        class:wb-hcell-sorted={sorted}
+        class:wb-col-right={col.align === 'right'}
+        style:width={isFlex ? undefined : `${w}px`}
+        style:min-width={isFlex ? `${Math.max(120, w)}px` : undefined}
+        data-col-key={col.key}
+        role="columnheader"
+        tabindex="-1"
+        draggable={!col.pinned}
+        onclick={() => {
+          if (col.sortable) onColumnStateChange?.(applyColumnSort(columnState, col.key));
+        }}
+        oncontextmenu={(e) => openHeaderMenu(e, col.key)}
+        ondragstart={(e) => {
+          if (col.pinned) return;
+          dragColKey = col.key;
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        }}
+        ondragover={(e) => {
+          if (dragColKey && !col.pinned && dragColKey !== col.key) e.preventDefault();
+        }}
+        ondrop={(e) => {
+          if (dragColKey && !col.pinned && dragColKey !== col.key) {
+            e.preventDefault();
+            onColumnStateChange?.(reorderColumns(columnState, dragColKey, col.key, true));
+          }
+          dragColKey = null;
+        }}
+        ondragend={() => (dragColKey = null)}
+      >
+        <span class="wb-hlabel">{col.key === 'result' ? '' : getColumnLabel(col, t)}</span>
+        {#if sorted}
+          <span class="wb-sort-arrow" aria-hidden="true">
+            {columnState.sort.dir === 'asc' ? '▲' : '▼'}
+          </span>
+        {/if}
+        {#if !col.pinned}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <span
+            class="wb-col-resizer"
+            onpointerdown={(e) => onResizeDown(e, col)}
+            onpointermove={(e) => onResizeMove(e, col)}
+            onpointerup={onResizeUp}
+            onpointercancel={onResizeUp}
+            onclick={(e) => e.stopPropagation()}
+          ></span>
+        {/if}
+      </div>
+    {/each}
   </div>
 
   <div
     class="wb-fl-viewport"
     data-testid="wb-flow-viewport"
+    tabindex="0"
+    role="grid"
+    aria-label={t('tool.workbench')}
     bind:this={viewportEl}
     onscroll={onScroll}
   >
-    {#if flows.length === 0}
+    {#if sortedCache.length === 0}
       <div class="wb-fl-empty" data-testid="wb-flow-empty">
         <Icon name="ic_page_empty" />
-        <span>{t('fl.list_empty')}</span>
+        <span>{emptyText || t('fl.list_empty')}</span>
       </div>
     {:else}
       <div class="wb-fl-spacer" style:height={`${win.topSpacerPx}px`} aria-hidden="true"></div>
 
-      {#each visibleFlows as flow (flow.id)}
-        {@const selected = flow.id === selectedId}
+      {#each visibleFlows as flow, vIdx (flow.id)}
+        {@const absIdx = win.startIndex + vIdx}
+        {@const selected = isRowSelected(flow.id)}
         {@const fav = favoriteIds.has(flow.id)}
         {@const proto = flowProtocolLabel(flow)}
         {@const stTone = statusTone(flow.statusCode, flow.pending)}
         {@const mTone = methodTone(flow.method)}
         {@const pTone = protocolTone(proto)}
-        {@const host = getFlowHost(flow)}
-        {@const size = flow.totalSize || (flow.respSize || 0) + (flow.reqSize || 0)}
+        {@const hl = (flow.highlight || '') as HighlightColor}
+        {@const isDiffBase = Boolean(diffBaseId && diffBaseId === String(flow.id))}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
           class="wb-row"
           class:wb-row-selected={selected}
-          class:wb-row-error={stTone === 'error'}
-          class:wb-row-warn={stTone === 'warn'}
+          class:wb-row-error={!hl && stTone === 'error'}
+          class:wb-row-warn={!hl && stTone === 'warn'}
+          class:wb-row-read={Boolean(flow.read)}
+          class:wb-row-strike={hl === 'strike'}
+          class:wb-row-diff-base={isDiffBase}
           style:height={`${rowHeight}px`}
+          style:--wb-hl-color={hl && hl !== 'strike' ? HIGHLIGHT_HEX[hl] : undefined}
           data-testid="wb-flow-row"
           data-flow-id={flow.id}
           data-selected={selected ? '1' : '0'}
+          data-highlight={hl || undefined}
+          data-read={flow.read ? '1' : '0'}
+          data-diff-base={isDiffBase ? '1' : undefined}
           role="row"
-          tabindex="0"
+          tabindex="-1"
           aria-selected={selected}
-          onclick={() => onSelect(flow)}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
+          onclick={(e) => handleRowClick(e, flow, absIdx)}
+          ondblclick={() => onOpenDetail?.(flow)}
+          onmouseenter={() => schedulePrefetch(flow)}
+          oncontextmenu={(e) => {
+            if (!isRowSelected(flow.id)) {
+              anchorId = flow.id;
+              onSelectIdsChange?.(new Set([flow.id]), flow);
               onSelect(flow);
             }
+            onRowContextMenu?.(e, flow);
           }}
         >
-          <span class="wb-col wb-col-fav">
-            <button
-              type="button"
-              class="wb-row-fav"
-              class:wb-row-fav-on={fav}
-              data-testid="wb-flow-fav-btn"
-              aria-label={t('fx.my_favorites')}
-              aria-pressed={fav}
-              onclick={(e) => {
-                e.stopPropagation();
-                onToggleFavorite(flow.id);
-              }}
+          {#each visibleCols as col (col.key)}
+            {@const w = getColumnWidth(col, columnState)}
+            {@const isFlex = col.key === 'path' || col.key === 'url'}
+            <span
+              class={`wb-col wb-col-${col.key}`}
+              class:wb-col-flex={isFlex}
+              class:wb-col-right={col.align === 'right'}
+              class:wb-mono={col.mono}
+              style:width={isFlex ? undefined : `${w}px`}
+              style:min-width={isFlex ? `${Math.max(120, w)}px` : undefined}
+              data-testid={colTestId(col.key)}
             >
-              <Icon name="ui_star_fill" />
-            </button>
-          </span>
-          <span class="wb-col wb-col-id wb-mono wb-muted" data-testid="wb-flow-cell-id">{flow.id}</span>
-          <span class="wb-col wb-col-method">
-            <span class={`wb-badge-method wb-m-${mTone} wb-mono`}>{flow.method}</span>
-          </span>
-          <span class="wb-col wb-col-status">
-            <span class={`wb-badge-status wb-st-${stTone} wb-mono`}>
-              {flow.pending || !flow.statusCode ? '…' : flow.statusCode}
+              {#if col.key === 'result'}
+                <button
+                  type="button"
+                  class="wb-row-fav"
+                  class:wb-row-fav-on={fav}
+                  data-testid="wb-flow-fav-btn"
+                  aria-label={t('fx.my_favorites')}
+                  aria-pressed={fav}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite(flow.id);
+                  }}
+                >
+                  <Icon name="ui_star_fill" size={12} />
+                </button>
+              {:else if col.key === 'icon'}
+                <Icon name={flowContentIconName(flow)} size={13} />
+              {:else if col.key === 'method'}
+                <span class={`wb-badge-method wb-m-${mTone} wb-mono`}>{flow.method}</span>
+              {:else if col.key === 'status'}
+                <span class={`wb-badge-status wb-st-${stTone} wb-mono`}>
+                  {flow.pending || !flow.statusCode ? '…' : flow.statusCode}
+                </span>
+              {:else if col.key === 'protocol'}
+                <span class={`wb-badge-proto wb-p-${pTone} wb-mono`}>{proto}</span>
+              {:else if col.key === 'name' || col.key === 'path'}
+                <span class="wb-trunc wb-cell-with-marks">
+                  <span class="wb-trunc">{flowCellText(col, flow, t)}</span>
+                  {#if col.key === 'path' && rowHasNotesOrItc(flow)}
+                    {#if flow.replay}
+                      <span class="wb-mark wb-mark-rep" data-tip={t('fc.replay')}>R</span>
+                    {/if}
+                    {#if flow.remark}
+                      <span class="wb-mark wb-mark-note" data-tip={flow.remark}>
+                        <Icon name="ui_edit" size={10} />
+                      </span>
+                    {/if}
+                    {#if flow.interceptors && flow.interceptors.length > 0}
+                      <span class="wb-mark wb-mark-itc" data-tip={flow.interceptors.join(', ')}>
+                        <Icon name="ic_capture_rewrite" size={10} />
+                      </span>
+                    {/if}
+                  {/if}
+                </span>
+              {:else}
+                <span class="wb-trunc wb-muted">{flowCellText(col, flow, t)}</span>
+              {/if}
             </span>
-          </span>
-          <span class="wb-col wb-col-proto">
-            <span class={`wb-badge-proto wb-p-${pTone} wb-mono`}>{proto}</span>
-          </span>
-          <span class="wb-col wb-col-host wb-mono wb-trunc">{host || '-'}</span>
-          <span class="wb-col wb-col-path wb-mono wb-trunc">{displayFlowPath(flow)}</span>
-          <span class="wb-col wb-col-time wb-mono wb-muted">
-            {formatTimeShort(flow.time, flow.reqStartMs)}
-          </span>
-          <span class="wb-col wb-col-dur wb-mono">
-            {formatDuration(flow.durationMs, flow.pending)}
-          </span>
-          <span class="wb-col wb-col-size wb-mono wb-muted">{formatBytes(size)}</span>
+          {/each}
         </div>
       {/each}
 
       <div class="wb-fl-spacer" style:height={`${win.bottomSpacerPx}px`} aria-hidden="true"></div>
+
+      {#if hasOlder && !olderDone && onLoadOlder}
+        <div class="wb-older-row">
+          <button
+            type="button"
+            class="wb-older-btn"
+            data-testid="wb-load-older"
+            disabled={olderBusy}
+            onclick={onLoadOlder}
+          >
+            {olderBusy ? t('fl.loading') : t('fl.load_older', { n: 800 })}
+          </button>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
@@ -193,7 +605,7 @@
     display: flex;
     align-items: center;
     height: 30px;
-    padding: 0 8px 0 6px;
+    padding: 0 8px 0 4px;
     background: var(--wb-surface-container-low);
     border-bottom: 1px solid var(--wb-outline-variant);
     font-size: var(--wb-fs-xs);
@@ -204,10 +616,66 @@
     user-select: none;
   }
 
-  .wb-fl-head .wb-col {
-    white-space: nowrap;
+  .wb-hcell {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding: 0 6px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .wb-hcell:hover {
+    color: var(--wb-on-surface);
+    background: var(--wb-surface-container);
+  }
+
+  .wb-hcell-flex,
+  .wb-col-flex {
+    flex: 1 1 200px;
+  }
+
+  .wb-col-right {
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  .wb-hcell-sorted {
+    color: var(--wb-primary);
+    font-weight: 600;
+  }
+
+  .wb-hlabel {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wb-sort-arrow {
+    font-size: 9px;
+    flex-shrink: 0;
+  }
+
+  .wb-col-resizer {
+    position: absolute;
+    right: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 6px;
+    cursor: col-resize;
+    border-right: 1px solid transparent;
+  }
+
+  .wb-hcell:hover .wb-col-resizer {
+    border-right-color: var(--wb-outline-variant);
+  }
+
+  .wb-col-resizer:hover {
+    border-right-color: var(--wb-primary);
   }
 
   .wb-fl-viewport {
@@ -216,6 +684,7 @@
     overflow-y: auto;
     overflow-x: auto;
     position: relative;
+    outline: none;
   }
 
   .wb-fl-spacer {
@@ -255,7 +724,25 @@
     box-sizing: border-box;
   }
 
-  .wb-row:not(.wb-row-selected):not(.wb-row-error):not(.wb-row-warn):hover {
+  .wb-row[data-highlight]:not([data-highlight='strike']):not(.wb-row-selected) {
+    background: color-mix(in srgb, var(--wb-hl-color) 15%, transparent);
+    border-left-color: var(--wb-hl-color);
+  }
+
+  .wb-row-strike {
+    text-decoration: line-through;
+    opacity: 0.65;
+  }
+
+  .wb-row-read:not(.wb-row-selected) {
+    opacity: 0.62;
+  }
+
+  .wb-row-diff-base {
+    box-shadow: inset 3px 0 0 var(--wb-tertiary);
+  }
+
+  .wb-row:not(.wb-row-selected):not(.wb-row-error):not(.wb-row-warn):not([data-highlight]):hover {
     background: var(--wb-surface-container-low);
   }
 
@@ -263,20 +750,8 @@
     background: var(--wb-row-err-bg, rgba(248, 113, 113, 0.10));
   }
 
-  .wb-row-error:not(.wb-row-selected):hover {
-    background: var(--wb-row-err-hover, rgba(248, 113, 113, 0.16));
-  }
-
   .wb-row-warn:not(.wb-row-selected) {
     background: var(--wb-row-warn-bg, rgba(251, 191, 36, 0.09));
-  }
-
-  .wb-row-warn:not(.wb-row-selected):hover {
-    background: var(--wb-row-warn-hover, rgba(251, 191, 36, 0.15));
-  }
-
-  .wb-row:focus-visible {
-    box-shadow: inset 0 0 0 1px var(--wb-focus-ring);
   }
 
   .wb-row-selected,
@@ -285,6 +760,11 @@
     border-left-color: var(--wb-row-sel-indicator);
     color: var(--wb-on-primary-container);
     border-bottom-color: color-mix(in srgb, var(--wb-primary) 18%, var(--wb-divider-subtle, var(--wb-outline-variant)));
+  }
+
+  .wb-fl-unfocused .wb-row-selected,
+  .wb-fl-unfocused .wb-row-selected:hover {
+    background: color-mix(in srgb, var(--wb-row-sel-bg) 55%, var(--wb-surface-container));
   }
 
   .wb-row-selected .wb-col-id {
@@ -299,58 +779,15 @@
   .wb-col {
     display: inline-flex;
     align-items: center;
-    padding: 0 5px;
+    padding: 0 6px;
     flex-shrink: 0;
     min-width: 0;
     box-sizing: border-box;
   }
 
-  .wb-col-fav {
-    width: 26px;
+  .wb-col-result {
     justify-content: center;
     padding: 0;
-  }
-
-  .wb-col-id {
-    width: 48px;
-    justify-content: flex-end;
-  }
-
-  .wb-col-method {
-    width: 66px;
-  }
-
-  .wb-col-status {
-    width: 92px;
-    justify-content: flex-end;
-  }
-
-  .wb-col-proto {
-    width: 72px;
-  }
-
-  .wb-col-host {
-    width: 190px;
-  }
-
-  .wb-col-path {
-    flex: 1 1 200px;
-    min-width: 140px;
-  }
-
-  .wb-col-time {
-    width: 74px;
-    justify-content: flex-end;
-  }
-
-  .wb-col-dur {
-    width: 68px;
-    justify-content: flex-end;
-  }
-
-  .wb-col-size {
-    width: 74px;
-    justify-content: flex-end;
   }
 
   .wb-muted {
@@ -362,6 +799,33 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .wb-cell-with-marks {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .wb-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--wb-primary);
+    opacity: 0.85;
+  }
+
+  .wb-mark-rep {
+    font-family: var(--wb-font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 3px;
+    border-radius: var(--wb-r-xs);
+    background: var(--wb-tertiary-container);
+    color: var(--wb-tertiary);
   }
 
   .wb-row-fav {
@@ -379,18 +843,33 @@
     cursor: pointer;
   }
 
-  .wb-row-fav :global(svg) {
-    width: 12px;
-    height: 12px;
-  }
-
   .wb-row-fav:hover,
   .wb-row-fav-on {
     opacity: 1;
     color: var(--wb-warning);
   }
 
-  /* Semantic method badges */
+  .wb-older-row {
+    display: flex;
+    justify-content: center;
+    padding: 10px;
+  }
+
+  .wb-older-btn {
+    height: 26px;
+    padding: 0 14px;
+    border-radius: var(--wb-r-full);
+    border: 1px solid var(--wb-outline-variant);
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface);
+    font-size: var(--wb-fs-xs);
+    cursor: pointer;
+  }
+
+  .wb-older-btn:hover:not(:disabled) {
+    background: var(--wb-surface-container-high);
+  }
+
   .wb-badge-method,
   .wb-badge-proto,
   .wb-badge-status {
@@ -419,7 +898,6 @@
   .wb-m-head { background: var(--wb-method-head-bg); color: var(--wb-method-head-fg); }
   .wb-m-options { background: var(--wb-method-options-bg); color: var(--wb-method-options-fg); }
 
-  /* Semantic status badges */
   .wb-st-ok { background: var(--wb-success-container); color: var(--wb-success); }
   .wb-st-redirect { background: var(--wb-tertiary-container); color: var(--wb-tertiary); }
   .wb-st-warn { background: var(--wb-warning-container); color: var(--wb-warning); }
@@ -427,7 +905,6 @@
   .wb-st-pending,
   .wb-st-neutral { background: var(--wb-surface-container); color: var(--wb-on-surface-variant); }
 
-  /* Semantic protocol badges */
   .wb-p-h1 { background: var(--wb-surface-container); color: var(--wb-on-surface-variant); }
   .wb-p-h2 { background: var(--wb-proto-h2-bg); color: var(--wb-proto-h2-fg); }
   .wb-p-ws { background: var(--wb-proto-ws-bg); color: var(--wb-proto-ws-fg); }

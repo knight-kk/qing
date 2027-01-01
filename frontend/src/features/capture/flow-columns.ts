@@ -4,12 +4,24 @@
 // Ported from legacy `flow_columns.js` + `flow_columns_ui.js`.
 // Zero hardcoded CJK literals.
 // ============================================================
-import { getJSON, putJSON } from '../../lib/api/http';
-import { getFlowDeviceKey, getFlowHost, getFlowSourceKey, type FlowSummary, type StorageLike } from '../../lib/flow-filter';
+import {
+  flowURL,
+  getFlowDeviceKey,
+  getFlowHost,
+  getFlowSourceKey,
+  getHeaderValue,
+  type FlowSummary,
+  type StorageLike,
+} from '../../lib/flow-filter';
 import { parseFlowNumId } from '../../lib/flow-store';
-import { t } from '../../lib/i18n.svelte';
+import type { I18nKey } from '../../lib/i18n.svelte';
 import type { ContextMenuItem } from '../../lib/ui/context-menu-types';
 import type { IconName } from '../../lib/ui/icon-names';
+
+export { flowURL, getHeaderValue };
+
+export type ColumnTranslator = (key: I18nKey, params?: Record<string, string | number>) => string;
+const fallbackTranslate: ColumnTranslator = (key) => key;
 
 export const COL_STORE_KEY = 'qing.columns';
 
@@ -53,30 +65,6 @@ export interface ColumnState {
   widths: Record<string, number>;
   order: string[];
   sort: ColumnSortState;
-}
-
-export function getHeaderValue(
-  headers: ReadonlyArray<readonly [string, string]> | undefined,
-  name: string,
-): string {
-  if (!headers || headers.length === 0) return '';
-  const target = name.toLowerCase();
-  for (let i = 0; i < headers.length; i++) {
-    const h = headers[i];
-    if (h && h.length >= 2 && String(h[0]).toLowerCase() === target) {
-      return String(h[1] ?? '');
-    }
-  }
-  return '';
-}
-
-export function flowURL(f: FlowSummary): string {
-  if (f.url) return f.url;
-  const scheme = f.scheme || 'https';
-  const host = f.host || '';
-  const path = f.path || '';
-  if (!host && !path) return '';
-  return `${scheme}://${host}${path}`;
 }
 
 export function flowPath(f: FlowSummary): string {
@@ -655,12 +643,27 @@ export function getColumnByKey(key: string): FlowColumnSpec | undefined {
   return COL_BY_KEY.get(key);
 }
 
-export function getColumnLabel(col: FlowColumnSpec): string {
+export function getColumnLabel(col: FlowColumnSpec, tr: ColumnTranslator = fallbackTranslate): string {
   if (col.staticLabel !== undefined) return col.staticLabel;
   if (col.labelKey) {
-    return t(col.labelKey as Parameters<typeof t>[0]);
+    return tr(col.labelKey as I18nKey);
   }
   return col.key;
+}
+
+export function flowCellText(
+  col: FlowColumnSpec,
+  flow: FlowSummary,
+  tr: ColumnTranslator = fallbackTranslate,
+): string {
+  if (col.key === 'origin') {
+    const src = getFlowSourceKey(flow);
+    if (src === 'ai-local') return tr('fc.origin_ai_local');
+    if (src === 'ai-driven') return tr('fc.origin_ai_driven');
+    if (src === 'replay') return tr('fc.replay');
+    return tr('fc.origin_user');
+  }
+  return col.textValue ? col.textValue(flow) : '';
 }
 
 export function createDefaultColumnState(): ColumnState {
@@ -948,14 +951,17 @@ export function pushListUiPatch(patch: Partial<ListUiDocument>): void {
     const body = listuiPending;
     listuiPending = null;
     if (!body) return;
-    void putJSON('/api/listui', body).catch(() => {
-      /* best-effort persistence */
-    });
+    void import('../../lib/api/http')
+      .then(({ putJSON }) => putJSON('/api/listui', body))
+      .catch(() => {
+        /* best-effort persistence */
+      });
   }, 400);
 }
 
 export async function loadListUiFromServer(): Promise<ListUiDocument | null> {
   try {
+    const { getJSON } = await import('../../lib/api/http');
     const doc = await getJSON<ListUiDocument>('/api/listui', { cache: 'no-store' });
     if (!doc || typeof doc !== 'object') return null;
     listuiLoaded = true;
@@ -989,6 +995,7 @@ export function buildColumnHeaderMenuItems(
   state: ColumnState,
   ctxKey: string,
   cb: HeaderMenuCallbacks,
+  tr: ColumnTranslator = fallbackTranslate,
 ): ContextMenuItem[] {
   const ctxCol = ctxKey ? COL_BY_KEY.get(ctxKey) : undefined;
   const menuPos = (c: FlowColumnSpec): number => {
@@ -1003,7 +1010,8 @@ export function buildColumnHeaderMenuItems(
   for (const c of topCols) {
     items.push({
       id: `col:${c.key}`,
-      label: getColumnLabel(c),
+      testId: `ctx-col-${c.key}`,
+      label: getColumnLabel(c, tr),
       checked: state.visible.has(c.key),
       keepOpen: true,
       action: () => cb.onToggleColumn(c.key),
@@ -1016,13 +1024,13 @@ export function buildColumnHeaderMenuItems(
     const allOn = def.items.every((k) => state.visible.has(k));
     items.push({
       id: `colgrp:${groupKey}`,
-      label: t(def.labelKey as Parameters<typeof t>[0]),
+      label: tr(def.labelKey as I18nKey),
       checked: allOn,
       submenu: def.items.map((k) => {
         const col = COL_BY_KEY.get(k)!;
         return {
           id: `col:${k}`,
-          label: getColumnLabel(col),
+          label: getColumnLabel(col, tr),
           checked: state.visible.has(k),
           keepOpen: true,
           action: () => cb.onToggleColumn(k),
@@ -1035,10 +1043,10 @@ export function buildColumnHeaderMenuItems(
   if (disabledCols.length > 0) {
     items.push({ kind: 'separator' });
     for (const c of disabledCols) {
-      const note = c.noteKey ? t(c.noteKey as Parameters<typeof t>[0]) : t('fcu.unsupported');
+      const note = c.noteKey ? tr(c.noteKey as I18nKey) : tr('fcu.unsupported');
       items.push({
         id: `col-dis:${c.key}`,
-        label: getColumnLabel(c),
+        label: getColumnLabel(c, tr),
         disabled: true,
         tip: note,
         action: () => cb.onDisabledNote?.(note),
@@ -1049,16 +1057,17 @@ export function buildColumnHeaderMenuItems(
   items.push({ kind: 'separator' });
   items.push({
     id: 'col-reset-one',
-    label: t('fcu.reset_one'),
+    label: tr('fcu.reset_one'),
     disabled: !ctxCol || Boolean(ctxCol.pinned),
-    tip: ctxCol?.pinned ? t('fcu.pinned_no_resize') : t('fcu.ctx_col_hint'),
+    tip: ctxCol?.pinned ? tr('fcu.pinned_no_resize') : tr('fcu.ctx_col_hint'),
     action: () => {
       if (ctxKey) cb.onResetColumnWidth(ctxKey);
     },
   });
   items.push({
     id: 'col-reset-all',
-    label: t('fcu.reset_all'),
+    testId: 'ctx-col-reset-all',
+    label: tr('fcu.reset_all'),
     action: () => cb.onResetAll(),
   });
 

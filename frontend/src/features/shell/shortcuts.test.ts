@@ -1,4 +1,32 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  if (typeof globalThis.window === 'undefined') {
+    const et = new EventTarget();
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        addEventListener: et.addEventListener.bind(et),
+        removeEventListener: et.removeEventListener.bind(et),
+        dispatchEvent: et.dispatchEvent.bind(et),
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+  if (typeof globalThis.document === 'undefined') {
+    const docEt = new EventTarget();
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        hidden: false,
+        addEventListener: docEt.addEventListener.bind(docEt),
+        removeEventListener: docEt.removeEventListener.bind(docEt),
+      },
+      configurable: true,
+      writable: true,
+    });
+  }
+});
+
 import {
   QPLAT,
   SC_MAP_KEY,

@@ -9,7 +9,6 @@
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
-  import type { IconName } from '../../lib/ui/icon-names';
 
   interface Props {
     rows: readonly HeaderPair[];
@@ -98,7 +97,7 @@
   let sortTip = $derived(
     sortMode === 'asc' ? t('df.sort_asc') : sortMode === 'desc' ? t('df.sort_desc') : t('df.sort_default'),
   );
-  let sortIcon = $derived<IconName>(
+  let sortIcon = $derived<'ic_action_sort_up' | 'ic_action_sort_down' | 'ic_action_sort'>(
     sortMode === 'asc' ? 'ic_action_sort_up' : sortMode === 'desc' ? 'ic_action_sort_down' : 'ic_action_sort',
   );
 </script>
@@ -167,8 +166,8 @@
           type="button"
           class="dhp-tbtn"
           class:dhp-tbtn-on={mode === 'text'}
-          data-tip={mode === 'table' ? t('diff.fmt_raw') : t('dv.table_mode')}
-          aria-label={mode === 'table' ? t('diff.fmt_raw') : 'Table'}
+          data-tip={mode === 'table' ? t('diff.fmt_raw') : t('di.ws_view_table')}
+          aria-label={mode === 'table' ? t('diff.fmt_raw') : t('di.ws_view_table')}
           onclick={() => (mode = mode === 'table' ? 'text' : 'table')}
         >
           <Icon name={mode === 'table' ? 'ic_action_raw' : 'ic_action_table'} />

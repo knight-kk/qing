@@ -103,7 +103,21 @@
               <Icon name={iconName} />
             </span>
             <span class="wb-tb-label">{t(tool.labelKey)}</span>
-            {#if meta?.count && meta.count > 0}
+            {#if tool.id === 'breakpoint' && meta?.count && meta.count > 0}
+              <span id="bpPause" class="wb-tb-count wb-tb-count-err show" data-testid="wb-bp-pause">
+                <span class="n">{meta.count > 99 ? '99+' : meta.count}</span>
+              </span>
+            {:else if tool.id === 'ssl' && meta?.count && meta.count > 0}
+              <span
+                id="sslMainAbWatch"
+                class="wb-tb-count"
+                class:wb-tb-count-warn={tone === 'warning'}
+                class:wb-tb-count-err={tone === 'error'}
+                data-testid="wb-ssl-ab-watch"
+              >
+                {meta.count > 99 ? '99+' : meta.count}
+              </span>
+            {:else if meta?.count && meta.count > 0}
               <span
                 class="wb-tb-count"
                 class:wb-tb-count-warn={tone === 'warning'}

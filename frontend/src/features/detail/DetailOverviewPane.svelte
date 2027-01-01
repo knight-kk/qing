@@ -42,11 +42,13 @@
 
   // Body integrity status
   let keptBytes = $derived(side === 'req' ? flow.reqBodyKept : flow.respBodyKept);
-  let totalBodyBytes = $derived(side === 'req' ? (flow.reqBodySize ?? flow.reqSize) : (flow.respBodySize ?? flow.respSize));
+  let totalBodyBytes = $derived(
+    (side === 'req' ? (flow.reqBodySize ?? flow.reqSize) : (flow.respBodySize ?? flow.respSize)) ?? 0,
+  );
   let omittedReason = $derived(side === 'req' ? flow.reqBodyOmitted : flow.respBodyOmitted);
   let truncated = $derived(Boolean(side === 'req' ? flow.reqTruncated : flow.respTruncated));
   let bodyFileSize = $derived(side === 'req' ? flow.reqBodyFileSize : flow.respBodyFileSize);
-  let hasIntegrityIssue = $derived(Boolean(truncated || omittedReason || (keptBytes !== undefined && (totalBodyBytes ?? 0) > 0 && keptBytes < (totalBodyBytes ?? 0) && !bodyFileSize)));
+  let hasIntegrityIssue = $derived(Boolean(truncated || omittedReason || (keptBytes !== undefined && totalBodyBytes > 0 && keptBytes < totalBodyBytes && !bodyFileSize)));
 
   // SSL auto-bypass detection (from notes/gateway/tls)
   let sslBypassState = $derived.by<'auto' | 'cert' | null>(() => {

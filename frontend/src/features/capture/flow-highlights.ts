@@ -4,9 +4,8 @@
 // Ported from `flow_list.js` + `flow_columns_ui.js` + `flow_context.js`.
 // Zero hardcoded CJK literals.
 // ============================================================
-import { getJSON, postJSON, putJSON } from '../../lib/api/http';
 import { getFlowHost, type FlowSummary } from '../../lib/flow-filter';
-import { defineSignal, jsonCodec } from '../../lib/xwin';
+import { defineSignal, jsonCodec, type SignalCause, type XSignal } from '../../lib/xwin';
 
 export const HIGHLIGHT_ORDER = ['', 'red', 'yellow', 'green', 'blue', 'teal', 'strike'] as const;
 export type HighlightColor = (typeof HIGHLIGHT_ORDER)[number];
@@ -186,6 +185,7 @@ export function evaluateAutoHighlight(
 
 export async function fetchAutoHighlightConfig(): Promise<AutoHighlightResponse | null> {
   try {
+    const { getJSON } = await import('../../lib/api/http');
     const data = await getJSON<Partial<AutoHighlightResponse>>('/api/autohighlight', {
       cache: 'no-store',
     });
@@ -216,6 +216,7 @@ export async function saveAutoHighlightConfig(
   config: AutoHighlightConfig,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
+    const { putJSON } = await import('../../lib/api/http');
     const res = await putJSON<{ ok?: boolean; error?: string }>('/api/autohighlight', { config });
     if (res?.ok === false) return { ok: false, error: res.error || 'save_failed' };
     return { ok: true };
@@ -229,18 +230,21 @@ export async function saveAutoHighlightConfig(
 // ============================================================
 export async function setFlowsHighlight(ids: readonly string[], value: HighlightColor): Promise<boolean> {
   if (ids.length === 0) return true;
+  const { postJSON } = await import('../../lib/api/http');
   await postJSON('/api/flows/highlight', { ids: Array.from(ids), value });
   return true;
 }
 
 export async function setFlowsRemark(ids: readonly string[], value: string): Promise<boolean> {
   if (ids.length === 0) return true;
+  const { postJSON } = await import('../../lib/api/http');
   await postJSON('/api/flows/remark', { ids: Array.from(ids), value });
   return true;
 }
 
 export async function setFlowsRead(ids: readonly string[], value: boolean): Promise<boolean> {
   if (ids.length === 0) return true;
+  const { postJSON } = await import('../../lib/api/http');
   await postJSON('/api/flows/read', { ids: Array.from(ids), value });
   return true;
 }
@@ -301,7 +305,21 @@ export interface DiffFlowRef {
   reqStartMs: number;
 }
 
-export const diffBaseSignal = defineSignal<DiffFlowRef | null>('qing.diff.base', jsonCodec<DiffFlowRef | null>(null));
+let _diffBaseSignal: XSignal<DiffFlowRef | null> | null = null;
+function getDiffBaseSignal(): XSignal<DiffFlowRef | null> {
+  if (!_diffBaseSignal) {
+    _diffBaseSignal = defineSignal<DiffFlowRef | null>('qing.diff.base', jsonCodec<DiffFlowRef | null>(null));
+  }
+  return _diffBaseSignal;
+}
+
+export const diffBaseSignal: XSignal<DiffFlowRef | null> = {
+  key: 'qing.diff.base',
+  get: () => getDiffBaseSignal().get(),
+  set: (value) => getDiffBaseSignal().set(value),
+  subscribe: (fn: (value: DiffFlowRef | null, cause: SignalCause) => void) =>
+    getDiffBaseSignal().subscribe(fn),
+};
 
 export function buildDiffFlowRef(flow: FlowSummary, batch = ''): DiffFlowRef {
   return {

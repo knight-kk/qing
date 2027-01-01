@@ -17,7 +17,7 @@
 //   5. MCP 10s poll + online client count
 //   6. Sysproxy external takeover / drift alert + SOCKS5/auth mutex helper
 // ============================================================
-import { postJSON, putJSON } from '../../lib/api/http';
+import { getJSON, postJSON, putJSON } from '../../lib/api/http';
 import { t } from '../../lib/i18n.svelte';
 import { shellActivate } from '../../lib/shell';
 import type { ToolEntry, ToolId, ToolRichBadgeMeta, ToolStates } from '../../lib/tool-registry';
@@ -48,20 +48,26 @@ function buildFolderCascadedRuleItems(
   rules: readonly RuleEngineItem[],
   folders: readonly RuleEngineFolder[],
   onToggleRule: (rule: RuleEngineItem, index: number) => void,
+  activeIndex = -1,
 ): ContextMenuItem[] {
   if (!rules.length) {
     return [{ id: `${kind}.empty`, label: t('htmlui.no_rules'), disabled: true }];
   }
   const folderNameById = new Map<string, string>();
   for (const f of folders) {
-    if (f.id) folderNameById.set(f.id, f.name || f.id);
+    if (typeof f === 'string') {
+      if (f) folderNameById.set(f, f);
+    } else if (f.id) {
+      folderNameById.set(f.id, f.name || f.id);
+    }
   }
   const byFolder = new Map<string, Array<{ rule: RuleEngineItem; index: number }>>();
   const rootRules: Array<{ rule: RuleEngineItem; index: number }> = [];
 
   rules.forEach((rule, index) => {
-    const fid = String(rule.folderId || '');
-    if (fid && folderNameById.has(fid)) {
+    const fid = String(rule.folderId || rule.folder || '');
+    if (fid) {
+      if (!folderNameById.has(fid)) folderNameById.set(fid, fid);
       const list = byFolder.get(fid) ?? [];
       list.push({ rule, index });
       byFolder.set(fid, list);
@@ -70,10 +76,13 @@ function buildFolderCascadedRuleItems(
     }
   });
 
+  const isRuleChecked = (rule: RuleEngineItem, index: number): boolean =>
+    kind === 'throttle' ? index === activeIndex : rule.enabled !== false;
+
   const out: ContextMenuItem[] = [];
   for (const [fid, entries] of byFolder.entries()) {
     const fname = folderNameById.get(fid) ?? fid;
-    const anyOn = entries.some((e) => e.rule.enabled !== false);
+    const anyOn = entries.some((e) => isRuleChecked(e.rule, e.index));
     out.push({
       id: `${kind}.folder.${fid}`,
       label: fname,
@@ -81,7 +90,7 @@ function buildFolderCascadedRuleItems(
       submenu: entries.map(({ rule, index }) => ({
         id: `${kind}.rule.${rule.id || index}`,
         label: rule.name || rule.host || rule.urlPattern || rule.pattern || rule.url || t('rule.fallback_n', { n: index + 1 }),
-        checked: rule.enabled !== false,
+        checked: isRuleChecked(rule, index),
         keepOpen: true,
         action: () => onToggleRule(rule, index),
       })),
@@ -91,7 +100,7 @@ function buildFolderCascadedRuleItems(
     out.push({
       id: `${kind}.rule.${rule.id || index}`,
       label: rule.name || rule.host || rule.urlPattern || rule.pattern || rule.url || t('rule.fallback_n', { n: index + 1 }),
-      checked: rule.enabled !== false,
+      checked: isRuleChecked(rule, index),
       keepOpen: true,
       action: () => onToggleRule(rule, index),
     });
@@ -118,21 +127,56 @@ export interface ToolQuickMenuHooks {
 async function toggleSingleRuleOnServer(
   kind: string,
   rule: RuleEngineItem,
+  index: number,
   onDone?: () => void | Promise<void>,
 ): Promise<void> {
-  const next = !(rule.enabled !== false);
   const id = rule.id;
-  if (!id) return;
   if (kind === 'rewrite') {
-    await postJSON('/api/rewrite/toggle', { id, enabled: next });
+    const rules = await getJSON<RuleEngineItem[]>('/api/rules', { cache: 'no-store' });
+    const target = id ? rules.find((x) => x.id === id) : rules[index];
+    if (!target) return;
+    target.enabled = target.enabled === false;
+    await putJSON('/api/rules', rules);
   } else if (kind === 'gateway') {
-    await postJSON('/api/gateway/toggle', { id, enabled: next });
+    const j = await getJSON<{ gateways?: RuleEngineItem[] } & Record<string, unknown>>(
+      '/api/gateway',
+      { cache: 'no-store' },
+    );
+    const list = Array.isArray(j.gateways) ? j.gateways : [];
+    const target = id ? list.find((x) => x.id === id) : list[index];
+    if (!target) return;
+    target.enabled = !target.enabled;
+    await putJSON('/api/gateway', j);
   } else if (kind === 'breakpoint') {
-    await postJSON('/api/breakpoints/toggle', { id, enabled: next });
+    const j = await getJSON<{ items?: RuleEngineItem[] } & Record<string, unknown>>(
+      '/api/breakpoints',
+      { cache: 'no-store' },
+    );
+    const list = Array.isArray(j.items) ? j.items : [];
+    const target = id ? list.find((x) => x.id === id) : list[index];
+    if (!target) return;
+    target.enabled = target.enabled === false;
+    await putJSON('/api/breakpoints', j);
   } else if (kind === 'throttle') {
-    await postJSON('/api/throttle/toggle', { id, enabled: next });
+    const j = await getJSON<{ index?: number; profiles?: RuleEngineItem[] } & Record<string, unknown>>(
+      '/api/throttle',
+      { cache: 'no-store' },
+    );
+    const profiles = Array.isArray(j.profiles) ? j.profiles : [];
+    if (index < 0 || index >= profiles.length) return;
+    j.index = j.index === index ? -1 : index;
+    await putJSON('/api/throttle', j);
   } else if (kind === 'mirror' || kind === 'script') {
-    await postJSON('/api/interceptors/toggle', { kind, id, enabled: next });
+    const j = await getJSON<{ rules?: RuleEngineItem[] } & Record<string, unknown>>(
+      '/api/interceptors',
+      { cache: 'no-store' },
+    );
+    const allRules = Array.isArray(j.rules) ? j.rules : [];
+    const kindRules = allRules.filter((x) => !x.kind || x.kind === kind);
+    const target = id ? allRules.find((x) => x.id === id) : kindRules[index];
+    if (!target) return;
+    target.enabled = target.enabled === false;
+    await putJSON('/api/interceptors', { rules: allRules });
   }
   await onDone?.();
 }
@@ -296,7 +340,7 @@ export async function buildToolQuickMenuItems(
         id: 'upstream.retry',
         label: t('up.retry_now'),
         action: () => {
-          void putJSON('/api/upstream/retry', {}).catch(() => {}).finally(() => hooks.onRefreshStates?.());
+          void postJSON('/api/upstream/retry', {}).catch(() => {}).finally(() => hooks.onRefreshStates?.());
         },
       });
     }
@@ -346,11 +390,12 @@ export async function buildToolQuickMenuItems(
         tool.id,
         data.rules,
         data.folders,
-        (rule) => {
-          void toggleSingleRuleOnServer(tool.id, rule, () => hooks.onRefreshStates?.()).catch((e) => {
+        (rule, index) => {
+          void toggleSingleRuleOnServer(tool.id, rule, index, () => hooks.onRefreshStates?.()).catch((e) => {
             hooks.onNotify?.(e instanceof Error ? e.message : String(e));
           });
         },
+        data.activeIndex ?? -1,
       );
       items.push(...ruleItems);
       items.push({ kind: 'separator' });

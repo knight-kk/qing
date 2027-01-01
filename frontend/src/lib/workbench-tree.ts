@@ -13,7 +13,6 @@
 // `active`, `structOpen`, `open`) and `qing.workbench.meta` (`pin`, `alias`).
 // Zero hardcoded CJK literals.
 // ============================================================
-import { apiUrl, getJSON, putJSON } from './api/http';
 import {
   filterFlows,
   getFlowAppKey,
@@ -206,7 +205,7 @@ export interface TreeDomainItem {
 export interface TreeBookmarkItem {
   domain: string;
   count: number;
-  folderId: string;
+  folderId?: string;
 }
 
 export interface TreeStructNode {
@@ -544,7 +543,7 @@ export function toggleFavoriteFlow(
       : { id, url: '', host: '', method: '', at: Date.now() };
     favFolders = state.favFolders.map((fo) => {
       if (fo.id !== targetFolderId) return fo;
-      return { ...fo, open: true, items: [newItem, ...fo.items.filter((it) => it.id !== id)] };
+      return { ...fo, open: true, items: [...fo.items.filter((it) => it.id !== id), newItem] };
     });
   }
   return syncDerivedIds({ ...state, favFolders });
@@ -801,6 +800,7 @@ export async function fetchDeviceAliases(): Promise<{
   ids: Record<string, string>;
 }> {
   try {
+    const { getJSON } = await import('./api/http');
     const list = await getJSON<DeviceInfo[]>('/api/devices', { cache: 'no-store' });
     const aliases: Record<string, string> = {};
     const ids: Record<string, string> = {};
@@ -819,6 +819,7 @@ export async function fetchDeviceAliases(): Promise<{
 export async function updateDeviceAliasOnServer(id: string, name: string): Promise<boolean> {
   if (!id) return false;
   try {
+    const { putJSON } = await import('./api/http');
     await putJSON('/api/devices', { id, name: name.trim() });
     return true;
   } catch {
@@ -834,6 +835,7 @@ export interface AppMetaPayload {
 
 export async function fetchAppMeta(): Promise<AppMetaPayload | null> {
   try {
+    const { getJSON } = await import('./api/http');
     const d = await getJSON<{ apps?: Record<string, string>; icons?: string[]; rev?: number }>(
       '/api/appmeta',
       { cache: 'no-store' },
@@ -851,12 +853,17 @@ export async function fetchAppMeta(): Promise<AppMetaPayload | null> {
 
 export function getAppIconUrl(value: string, isPkg: boolean, rev = 0): string {
   const q = isPkg ? `pkg=${encodeURIComponent(value)}` : `name=${encodeURIComponent(value)}`;
-  return apiUrl(`/api/appicon?${q}${rev > 0 ? `&_v=${rev}` : ''}`);
+  const path = `/api/appicon?${q}${rev > 0 ? `&_v=${rev}` : ''}`;
+  if (typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:')) {
+    return `${location.origin}${path}`;
+  }
+  return `http://127.0.0.1:9001${path}`;
 }
 
 export async function fetchAppPath(name: string): Promise<string> {
   if (!name) return '';
   try {
+    const { getJSON } = await import('./api/http');
     const d = await getJSON<{ path?: string }>(`/api/apppath?name=${encodeURIComponent(name)}`, {
       cache: 'no-store',
     });
@@ -1079,9 +1086,6 @@ export function buildWorkbenchTree(
   const bookmarkDomains: TreeBookmarkItem[] = persisted.bookmarkedDomains.map((d) => ({
     domain: d,
     count: bmDomainCounts.get(d) ?? 0,
-    folderId:
-      persisted.bmFolders.find((fo) => fo.items.some((it) => it.domain === d))?.id ??
-      BM_ROOT_FOLDER_ID,
   }));
 
   const devices = sortByPinCountLabel(
@@ -1089,7 +1093,7 @@ export function buildWorkbenchTree(
       key,
       label: resolveDeviceLabel(key, serverAliases, persisted.meta.alias),
       count,
-      pinned: pinnedDevices.has(key),
+      ...(pinnedDevices.has(key) ? { pinned: true } : {}),
     })),
     (item) => item.label,
   );
@@ -1110,8 +1114,8 @@ export function buildWorkbenchTree(
         key,
         label,
         count: info.count,
-        pinned: pinnedApps.has(key),
-        isPkg: info.isPkg,
+        ...(pinnedApps.has(key) ? { pinned: true } : {}),
+        ...(info.isPkg ? { isPkg: true } : {}),
       };
     }),
     (item) => item.label,
@@ -1121,7 +1125,7 @@ export function buildWorkbenchTree(
     Array.from(domainCounts.entries()).map(([host, count]) => ({
       host,
       count,
-      pinned: pinnedDomains.has(host),
+      ...(pinnedDomains.has(host) ? { pinned: true } : {}),
     })),
     (item) => item.host,
   );

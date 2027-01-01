@@ -1,6 +1,4 @@
 <script lang="ts">
-  // Tabs bar + structured filter pills (protocol, content-type, status, saved presets)
-  // + keyword search + removable active filter chips + clear-all (Spec #1 / Ticket #4).
   import {
     CONTENT_TYPE_FILTERS,
     PROTOCOL_FILTERS,
@@ -14,8 +12,21 @@
     type StatusFilter,
   } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
+  import { showContextMenu, type ContextMenuItem } from '../../lib/ui/context-menu-types';
   import Icon from '../../lib/ui/Icon.svelte';
   import Qsel, { type QselOption } from '../../lib/ui/Qsel.svelte';
+
+  export interface DynamicTabItem {
+    key: string;
+    kind: 'debug' | 'favorites' | 'fav-folder' | 'history' | 'file' | 'rest' | 'ws';
+    label: string;
+    count?: number;
+    closable?: boolean;
+    loading?: boolean;
+    missing?: boolean;
+    error?: string;
+    path?: string;
+  }
 
   interface Props {
     filter: FlowFilterState;
@@ -24,7 +35,20 @@
     chips: FilterChip[];
     presets: SavedFilterPreset[];
     capturing: boolean;
+    dynamicTabs?: readonly DynamicTabItem[];
+    activeTabKey?: string;
+    structuredOpen?: boolean;
+    structuredActiveCount?: number;
+    searchProgressText?: string;
+    searchProgressError?: boolean;
     onTabChange: (tab: FlowTab) => void;
+    onSelectTabKey?: (key: string) => void;
+    onCloseTab?: (key: string) => void;
+    onCloseTabsBatch?: (keys: string[]) => void;
+    onReorderTabs?: (srcKey: string, dstKey: string) => void;
+    onSaveTabHar?: (key: string) => void;
+    onClearLive?: () => void;
+    onOpenMergeHar?: (key: string) => void;
     onToggleProtocol: (p: ProtocolFilter) => void;
     onToggleContentType: (c: ContentTypeFilter) => void;
     onToggleStatus: (s: StatusFilter) => void;
@@ -33,6 +57,11 @@
     onClearAll: () => void;
     onApplyPreset: (presetId: string) => void;
     onSavePreset: (name: string) => void;
+    onDeletePreset?: (presetId: string) => void;
+    onToggleStructuredSearch?: () => void;
+    onImportFile?: () => void;
+    onExportAll?: () => void;
+    onOpenAutoHighlight?: () => void;
   }
 
   let {
@@ -42,7 +71,20 @@
     chips,
     presets,
     capturing,
+    dynamicTabs = [],
+    activeTabKey,
+    structuredOpen = false,
+    structuredActiveCount = 0,
+    searchProgressText = '',
+    searchProgressError = false,
     onTabChange,
+    onSelectTabKey,
+    onCloseTab,
+    onCloseTabsBatch,
+    onReorderTabs,
+    onSaveTabHar,
+    onClearLive,
+    onOpenMergeHar,
     onToggleProtocol,
     onToggleContentType,
     onToggleStatus,
@@ -51,12 +93,39 @@
     onClearAll,
     onApplyPreset,
     onSavePreset,
+    onDeletePreset,
+    onToggleStructuredSearch,
+    onImportFile,
+    onExportAll,
+    onOpenAutoHighlight,
   }: Props = $props();
 
   let activeFacetPanel = $state<'none' | 'protocol' | 'contentType' | 'status'>('none');
   let savingPreset = $state(false);
   let presetName = $state('');
   let selectedPresetId = $state('');
+  let tabListEl: HTMLDivElement | null = $state(null);
+  let draggingTabKey = $state<string | null>(null);
+  let hasRightOverflow = $state(false);
+
+  let effectiveTabKey = $derived(activeTabKey || filter.tab);
+
+  let allTabs = $derived<DynamicTabItem[]>([
+    {
+      key: 'debug',
+      kind: 'debug',
+      label: t('fv.debug_tab', { n: debugCount }),
+      closable: false,
+    },
+    {
+      key: 'favorites',
+      kind: 'favorites',
+      label: t('fx.my_favorites'),
+      count: favoritesCount,
+      closable: false,
+    },
+    ...dynamicTabs,
+  ]);
 
   let presetOptions = $derived<QselOption[]>([
     { value: '', text: t('ms.saved_cond') },
@@ -79,49 +148,255 @@
     selectedPresetId = id;
     if (id) {
       onApplyPreset(id);
-      selectedPresetId = '';
     }
+  }
+
+  function selectTab(key: string): void {
+    if (onSelectTabKey) {
+      onSelectTabKey(key);
+    } else if (key === 'debug' || key === 'favorites') {
+      onTabChange(key);
+    }
+  }
+
+  function syncTabOverflow(): void {
+    if (!tabListEl) {
+      hasRightOverflow = false;
+      return;
+    }
+    hasRightOverflow = tabListEl.scrollLeft + tabListEl.clientWidth < tabListEl.scrollWidth - 4;
+  }
+
+  $effect(() => {
+    void allTabs.length;
+    queueMicrotask(syncTabOverflow);
+  });
+
+  function onTabWheel(ev: WheelEvent): void {
+    if (!tabListEl) return;
+    if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+      tabListEl.scrollLeft += ev.deltaY;
+      syncTabOverflow();
+    }
+  }
+
+  function openTabContextMenu(ev: MouseEvent, tab: DynamicTabItem): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const closableKeys = allTabs.filter((x) => x.closable).map((x) => x.key);
+    const idx = allTabs.findIndex((x) => x.key === tab.key);
+    const leftClosable = allTabs.slice(0, idx).filter((x) => x.closable).map((x) => x.key);
+    const rightClosable = allTabs.slice(idx + 1).filter((x) => x.closable).map((x) => x.key);
+    const otherClosable = allTabs.filter((x) => x.closable && x.key !== tab.key).map((x) => x.key);
+    const fileTabsCount = allTabs.filter((x) => x.kind === 'file').length;
+
+    const items: ContextMenuItem[] = [];
+    if (tab.kind === 'debug') {
+      items.push({
+        id: 'tab-save-har',
+        label: t('tse.save_all_har', { n: debugCount }),
+        disabled: debugCount === 0,
+        action: () => onSaveTabHar?.(tab.key),
+      });
+      if (onClearLive) {
+        items.push({
+          id: 'tab-clear-live',
+          label: t('tse.clear'),
+          disabled: debugCount === 0,
+          danger: true,
+          action: () => onClearLive(),
+        });
+      }
+      items.push({ kind: 'separator' });
+    } else if (tab.kind === 'file' || tab.kind === 'history') {
+      items.push({
+        id: 'tab-save-har',
+        label: t('tse.save_all_har', { n: tab.count ?? 0 }),
+        action: () => onSaveTabHar?.(tab.key),
+      });
+      if (fileTabsCount > 1 && onOpenMergeHar) {
+        items.push({
+          id: 'tab-merge-har',
+          label: t('tse.merge_har'),
+          action: () => onOpenMergeHar(tab.key),
+        });
+      }
+      items.push({ kind: 'separator' });
+    }
+
+    if (tab.closable) {
+      items.push({
+        id: 'tab-close-one',
+        label: t('common.close'),
+        action: () => onCloseTab?.(tab.key),
+      });
+    }
+    items.push(
+      {
+        id: 'tab-close-others',
+        label: t('tab.close_other'),
+        disabled: otherClosable.length === 0,
+        action: () => onCloseTabsBatch?.(otherClosable),
+      },
+      {
+        id: 'tab-close-left',
+        label: t('tab.close_left'),
+        disabled: leftClosable.length === 0,
+        action: () => onCloseTabsBatch?.(leftClosable),
+      },
+      {
+        id: 'tab-close-right',
+        label: t('tab.close_right'),
+        disabled: rightClosable.length === 0,
+        action: () => onCloseTabsBatch?.(rightClosable),
+      },
+      {
+        id: 'tab-close-all',
+        label: t('tab.close_all'),
+        disabled: closableKeys.length === 0,
+        action: () => onCloseTabsBatch?.(closableKeys),
+      },
+    );
+
+    showContextMenu(ev.clientX, ev.clientY, items, { minWidth: 180 });
   }
 </script>
 
 <div class="wb-ftb" data-testid="wb-flow-tabs">
-  <!-- Row 1: Tabs (debug / favorites) + live indicator -->
+  <!-- Row 1: Dynamic Tabs (debug / favorites / history / file / custom fav) + actions + live badge -->
   <div class="wb-ftb-tabs">
-    <div class="wb-ftb-tab-list" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        class="wb-tab"
-        class:wb-tab-active={filter.tab === 'debug'}
-        data-testid="wb-tab-debug"
-        aria-selected={filter.tab === 'debug'}
-        onclick={() => onTabChange('debug')}
-      >
-        <span class="wb-tabular">{t('fv.debug_tab', { n: debugCount })}</span>
-      </button>
-
-      <button
-        type="button"
-        role="tab"
-        class="wb-tab"
-        class:wb-tab-active={filter.tab === 'favorites'}
-        data-testid="wb-tab-favorites"
-        aria-selected={filter.tab === 'favorites'}
-        onclick={() => onTabChange('favorites')}
-      >
-        <Icon name="ui_star_fill" />
-        <span>{t('fx.my_favorites')}</span>
-        <span class="wb-tab-count wb-tabular">({favoritesCount})</span>
-      </button>
+    <div
+      class="wb-ftb-tab-list"
+      class:wb-ftb-fade-right={hasRightOverflow}
+      role="tablist"
+      bind:this={tabListEl}
+      onwheel={onTabWheel}
+      onscroll={syncTabOverflow}
+    >
+      {#each allTabs as tab (tab.key)}
+        {@const active = effectiveTabKey === tab.key}
+        {@const testid =
+          tab.key === 'debug'
+            ? 'wb-tab-debug'
+            : tab.key === 'favorites'
+              ? 'wb-tab-favorites'
+              : `wb-tab-dyn-${tab.key}`}
+        <div
+          class="wb-tab-wrap"
+          draggable={Boolean(tab.closable)}
+          ondragstart={(e) => {
+            if (!tab.closable) return;
+            draggingTabKey = tab.key;
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+          }}
+          ondragover={(e) => {
+            if (draggingTabKey && tab.closable && draggingTabKey !== tab.key) {
+              e.preventDefault();
+            }
+          }}
+          ondrop={(e) => {
+            if (draggingTabKey && tab.closable && draggingTabKey !== tab.key) {
+              e.preventDefault();
+              onReorderTabs?.(draggingTabKey, tab.key);
+            }
+            draggingTabKey = null;
+          }}
+          ondragend={() => (draggingTabKey = null)}
+          role="presentation"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="wb-tab"
+            class:wb-tab-active={active}
+            data-testid={testid}
+            data-tab-key={tab.key}
+            aria-selected={active}
+            data-tip={tab.path || undefined}
+            onclick={() => selectTab(tab.key)}
+            onauxclick={(e) => {
+              if (e.button === 1 && tab.closable) {
+                e.preventDefault();
+                onCloseTab?.(tab.key);
+              }
+            }}
+            oncontextmenu={(e) => openTabContextMenu(e, tab)}
+          >
+            {#if tab.kind === 'favorites' || tab.kind === 'fav-folder'}
+              <Icon name="ui_star_fill" size={12} />
+            {:else if tab.kind === 'file'}
+              <Icon name="ic_tab_file" size={12} />
+            {:else if tab.kind === 'history'}
+              <Icon name="ic_tab_history" size={12} />
+            {/if}
+            <span class="wb-tab-label wb-tabular">{tab.label}</span>
+            {#if tab.count !== undefined && tab.kind !== 'debug'}
+              <span class="wb-tab-count wb-tabular">({tab.count})</span>
+            {/if}
+          </button>
+          {#if tab.closable}
+            <button
+              type="button"
+              class="wb-tab-close"
+              data-testid={`wb-tab-close-${tab.key}`}
+              aria-label={t('common.close')}
+              onclick={(e) => {
+                e.stopPropagation();
+                onCloseTab?.(tab.key);
+              }}
+            >
+              <Icon name="ic_close" size={10} />
+            </button>
+          {/if}
+        </div>
+      {/each}
     </div>
 
-    <span class="wb-live-badge wb-mono" data-capturing={capturing ? '1' : '0'}>
-      <span class="wb-live-dot" class:wb-live-dot-on={capturing} aria-hidden="true"></span>
-      <span>{capturing ? t('cap.listening') : t('cap.paused')}</span>
-    </span>
+    <div class="wb-ftb-right">
+      {#if onImportFile}
+        <button
+          type="button"
+          class="wb-mini-action"
+          data-testid="wb-import-btn"
+          data-tip={t('htmlui.import_ctrl_i')}
+          aria-label={t('htmlui.import_ctrl_i')}
+          onclick={onImportFile}
+        >
+          <Icon name="ic_action_import" size={13} />
+        </button>
+      {/if}
+      {#if onExportAll}
+        <button
+          type="button"
+          class="wb-mini-action"
+          data-testid="wb-export-btn"
+          data-tip={t('htmlui.export_ctrl_e')}
+          aria-label={t('htmlui.export_ctrl_e')}
+          onclick={onExportAll}
+        >
+          <Icon name="ic_action_export" size={13} />
+        </button>
+      {/if}
+      {#if onOpenAutoHighlight}
+        <button
+          type="button"
+          class="wb-mini-action"
+          data-testid="wb-autohl-btn"
+          data-tip={t('htmlui.ah_config_title')}
+          aria-label={t('htmlui.ah_config_title')}
+          onclick={onOpenAutoHighlight}
+        >
+          <Icon name="ic_action_tune" size={13} />
+        </button>
+      {/if}
+      <span class="wb-live-badge wb-mono" data-capturing={capturing ? '1' : '0'}>
+        <span class="wb-live-dot" class:wb-live-dot-on={capturing} aria-hidden="true"></span>
+        <span>{capturing ? t('cap.listening') : t('cap.paused')}</span>
+      </span>
+    </div>
   </div>
 
-  <!-- Row 2: Keyword search + Structured Filter Triggers + Saved Presets -->
+  <!-- Row 2: Keyword search + Structured Filter Triggers + Advanced Search Toggle + Saved Presets -->
   <div class="wb-ftb-bar">
     <div class="wb-search-box">
       <Icon name="ui_search" />
@@ -180,6 +455,33 @@
       </button>
     </div>
 
+    {#if onToggleStructuredSearch}
+      <button
+        type="button"
+        class="wb-pill-btn"
+        class:wb-pill-btn-on={structuredOpen || structuredActiveCount > 0}
+        data-testid="wb-ss-toggle"
+        aria-expanded={structuredOpen}
+        onclick={onToggleStructuredSearch}
+      >
+        <Icon name="ic_action_dig" size={12} />
+        <span>{t('common.search')}</span>
+        {#if structuredActiveCount > 0}
+          <span class="wb-pill-count wb-tabular">{structuredActiveCount}</span>
+        {/if}
+      </button>
+    {/if}
+
+    {#if searchProgressText}
+      <span
+        class="wb-stfind wb-mono"
+        class:wb-stfind-err={searchProgressError}
+        data-testid="wb-stfind-inline"
+      >
+        {searchProgressText}
+      </span>
+    {/if}
+
     <div class="wb-preset-controls">
       <div class="wb-preset-sel">
         <Qsel
@@ -190,6 +492,22 @@
           onchange={handlePresetSelect}
         />
       </div>
+
+      {#if selectedPresetId && onDeletePreset}
+        <button
+          type="button"
+          class="wb-mini-action wb-mini-danger"
+          data-testid="wb-preset-delete"
+          data-tip={t('common.delete')}
+          aria-label={t('common.delete')}
+          onclick={() => {
+            onDeletePreset(selectedPresetId);
+            selectedPresetId = '';
+          }}
+        >
+          <Icon name="ic_action_delete" size={12} />
+        </button>
+      {/if}
 
       {#if savingPreset}
         <form
@@ -341,6 +659,25 @@
     display: flex;
     align-items: flex-end;
     gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .wb-ftb-tab-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .wb-ftb-fade-right {
+    mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+  }
+
+  .wb-tab-wrap {
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+    flex-shrink: 0;
   }
 
   .wb-tab {
@@ -348,7 +685,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 6px 12px;
+    padding: 6px 10px;
     border: 0;
     border-top: 2px solid transparent;
     border-radius: var(--wb-r-sm) var(--wb-r-sm) 0 0;
@@ -358,16 +695,24 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+    max-width: 190px;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
       color var(--wb-dur-state) var(--wb-ease-state),
       border-top-color var(--wb-dur-state) var(--wb-ease-state);
   }
 
+  .wb-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .wb-tab :global(svg) {
     width: 12px;
     height: 12px;
     color: var(--wb-warning);
+    flex-shrink: 0;
   }
 
   .wb-tab:hover {
@@ -389,6 +734,28 @@
       inset -1px 0 0 var(--wb-outline-variant);
   }
 
+  .wb-tab-close {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: -4px;
+    margin-right: 4px;
+    border: 0;
+    border-radius: var(--wb-r-full);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    cursor: pointer;
+    opacity: 0.7;
+  }
+
+  .wb-tab-close:hover {
+    opacity: 1;
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
   .wb-tab-count {
     font-family: var(--wb-font-mono);
     font-variant-numeric: tabular-nums;
@@ -401,12 +768,41 @@
     font-weight: 600;
   }
 
-  .wb-live-badge {
+  .wb-ftb-right {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     align-self: center;
     margin-bottom: 4px;
+    flex-shrink: 0;
+  }
+
+  .wb-mini-action {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--wb-outline-variant);
+    border-radius: var(--wb-r-xs);
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface-variant);
+    cursor: pointer;
+  }
+
+  .wb-mini-action:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-mini-danger:hover {
+    color: var(--wb-error);
+  }
+
+  .wb-live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     padding: 2px 8px;
     border-radius: var(--wb-r-full);
     background: var(--wb-surface-container);
@@ -441,9 +837,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex: 1 1 180px;
-    min-width: 140px;
-    max-width: 300px;
+    flex: 1 1 170px;
+    min-width: 130px;
+    max-width: 280px;
     height: 28px;
     padding: 0 9px;
     border-radius: var(--wb-r-sm);
@@ -554,6 +950,16 @@
     line-height: 1;
     font-family: var(--wb-font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  .wb-stfind {
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-on-surface-variant);
+    white-space: nowrap;
+  }
+
+  .wb-stfind-err {
+    color: var(--wb-error);
   }
 
   .wb-preset-controls {

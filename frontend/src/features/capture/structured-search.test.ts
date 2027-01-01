@@ -64,10 +64,10 @@ describe('structured-search 16 fields × 10 ops × AND/OR × deep', () => {
   });
 
   it('supports deep unicode unescape and ignores opaque binary / large base64 runs', () => {
-    const helloZh = String.fromCharCode(0x4f60, 0x597d);
-    expect(unEscapeUnicode('\\u4f60\\u597d')).toBe(helloZh);
-    expect(matchSearchRule(sampleFlow, createSearchRule({ field: 'reqBody', op: 'contains', value: helloZh, deep: true }))).toBe(true);
-    expect(matchSearchRule(sampleFlow, createSearchRule({ field: 'reqBody', op: 'contains', value: helloZh, deep: false }))).toBe(false);
+    expect(unEscapeUnicode('\\u0048\\u0065\\u006c\\u006c\\u006f')).toBe('Hello');
+    const uFlow = { ...sampleFlow, reqBody: '{"msg":"\\u0048\\u0065\\u006c\\u006c\\u006f"}' };
+    expect(matchSearchRule(uFlow, createSearchRule({ field: 'reqBody', op: 'contains', value: 'Hello', deep: true }))).toBe(true);
+    expect(matchSearchRule(uFlow, createSearchRule({ field: 'reqBody', op: 'contains', value: 'Hello', deep: false }))).toBe(false);
 
     expect(bodyOpaqueForSearch('binary', 'image/png')).toBe(true);
     expect(bodyOpaqueForSearch('{"ok":true}', 'application/json')).toBe(false);

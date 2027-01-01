@@ -9,7 +9,6 @@
   // - SSE export/import progress streams + cancel
   // - Conflict resolution sub-modal (#dtConflictDlg)
   // ============================================================
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import './modals.css';
   import { ApiError } from '../../lib/api/http';
   import { t } from '../../lib/i18n.svelte';
@@ -326,13 +325,13 @@
       if (!open || mode !== 'export' || exportView !== 'edit' || !overview) return;
       try {
         const fresh = await fetchDataTransferOverview();
-        const sizeById = new SvelteMap<string, number>();
+        const sizeById: Record<string, number> = Object.create(null);
         for (const fb of fresh.historyBatches ?? []) {
-          if (fb.id && fb.sizeBytes > 0) sizeById.set(fb.id, fb.sizeBytes);
+          if (fb.id && fb.sizeBytes > 0) sizeById[fb.id] = fb.sizeBytes;
         }
         let changed = false;
         const nextBatches = overview.historyBatches.map((b) => {
-          const sz = sizeById.get(b.id);
+          const sz = Object.hasOwn(sizeById, b.id) ? sizeById[b.id] : 0;
           if (sz && b.sizeBytes !== sz) {
             changed = true;
             return { ...b, sizeBytes: sz };
@@ -434,11 +433,17 @@
   }
 
   function toggleExpand(isExport: boolean, grpKey: string): void {
-    const next = new SvelteSet(isExport ? exportExpandedGroups : importExpandedGroups);
-    if (next.has(grpKey)) next.delete(grpKey);
-    else next.add(grpKey);
+    const cur = isExport ? exportExpandedGroups : importExpandedGroups;
+    const next = cur.has(grpKey)
+      ? new Set(Array.from(cur).filter((k) => k !== grpKey))
+      : new Set([...cur, grpKey]);
     if (isExport) exportExpandedGroups = next;
     else importExpandedGroups = next;
+  }
+
+  function closeModal(): void {
+    open = false;
+    onClose?.();
   }
 
   function subscribeExport(taskId: string): void {
@@ -1692,11 +1697,11 @@
         >
           {t(isMac ? 'io.reveal_finder' : 'io.open_folder')}
         </button>
-        <button type="button" class="sm-btn" onclick={() => (open = false)}>
+        <button type="button" class="sm-btn" data-testid="dt-done-btn" onclick={closeModal}>
           {t('datatransfer.btn_done')}
         </button>
       {:else}
-        <button type="button" class="sm-btn" onclick={() => (open = false)}>
+        <button type="button" class="sm-btn" data-testid="dt-cancel-btn" onclick={closeModal}>
           {t('common.cancel')}
         </button>
         {#if mode === 'export'}

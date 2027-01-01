@@ -310,6 +310,30 @@ export function classifyContentType(flow: FlowSummary): ContentTypeFilter {
   return 'Other';
 }
 
+export function getHeaderValue(
+  headers: ReadonlyArray<readonly [string, string]> | undefined,
+  name: string,
+): string {
+  if (!headers || headers.length === 0) return '';
+  const target = name.toLowerCase();
+  for (let i = 0; i < headers.length; i++) {
+    const h = headers[i];
+    if (h && h.length >= 2 && String(h[0]).toLowerCase() === target) {
+      return String(h[1] ?? '');
+    }
+  }
+  return '';
+}
+
+export function flowURL(f: FlowSummary): string {
+  if (f.url) return f.url;
+  const scheme = f.scheme || 'https';
+  const host = f.host || '';
+  const path = f.path || '';
+  if (!host && !path) return '';
+  return `${scheme}://${host}${path}`;
+}
+
 export function matchesStatus(flow: FlowSummary, status: StatusFilter): boolean {
   const code = flow.statusCode || 0;
   switch (status) {

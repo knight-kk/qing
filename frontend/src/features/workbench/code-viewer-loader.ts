@@ -18,6 +18,7 @@ export interface CodeViewerController {
   setLanguage(nextLang: CodeLanguage, docForCheck?: string): Promise<void>;
   setWordWrap(enabled: boolean): void;
   openFind(): void;
+  getSelectionText(): string;
   destroy(): void;
 }
 
@@ -77,8 +78,70 @@ export function hasGiantLine(text: string, limit = GIANT_LINE_LIMIT): boolean {
   return false;
 }
 
-function loadLanguageExtension(lang: CodeLanguage): Promise<LangExtension> {
+function buildHttpRawExtension(core: CoreBundle): LangExtension {
+  const { view, state } = core;
+  const startDeco = view.Decoration.mark({ class: 'cm-http-start' });
+  const hdrNameDeco = view.Decoration.mark({ class: 'cm-http-hdr-name' });
+  const hdrSepDeco = view.Decoration.mark({ class: 'cm-http-hdr-sep' });
+  const hdrValDeco = view.Decoration.mark({ class: 'cm-http-hdr-val' });
+
+  const decorate = (ev: import('@codemirror/view').EditorView) => {
+    const builder = new state.RangeSetBuilder<import('@codemirror/view').Decoration>();
+    const doc = ev.state.doc;
+    let inHeaders = true;
+    const maxLines = Math.min(doc.lines, 400);
+    for (let ln = 1; ln <= maxLines; ln++) {
+      const line = doc.line(ln);
+      if (ln === 1) {
+        if (line.length > 0) builder.add(line.from, line.to, startDeco);
+        continue;
+      }
+      if (!inHeaders) break;
+      if (line.text.trim() === '') {
+        inHeaders = false;
+        continue;
+      }
+      const colon = line.text.indexOf(':');
+      if (colon > 0) {
+        builder.add(line.from, line.from + colon, hdrNameDeco);
+        builder.add(line.from + colon, line.from + colon + 1, hdrSepDeco);
+        if (colon + 1 < line.length) {
+          builder.add(line.from + colon + 1, line.to, hdrValDeco);
+        }
+      }
+    }
+    return builder.finish();
+  };
+
+  return [
+    view.ViewPlugin.fromClass(
+      class {
+        decorations;
+        constructor(ev: import('@codemirror/view').EditorView) {
+          this.decorations = decorate(ev);
+        }
+        update(upd: import('@codemirror/view').ViewUpdate) {
+          if (upd.docChanged || upd.viewportChanged) {
+            this.decorations = decorate(upd.view);
+          }
+        }
+      },
+      { decorations: (v) => v.decorations },
+    ),
+    view.EditorView.baseTheme({
+      '.cm-http-start': { color: 'var(--hl-keyword, var(--wb-primary))', fontWeight: '600' },
+      '.cm-http-hdr-name': { color: 'var(--hl-attr, var(--wb-primary))' },
+      '.cm-http-hdr-sep': { color: 'var(--hl-punctuation, var(--wb-on-surface-variant))' },
+      '.cm-http-hdr-val': { color: 'var(--hl-string, var(--wb-on-surface))' },
+    }),
+  ];
+}
+
+function loadLanguageExtension(lang: CodeLanguage, core?: CoreBundle): Promise<LangExtension> {
   if (lang === 'text') return Promise.resolve([]);
+  if (lang === 'http-raw') {
+    return core ? Promise.resolve(buildHttpRawExtension(core)) : Promise.resolve([]);
+  }
   const existing = langCache.get(lang);
   if (existing) return existing;
 
@@ -263,7 +326,7 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
   });
 
   const safeLang = hasGiantLine(opts.doc) ? 'text' : opts.lang;
-  const initialLangExt = await loadLanguageExtension(safeLang);
+  const initialLangExt = await loadLanguageExtension(safeLang, core);
 
   const editorState = state.EditorState.create({
     doc: opts.doc,
@@ -310,7 +373,7 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
       const target: CodeLanguage = hasGiantLine(docText) ? 'text' : nextLang;
       const seq = ++langSeq;
       if (target === currentLang) return;
-      const ext = await loadLanguageExtension(target);
+      const ext = await loadLanguageExtension(target, core);
       if (destroyed || seq !== langSeq) return;
       currentLang = target;
       editorView.dispatch({
@@ -326,6 +389,12 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
     openFind() {
       if (destroyed) return;
       search.openSearchPanel(editorView);
+    },
+    getSelectionText() {
+      if (destroyed) return '';
+      const sel = editorView.state.selection.main;
+      if (sel.empty) return '';
+      return editorView.state.sliceDoc(sel.from, sel.to);
     },
     destroy() {
       if (destroyed) return;

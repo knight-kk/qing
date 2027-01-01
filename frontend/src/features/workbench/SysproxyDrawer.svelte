@@ -70,6 +70,9 @@
   let sysProxyRule = $derived(config?.sysProxyRule ?? 1);
   let sysProxyAuto = $derived(config?.sysProxyAuto ?? false);
   let sysProxyLoopback = $derived(config?.sysProxyLoopback ?? true);
+  let socks5AuthBlocked = $derived(Boolean(config?.proxyAuthEnabled));
+  let sysproxyDrift = $derived(Boolean(config?.systemProxyDrift));
+  let sysproxyExternal = $derived(Boolean(config?.systemProxyExternal));
 
   const splitterHandlers = createSplitterHandlers({
     axis: 'x',
@@ -268,6 +271,42 @@
     <!-- Drawer Body -->
     <div class="wb-drawer-body">
       <div class="wb-drawer-stack">
+        {#if sysproxyExternal || sysproxyDrift}
+          <section
+            class="wb-alert-card"
+            data-testid="wb-sysproxy-drift-alert"
+            data-external={sysproxyExternal ? '1' : '0'}
+            data-drift={sysproxyDrift ? '1' : '0'}
+            role="status"
+          >
+            <div class="wb-alert-text">
+              {t('cap.sysproxy_external_hint', { addr: config?.systemProxyServer || '-' })}
+            </div>
+            <div class="wb-alert-actions">
+              <button
+                type="button"
+                class="wb-alert-btn"
+                data-testid="wb-sysproxy-drift-reset"
+                disabled={busy}
+                onclick={() => void handleReset()}
+              >
+                {t('menu.proxy.reset_direct')}
+              </button>
+              {#if !sysproxyActive}
+                <button
+                  type="button"
+                  class="wb-alert-btn wb-alert-btn-primary"
+                  data-testid="wb-sysproxy-drift-restore"
+                  disabled={busy}
+                  onclick={() => void onToggleSysproxy()}
+                >
+                  {t('rule.enable')}
+                </button>
+              {/if}
+            </div>
+          </section>
+        {/if}
+
         <!-- Proxy Protocol Switch -->
         <section class="wb-card">
           <div class="wb-card-head">
@@ -293,11 +332,18 @@
               class:wb-seg-btn-active={proxyType === 'socks5'}
               data-testid="wb-sysproxy-proto-socks5"
               aria-pressed={proxyType === 'socks5'}
+              disabled={socks5AuthBlocked && proxyType !== 'socks5'}
+              data-tip={socks5AuthBlocked ? t('fcp.socks_auth_dis') : undefined}
               onclick={() => void patchConfig({ proxyType: 'socks5' })}
             >
               {t('menu.proxy.socks')}
             </button>
           </div>
+          {#if socks5AuthBlocked}
+            <p class="wb-mutex-hint" data-testid="wb-sysproxy-socks-mutex">
+              {t('fcp.socks_auth_dis')}
+            </p>
+          {/if}
         </section>
 
         <!-- Proxy Rule & Options -->
@@ -901,5 +947,58 @@
   .wb-link-btn :global(svg) {
     width: 13px;
     height: 13px;
+  }
+
+  .wb-alert-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--wb-r-md);
+    background: var(--wb-warning-container);
+    border: 1px solid color-mix(in srgb, var(--wb-warning) 36%, transparent);
+    color: var(--wb-on-warning-container);
+    font-size: var(--wb-fs-xs);
+    line-height: 1.45;
+  }
+
+  .wb-alert-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wb-alert-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--wb-r-xs);
+    border: 1px solid color-mix(in srgb, var(--wb-warning) 42%, transparent);
+    background: var(--wb-surface-container-lowest);
+    color: var(--wb-on-surface);
+    font-size: var(--wb-fs-xs);
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .wb-alert-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .wb-alert-btn-primary {
+    background: var(--wb-primary);
+    border-color: var(--wb-primary);
+    color: var(--wb-on-primary);
+  }
+
+  .wb-mutex-hint {
+    margin: 0;
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-warning);
+  }
+
+  .wb-seg-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
   }
 </style>

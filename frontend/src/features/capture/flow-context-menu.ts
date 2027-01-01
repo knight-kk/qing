@@ -175,13 +175,13 @@ export function replayFlowsQuick(flows: readonly FlowSummary[], count: number): 
   })();
 }
 
-function sendPrefill(kind: string, value: string | Record<string, unknown>, winFn: OpenWindowName): void {
+function sendPrefill(kind: string, value: string | Record<string, unknown>, winFn: OpenWindowName, id?: string): void {
   const payload =
     typeof value === 'object'
       ? { kind, ts: Date.now(), ...value }
       : { kind, value: String(value), ts: Date.now() };
   prefillSignal.set(payload);
-  void openNativeWindow(winFn, undefined, {
+  void openNativeWindow(winFn, id, {
     onUnavailable: () => toast(t('qsc.no_standalone_win', { kind })),
   });
 }
@@ -326,12 +326,14 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
   // View submenu
   const viewSub: ContextMenuItem[] = [
     {
+      testId: 'ctx-view-url',
       label: 'URL',
       shortcut: 'Ctrl+U',
       disabled: !flowURL(primary),
       action: () => deps.onOpenUrlView(primary),
     },
     {
+      testId: 'ctx-view-codegen',
       label: t('fx.codegen'),
       shortcut: 'Alt+S',
       action: () => deps.onOpenCodeGen(primary),
@@ -449,17 +451,18 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     { kind: 'separator' },
     {
       label: t('fx.api_collection'),
-      action: () => {
-        prefillSignal.set({
-          kind: 'rest-coll',
-          ts: Date.now(),
-          method: primary.method,
-          url: flowURL(primary),
-          headers: primary.reqHeaders || [],
-          body: primary.reqBody || '',
-        });
-        deps.onOpenEditResend(primary);
-      },
+      action: () =>
+        sendPrefill(
+          'rest-coll',
+          {
+            method: primary.method,
+            url: flowURL(primary),
+            headers: primary.reqHeaders || [],
+            body: primary.reqBody || '',
+          },
+          'openToolPageWindow',
+          'rest',
+        ),
     },
   ];
 
@@ -479,6 +482,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     { id: 'ctx-select', label: t('fx.select'), submenu: selectSub },
     {
       id: 'ctx-view',
+      testId: 'ctx-view',
       label: t('fx.view'),
       disabled: isMulti,
       tip: isMulti ? singleWhy : undefined,
@@ -501,6 +505,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     { kind: 'separator' },
     {
       id: 'ctx-edit',
+      testId: 'ctx-edit',
       label: isWs && !replayable ? t('rws.open_ws_in_wb') : t('fx.edit'),
       shortcut: 'Ctrl+Shift+Enter',
       hidden: !isMulti && !replayable && !isWs,
@@ -510,6 +515,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     },
     {
       id: 'ctx-replay',
+      testId: 'ctx-replay',
       label: t('fa.resend'),
       hidden: !replayable,
       submenu: [
@@ -519,6 +525,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
         })),
         { kind: 'separator' as const },
         {
+          testId: 'ctx-replay-custom',
           label: `${t('common.custom')}…`,
           action: () => deps.onOpenReplayModal(flows),
         },

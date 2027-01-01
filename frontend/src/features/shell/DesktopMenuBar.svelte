@@ -26,6 +26,7 @@
 
   let openGroup = $state<MenuGroupId | null>(null);
   let hoveredSubKey = $state<string | null>(null);
+  let asyncSubCache = $state<Record<string, ContextMenuItem[]>>({});
   let btnEls = $state<Partial<Record<MenuGroupId, HTMLButtonElement | null>>>({});
 
   const activeAnchor = $derived(openGroup ? btnEls[openGroup] ?? null : null);
@@ -40,6 +41,7 @@
     } else {
       openGroup = group;
       hoveredSubKey = null;
+      asyncSubCache = {};
     }
   }
 
@@ -47,6 +49,22 @@
     if (openGroup !== null && openGroup !== group) {
       openGroup = group;
       hoveredSubKey = null;
+      asyncSubCache = {};
+    }
+  }
+
+  function prefetchDynamicSub(item: ContextMenuItem): void {
+    if (!isContextMenuActionItem(item) || !item.id || !dynamicSources) return;
+    const id = item.id;
+    if (id.startsWith('debug.rule.') && dynamicSources.ruleSubmenu) {
+      const kind = id.slice('debug.rule.'.length) as Parameters<NonNullable<DynamicMenuSources['ruleSubmenu']>>[0];
+      void Promise.resolve(dynamicSources.ruleSubmenu(kind)).then((items) => {
+        if (Array.isArray(items)) asyncSubCache = { ...asyncSubCache, [id]: items };
+      });
+    } else if (id === 'proxy.upstream' && dynamicSources.upstreamSubmenu) {
+      void Promise.resolve(dynamicSources.upstreamSubmenu()).then((items) => {
+        if (Array.isArray(items)) asyncSubCache = { ...asyncSubCache, [id]: items };
+      });
     }
   }
 
@@ -79,6 +97,7 @@
     if (hasSubmenu(item)) {
       const k = item.id ?? item.label ?? '';
       hoveredSubKey = hoveredSubKey === k ? null : k;
+      if (hoveredSubKey === k) prefetchDynamicSub(item);
       return;
     }
     if (!item.keepOpen) {
@@ -86,6 +105,12 @@
       hoveredSubKey = null;
     }
     void item.action?.();
+  }
+
+  function getSubmenuItems(item: ContextMenuItem): ContextMenuItem[] {
+    if (!isContextMenuActionItem(item)) return [];
+    const cached = item.id ? asyncSubCache[item.id] : undefined;
+    return cached ?? resolveSubmenuItems(item);
   }
 
   function bindBtn(el: HTMLButtonElement, group: MenuGroupId) {
@@ -151,6 +176,7 @@
           role="presentation"
           onmouseenter={() => {
             hoveredSubKey = sub ? key : null;
+            if (sub) prefetchDynamicSub(item);
           }}
         >
           <button
@@ -184,7 +210,7 @@
 
           {#if subOpen}
             <div class="wb-md-sub" role="menu">
-              {#each resolveSubmenuItems(item) as subItem, sIdx (isContextMenuActionItem(subItem) ? subItem.id ?? `sub-${sIdx}` : `subsep-${sIdx}`)}
+              {#each getSubmenuItems(item) as subItem, sIdx (isContextMenuActionItem(subItem) ? subItem.id ?? `sub-${sIdx}` : `subsep-${sIdx}`)}
                 {#if subItem.kind === 'separator'}
                   <div class="wb-md-sep" role="separator"></div>
                 {:else if subItem.kind === 'header'}

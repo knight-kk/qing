@@ -20,6 +20,8 @@
     hasGiantLine,
     type CodeViewerController,
   } from './code-viewer-loader';
+  import { openBodyContextMenu } from '../detail/detail-ctx-menu';
+  import { formatBytes } from './format';
 
   interface Props {
     side: 'req' | 'resp';
@@ -30,6 +32,12 @@
     loading?: boolean;
     truncated?: boolean;
     totalBytes?: number;
+    fullBodyLoading?: boolean;
+    hasRawBinary?: boolean;
+    onLoadFullBody?: () => void;
+    onSaveRawBinary?: () => void;
+    onOpenKv?: (val: string) => void;
+    onSwitchHex?: () => void;
   }
 
   let {
@@ -41,6 +49,12 @@
     loading = false,
     truncated = false,
     totalBytes = 0,
+    fullBodyLoading = false,
+    hasRawBinary = false,
+    onLoadFullBody,
+    onSaveRawBinary,
+    onOpenKv,
+    onSwitchHex,
   }: Props = $props();
 
   let hostEl = $state<HTMLDivElement | null>(null);
@@ -165,9 +179,42 @@
     const blob = new Blob([displayText], { type: 'text/plain;charset=utf-8' });
     await downloadFile(safeName, blob);
   }
+
+  function handleContextMenu(e: MouseEvent): void {
+    e.preventDefault();
+    const cmSel = controller?.getSelectionText() || '';
+    const domSel = typeof window !== 'undefined' ? window.getSelection()?.toString() || '' : '';
+    openBodyContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      text: displayText,
+      selection: cmSel || domSel,
+      side,
+      wordWrap,
+      isJson,
+      hasRawBinary,
+      onFind: handleFind,
+      onToggleWrap: toggleWrap,
+      onFormatJson: isJson ? handleFormat : undefined,
+      onMinifyJson: isJson ? handleMinify : undefined,
+      onResetRaw: isJson ? handleReset : undefined,
+      onSave: () => void handleSave(),
+      onSaveRawBinary,
+      onOpenKv,
+      onSwitchTab: onSwitchHex ? () => onSwitchHex?.() : undefined,
+      restoreFocusTo: e.currentTarget as HTMLElement | null,
+    });
+  }
 </script>
 
-<div class="wb-cv" data-testid={`wb-code-viewer-${side}`} data-lang={lang} data-wrap={wordWrap ? '1' : '0'}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="wb-cv"
+  data-testid={`wb-code-viewer-${side}`}
+  data-lang={lang}
+  data-wrap={wordWrap ? '1' : '0'}
+  oncontextmenu={handleContextMenu}
+>
   <div class="wb-cv-bar">
     <div class="wb-cv-meta">
       {#if isJson && displayText}
@@ -271,8 +318,45 @@
   </div>
 
   {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
-    <div class="wb-cv-banner" data-testid={`wb-cv-banner-${side}`}>
+    <div class="wb-cv-banner wb-cv-banner-row" data-testid={`wb-cv-banner-${side}`}>
       <span>{t('df.kv_large_clip', { shown: shownKb })}</span>
+      <div class="wb-cv-banner-acts">
+        {#if onLoadFullBody}
+          <button
+            type="button"
+            class="wb-cv-banner-btn"
+            data-testid={`wb-cv-load-full-${side}`}
+            disabled={fullBodyLoading}
+            onclick={onLoadFullBody}
+          >
+            {fullBodyLoading
+              ? t('fl.loading')
+              : totalBytes > 0
+                ? t('dr.load_full_size_btn', { size: formatBytes(totalBytes) })
+                : t('dr.load_full_btn')}
+          </button>
+        {/if}
+        {#if onSwitchHex}
+          <button
+            type="button"
+            class="wb-cv-banner-btn"
+            data-testid={`wb-cv-hex-${side}`}
+            onclick={onSwitchHex}
+          >
+            {t('di.view_hex')}
+          </button>
+        {/if}
+        {#if onSaveRawBinary}
+          <button
+            type="button"
+            class="wb-cv-banner-btn"
+            data-testid={`wb-cv-save-bin-${side}`}
+            onclick={onSaveRawBinary}
+          >
+            {t('be.download')}
+          </button>
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -457,6 +541,36 @@
     color: var(--wb-warning);
     background: var(--wb-warning-container);
     border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-cv-banner-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wb-cv-banner-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .wb-cv-banner-btn {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--wb-r-xs);
+    border: 1px solid color-mix(in srgb, var(--wb-warning) 45%, transparent);
+    background: var(--wb-surface-container-lowest);
+    color: var(--wb-on-surface);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .wb-cv-banner-btn:hover:not(:disabled) {
+    background: var(--wb-surface-container);
   }
 
   .wb-cv-banner-muted {

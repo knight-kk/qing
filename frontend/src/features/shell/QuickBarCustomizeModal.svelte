@@ -2,7 +2,6 @@
   // QuickBar Customize Modal (#quickBarDlg, built on ModalShell rule-list tier).
   // Reorders & toggles visibility of all 12 workbench tools.
   // Persisted to localStorage ('qing.quickbar') AND PUT /api/listui { quickbar }.
-  import { SvelteSet } from 'svelte/reactivity';
   import { putJSON } from '../../lib/api/http';
   import { t } from '../../lib/i18n.svelte';
   import {
@@ -76,10 +75,12 @@
   }
 
   function toggleVisible(id: ToolId, checked: boolean): void {
-    const set = new SvelteSet(stateCfg.hidden);
-    if (checked) set.delete(id);
-    else set.add(id);
-    commit({ order: [...stateCfg.order], hidden: [...set] });
+    const hidden = checked
+      ? stateCfg.hidden.filter((x) => x !== id)
+      : stateCfg.hidden.includes(id)
+        ? [...stateCfg.hidden]
+        : [...stateCfg.hidden, id];
+    commit({ order: [...stateCfg.order], hidden });
   }
 
   function resetDefaults(): void {
