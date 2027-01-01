@@ -265,7 +265,7 @@ async function fetchChecked(
   path: string,
   opts: RequestOptions,
   headers?: Record<string, string>,
-  body?: string,
+  body?: BodyInit | null,
 ): Promise<Response> {
   const m = method.toUpperCase();
   const { signal, isTimedOut, cleanup } = createRequestSignal(opts.signal, opts.timeoutMs);
@@ -387,4 +387,103 @@ export async function getTextWithHeaders(
     headers: res.headers,
     status: res.status,
   };
+}
+
+export interface BinaryRequestOptions extends Omit<RequestOptions, 'body'> {
+  /** Optional request headers (e.g. `{ Range: 'bytes=0-65535' }`) */
+  headers?: Record<string, string>;
+}
+
+export interface BytesWithHeadersResponse {
+  bytes: Uint8Array;
+  headers: Headers;
+  status: number;
+}
+
+function stripContentTypeHeader(headers?: Record<string, string>): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'content-type') continue;
+    out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Fetch raw bytes together with response headers. Supports optional headers such as `Range`.
+ */
+export async function getBytesWithHeaders(
+  path: string,
+  opts: BinaryRequestOptions = {},
+): Promise<BytesWithHeadersResponse> {
+  const res = await fetchChecked('GET', path, opts, opts.headers);
+  const buf = await res.arrayBuffer();
+  return {
+    bytes: new Uint8Array(buf),
+    headers: res.headers,
+    status: res.status,
+  };
+}
+
+/**
+ * Fetch a binary resource as a Blob.
+ */
+export async function getBlob(path: string, opts: BinaryRequestOptions = {}): Promise<Blob> {
+  const res = await fetchChecked('GET', path, opts, opts.headers);
+  return res.blob();
+}
+
+/**
+ * POST a FormData payload WITHOUT forcing `Content-Type: application/json` or a manual
+ * multipart boundary (the browser attaches `multipart/form-data; boundary=...` automatically).
+ * Parses JSON response (204 / empty body resolves to `undefined`).
+ */
+export async function postFormData<T>(
+  path: string,
+  formData: FormData,
+  opts: BinaryRequestOptions = {},
+): Promise<T> {
+  const headers = stripContentTypeHeader(opts.headers);
+  const res = await fetchChecked('POST', path, opts, headers, formData);
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    throw new ApiError({
+      category: 'decode',
+      status: res.status,
+      method: 'POST',
+      path,
+      detail: text.trim().slice(0, 120),
+      rawDetail: text.trim().slice(0, 2000),
+      cause: err,
+    });
+  }
+}
+
+/**
+ * POST an arbitrary raw body with an explicit Content-Type header (when non-empty).
+ * Returns the checked Response so callers can inspect headers or decode as needed.
+ */
+export async function postRaw(
+  path: string,
+  body: BodyInit | null,
+  contentType: string,
+  opts: BinaryRequestOptions = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { ...(stripContentTypeHeader(opts.headers) ?? {}) };
+  if (contentType && contentType.trim()) {
+    headers['Content-Type'] = contentType.trim();
+  }
+  return fetchChecked('POST', path, opts, Object.keys(headers).length > 0 ? headers : undefined, body);
+}
+
+/**
+ * GET a checked raw Response without buffering (for streaming downloads via `res.body.getReader()`).
+ */
+export async function getRawResponse(path: string, opts: BinaryRequestOptions = {}): Promise<Response> {
+  return fetchChecked('GET', path, opts, opts.headers);
 }
