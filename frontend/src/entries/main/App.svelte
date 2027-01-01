@@ -8,7 +8,26 @@
   import type { Snippet } from 'svelte';
   import { getJSON } from '../../lib/api/http';
   import { t } from '../../lib/i18n.svelte';
+  import { openNativeWindow } from '../../lib/shell';
+  import {
+    DRAWER_DEFAULT_WIDTH,
+    bindToolLayoutSync,
+    clampDrawerWidth,
+    createDefaultToolStates,
+    dispatchToolShortcut,
+    getToolById,
+    readDrawerWidth,
+    readToolLayout,
+    resolveToolBadges,
+    writeDrawerWidth,
+    writeToolLayout,
+    type ToolDrawerId,
+    type ToolEntry,
+    type ToolLayoutMode,
+    type ToolStates,
+  } from '../../lib/tool-registry';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { toast, toastError } from '../../lib/ui/toast';
   import {
     WORKBENCH_PRIMARY_VIEWS,
     WORKBENCH_SETTINGS_ITEM,
@@ -16,6 +35,15 @@
     type WorkbenchStatus,
     type WorkbenchView,
   } from '../../lib/workbench-types';
+  import RightRail from '../../features/workbench/RightRail.svelte';
+  import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
+  import ToolLayoutSwitch from '../../features/workbench/ToolLayoutSwitch.svelte';
+  import TopToolbarGrouped from '../../features/workbench/TopToolbarGrouped.svelte';
+  import {
+    fetchAllToolStates,
+    toggleToolMaster,
+    type SysproxyConfig,
+  } from '../../features/workbench/tools-api';
 
   interface HealthPayload {
     capturing?: boolean;
@@ -59,6 +87,87 @@
     selectedCount: 0,
     version: '',
   });
+
+  // Ticket #3: single data-driven 12-tool state & dual layout
+  let toolLayout = $state<ToolLayoutMode>(readToolLayout());
+  let drawerWidth = $state<number>(readDrawerWidth() || DRAWER_DEFAULT_WIDTH);
+  let openDrawer = $state<ToolDrawerId | null>(null);
+  let toolStates = $state<ToolStates>(createDefaultToolStates());
+  let sysproxyConfig = $state<SysproxyConfig | null>(null);
+
+  let toolBadges = $derived(resolveToolBadges(toolStates));
+
+  function handleLayoutChange(next: ToolLayoutMode): void {
+    toolLayout = writeToolLayout(next);
+  }
+
+  function handleDrawerResize(next: number): void {
+    drawerWidth = writeDrawerWidth(clampDrawerWidth(next));
+  }
+
+  async function handleToolClick(tool: ToolEntry): Promise<void> {
+    if (tool.drawerId) {
+      openDrawer = openDrawer === tool.drawerId ? null : tool.drawerId;
+      return;
+    }
+    if (!tool.windowFn) return;
+    const label = t(tool.labelKey);
+    await openNativeWindow(tool.windowFn, undefined, {
+      onUnavailable: () => {
+        toast(t('qsc.no_standalone_win', { kind: label }));
+      },
+    });
+  }
+
+  async function handleToolToggle(tool: ToolEntry): Promise<void> {
+    if (!tool.toggleable) return;
+    const label = t(tool.labelKey);
+    try {
+      const res = await toggleToolMaster(tool.id, toolStates);
+      if (!res.ok) {
+        if (res.needWindow && tool.windowFn) {
+          await openNativeWindow(tool.windowFn, undefined, {
+            onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: label })),
+          });
+          return;
+        }
+        toast(res.error || t('cap.op_failed'));
+        return;
+      }
+      toolStates = { ...toolStates, [tool.id]: res.active };
+      if (tool.id === 'sysproxy') {
+        if (sysproxyConfig) {
+          sysproxyConfig = {
+            ...sysproxyConfig,
+            systemProxy: res.active,
+            systemProxyActual: res.active,
+          };
+        }
+        if (res.active) {
+          status = { ...status, listening: true, capturing: true };
+        }
+        toast(t(res.active ? 'cap.sysproxy_on' : 'cap.sysproxy_off'));
+      } else if (tool.id === 'ssl') {
+        status = { ...status, sslEnabled: res.active };
+        toast(t(res.active ? 'rule.state_enabled' : 'rule.state_disabled', { label }));
+      } else {
+        toast(t(res.active ? 'rule.state_enabled' : 'rule.state_disabled', { label }));
+      }
+    } catch (err) {
+      toastError(t('cap.op_failed'), err);
+    }
+  }
+
+  function handleSysproxyConfigChange(next: SysproxyConfig): void {
+    sysproxyConfig = next;
+    const actual =
+      typeof next.systemProxyActual === 'boolean' ? next.systemProxyActual : next.systemProxy;
+    toolStates = { ...toolStates, sysproxy: actual };
+    if (typeof next.autoDecrypt === 'boolean') {
+      toolStates = { ...toolStates, ssl: next.autoDecrypt };
+      status = { ...status, sslEnabled: next.autoDecrypt };
+    }
+  }
 
   function selectView(view: WorkbenchView): void {
     activeView = view;
@@ -110,12 +219,62 @@
     };
   }
 
+  async function loadInitialTools(): Promise<void> {
+    const sync = await fetchAllToolStates();
+    toolStates = { ...toolStates, ...sync.states };
+    if (sync.sysproxyConfig) {
+      sysproxyConfig = sync.sysproxyConfig;
+    }
+    if (typeof sync.sslEnabled === 'boolean') {
+      status = { ...status, sslEnabled: sync.sslEnabled };
+    }
+  }
+
   $effect(() => {
     document.title = 'qing';
   });
 
   $effect(() => {
     void loadInitialStatus();
+    void loadInitialTools();
+  });
+
+  $effect(() => {
+    const offSync = bindToolLayoutSync({
+      onLayout: (mode) => {
+        toolLayout = mode;
+      },
+      onDrawerWidth: (w) => {
+        drawerWidth = w;
+      },
+    });
+    const onKeydown = (e: KeyboardEvent) => {
+      dispatchToolShortcut(
+        {
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          metaKey: e.metaKey,
+          target: e.target as { tagName?: string; isContentEditable?: boolean } | null,
+        },
+        {
+          onToggle: (tool) => {
+            e.preventDefault();
+            void handleToolToggle(tool);
+          },
+          onPrimary: (tool) => {
+            e.preventDefault();
+            void handleToolClick(tool);
+          },
+        },
+      );
+    };
+    window.addEventListener('keydown', onKeydown);
+    return () => {
+      offSync();
+      window.removeEventListener('keydown', onKeydown);
+    };
   });
 
   let listenStateText = $derived(
@@ -171,6 +330,16 @@
     <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
       {#if topbarSlot}
         {@render topbarSlot()}
+      {:else}
+        {#if toolLayout === 'topbar'}
+          <TopToolbarGrouped
+            badges={toolBadges}
+            {openDrawer}
+            onToolClick={(tool) => void handleToolClick(tool)}
+            onToolToggle={(tool) => void handleToolToggle(tool)}
+          />
+        {/if}
+        <ToolLayoutSwitch layout={toolLayout} onChange={handleLayoutChange} />
       {/if}
     </div>
   </header>
@@ -243,7 +412,29 @@
         {@render rightRailSlot()}
       </div>
     {:else}
-      <div class="wb-right-slot" data-testid="wb-right-rail-slot" hidden></div>
+      <div class="wb-right-slot" data-testid="wb-right-rail-slot">
+        {#if openDrawer === 'sysproxy'}
+          <SysproxyDrawer
+            width={drawerWidth}
+            config={sysproxyConfig}
+            sysproxyActive={toolStates.sysproxy}
+            sslEnabled={status.sslEnabled}
+            listenAddr={status.listenAddr}
+            onResize={handleDrawerResize}
+            onClose={() => (openDrawer = null)}
+            onToggleSysproxy={() => handleToolToggle(getToolById('sysproxy'))}
+            onConfigChange={handleSysproxyConfigChange}
+          />
+        {/if}
+        {#if toolLayout === 'rail'}
+          <RightRail
+            badges={toolBadges}
+            {openDrawer}
+            onToolClick={(tool) => void handleToolClick(tool)}
+            onToolToggle={(tool) => void handleToolToggle(tool)}
+          />
+        {/if}
+      </div>
     {/if}
   </div>
 
@@ -563,10 +754,6 @@
     flex-shrink: 0;
     display: flex;
     min-height: 0;
-  }
-
-  .wb-right-slot[hidden] {
-    display: none;
   }
 
   /* ---- Bottom Status Bar ---- */

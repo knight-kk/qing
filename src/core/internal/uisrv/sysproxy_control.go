@@ -465,6 +465,7 @@ func proxyOptions(addr string, c Config) sysops.ProxyOptions {
 		Socks:    c.ProxyType == "socks5",
 		Rule:     rule,
 		Loopback: c.SysProxyLoopback,
+		Bypass:   sysops.ParseBypassDomains(c.SysProxyBypass),
 	}
 }
 

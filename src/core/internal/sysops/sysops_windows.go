@@ -656,6 +656,7 @@ type ProxyOptions struct {
 	// true（默认勾选）→ ProxyOverride 写 <-loopback>，连 127.0.0.1/localhost 流量也走代理（抓本机服务必需）；
 	// false → 写 <local>，本机地址绕过代理。
 	Loopback bool
+	Bypass   []string // 额外绕过域名/网段列表
 }
 
 func (o ProxyOptions) buildProxyServer() string {
@@ -696,10 +697,7 @@ func SetSystemProxy(server string) error {
 func SetSystemProxyEx(opts ProxyOptions) error {
 	server := opts.buildProxyServer()
 	// 配置回环：勾选 <-loopback>（回环也走代理）；不勾选 <local>（绕过本机）
-	bypass := "<local>"
-	if opts.Loopback {
-		bypass = "<-loopback>"
-	}
+	bypass := BuildWindowsProxyOverride(opts.Loopback, opts.Bypass)
 	perConnOpts, keepAlive, buildErr := buildWinINETManualProxyOptions(server, bypass)
 	appliedByAPI := false
 	if buildErr == nil {

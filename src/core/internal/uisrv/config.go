@@ -237,6 +237,8 @@ type Config struct {
 	SysProxyRule int `json:"sysProxyRule,omitempty"`
 	// SysProxyLoopback：菜单「配置回环」勾选态（默认勾选，ProxyOverride=<-loopback> 让回环流量也走代理）。
 	SysProxyLoopback bool `json:"sysProxyLoopback"`
+	// SysProxyBypass：自定义系统代理绕过域名/网段列表（逗号/分号/空白分隔）。
+	SysProxyBypass string `json:"sysProxyBypass,omitempty"`
 
 	// SysProxyWritten：本程序**最后一次写进注册表**的 ProxyServer 原文（空 = 不认为持有）。
 	// 新增，解决两件事（P2-1 / P2-2）：
@@ -390,6 +392,7 @@ func proxyRuntimeConfigChanged(prev, in Config) bool {
 		prev.SysProxyAuto != in.SysProxyAuto ||
 		prev.SysProxyRule != in.SysProxyRule ||
 		prev.SysProxyLoopback != in.SysProxyLoopback ||
+		prev.SysProxyBypass != in.SysProxyBypass ||
 		prev.AutoDebug != in.AutoDebug ||
 		prev.AutoDecrypt != in.AutoDecrypt ||
 		prev.H2Enabled != in.H2Enabled ||
@@ -966,6 +969,7 @@ func (a *Server) loadConfig() {
 	if a.loopbackExplicit {
 		a.cfg.SysProxyLoopback = saved.SysProxyLoopback
 	}
+	a.cfg.SysProxyBypass = saved.SysProxyBypass
 	// HTTP/2：只有配置里显式写过才覆盖（bool 的零值是 false，不能拿来做「缺省」判断）
 	if a.h2Explicit {
 		a.cfg.H2Enabled = saved.H2Enabled

@@ -24,6 +24,7 @@ type ProxyOptions struct {
 	Socks    bool
 	Rule     int
 	Loopback bool
+	Bypass   []string
 }
 
 func InstallCert(string) error   { return errUnsupported }

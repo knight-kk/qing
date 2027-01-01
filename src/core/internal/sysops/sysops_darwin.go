@@ -31,8 +31,9 @@ import (
 type ProxyOptions struct {
 	Server   string // 抓包监听地址，例如 "127.0.0.1:9000"
 	Socks    bool   // true=SOCKS5；false=HTTP/HTTPS
-	Rule     int    // Windows 的 ProxyServer 写法（1/2/3）；macOS 无此概念，仅用于对等返回
-	Loopback bool   // true=回环也走代理（等价 Windows 的 <-loopback>）
+	Rule     int      // Windows 的 ProxyServer 写法（1/2/3）；macOS 无此概念，仅用于对等返回
+	Loopback bool     // true=回环也走代理（等价 Windows 的 <-loopback>）
+	Bypass   []string // 额外绕过域名/网段列表
 }
 
 func (o ProxyOptions) buildProxyServer() string {
@@ -117,10 +118,7 @@ func SetSystemProxyEx(opts ProxyOptions) error {
 	}
 	recordManagedService(svc)
 	// Loopback=true ⇒ 回环也走代理 ⇒ bypass 列表里不能出现 localhost/127.0.0.1/::1。
-	bypass := []string{"*.local", "169.254/16"}
-	if !opts.Loopback {
-		bypass = append(bypass, "localhost", "127.0.0.1", "::1")
-	}
+	bypass := BuildDarwinBypassDomains(opts.Loopback, opts.Bypass)
 	setBypassDomains(svc, bypass)
 	proxyInvalidate()
 	return nil

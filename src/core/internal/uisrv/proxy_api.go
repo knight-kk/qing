@@ -562,6 +562,9 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		if !has("sysProxyLoopback") {
 			in.SysProxyLoopback = a.cfg.SysProxyLoopback
 		}
+		if !has("sysProxyBypass") {
+			in.SysProxyBypass = a.cfg.SysProxyBypass
+		}
 		// j版详情浮窗尺寸：仅接受 20-80 的合法百分比
 		if !has("detailW") || in.DetailW < 20 || in.DetailW > 80 {
 			in.DetailW = a.cfg.DetailW
@@ -834,6 +837,7 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 			prev.Port != in.Port ||
 			prev.SysProxyRule != in.SysProxyRule ||
 			prev.SysProxyLoopback != in.SysProxyLoopback ||
+			prev.SysProxyBypass != in.SysProxyBypass ||
 			prevAuthOn != inAuthOn
 		if in.SystemProxy && in.Capturing && sysProxyFieldsChanged {
 			if t := effectiveSystemProxyType(in, a.proxyAuthConfigured()); t != in.ProxyType {

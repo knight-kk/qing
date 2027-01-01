@@ -119,6 +119,75 @@ func localHostSet() map[string]struct{} {
 	return m
 }
 
+// ParseBypassDomains splits a user-entered bypass domain string (comma, semicolon,
+// whitespace, or newline separated), trims entries, and deduplicates case-insensitively.
+func ParseBypassDomains(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	if len(parts) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		item := strings.TrimSpace(p)
+		if item == "" {
+			continue
+		}
+		key := strings.ToLower(item)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func mergeBypassDomains(base, extra []string) []string {
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, group := range [][]string{base, extra} {
+		for _, p := range group {
+			item := strings.TrimSpace(p)
+			if item == "" {
+				continue
+			}
+			key := strings.ToLower(item)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// BuildDarwinBypassDomains constructs macOS networksetup bypass domains preserving
+// loopback semantics and appending deduplicated custom bypass entries.
+func BuildDarwinBypassDomains(loopback bool, bypass []string) []string {
+	base := []string{"*.local", "169.254/16"}
+	if !loopback {
+		base = append(base, "localhost", "127.0.0.1", "::1")
+	}
+	return mergeBypassDomains(base, bypass)
+}
+
+// BuildWindowsProxyOverride constructs Windows ProxyOverride string preserving
+// <-loopback> / <local> semantics and appending deduplicated custom bypass entries.
+func BuildWindowsProxyOverride(loopback bool, bypass []string) string {
+	base := []string{"<local>"}
+	if loopback {
+		base = []string{"<-loopback>"}
+	}
+	return strings.Join(mergeBypassDomains(base, bypass), ";")
+}
+
 // ProxyEndpoints 导出 proxyEndpoints 供跨包比较代理 endpoint 集合。
 func ProxyEndpoints(server string) []string {
 	return proxyEndpoints(server)

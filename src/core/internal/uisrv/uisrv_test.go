@@ -392,6 +392,46 @@ func TestProxyConfig_SysProxyMenuFields(t *testing.T) {
 	}
 }
 
+func TestProxyConfig_SysProxyBypass(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	forceCapturingOff(t, srv)
+
+	postCfg := func(body string) Config {
+		req := httptest.NewRequest(http.MethodPost, "/api/proxy/config", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Config Config `json:"config"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		return out.Config
+	}
+
+	cfg := postCfg(`{"sysProxyBypass":"*.internal, corp.example.com; 10.0.0.0/8"}`)
+	if cfg.SysProxyBypass != "*.internal, corp.example.com; 10.0.0.0/8" {
+		t.Fatalf("expected sysProxyBypass saved, got %q", cfg.SysProxyBypass)
+	}
+
+	// Omitted field must preserve existing bypass value.
+	cfg2 := postCfg(`{"sysProxyRule":2}`)
+	if cfg2.SysProxyBypass != "*.internal, corp.example.com; 10.0.0.0/8" {
+		t.Fatalf("omitted sysProxyBypass should be preserved, got %q", cfg2.SysProxyBypass)
+	}
+
+	// Explicit empty string clears bypass list.
+	cfg3 := postCfg(`{"sysProxyBypass":""}`)
+	if cfg3.SysProxyBypass != "" {
+		t.Fatalf("expected empty sysProxyBypass after clear, got %q", cfg3.SysProxyBypass)
+	}
+}
+
 // 见 SPEC/ref §13
 // 所以正确的 subjectHashOld 喂它必须得到 7536d200。
 //

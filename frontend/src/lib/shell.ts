@@ -21,11 +21,64 @@ export type WindowControlName =
   | 'winShowSystemMenu'
   | 'winArmSnap';
 
-const WIN: Record<string, unknown> = window as unknown as Record<string, unknown>;
+/** All open-window functions defined in src/core/internal/shellapi/shellapi.go */
+export type OpenWindowName =
+  | 'openSettingsWindow'
+  | 'openRewriteWindow'
+  | 'openRewriteEditWindow'
+  | 'openDynamicAssistWindow'
+  | 'openModifyAssistWindow'
+  | 'openBreakpointEditWindow'
+  | 'openDetailWindow'
+  | 'openGatewayWindow'
+  | 'openBreakpointWindow'
+  | 'openBreakpointExecWindow'
+  | 'openBreakpointRespWindow'
+  | 'openMirrorWindow'
+  | 'openScriptWindow'
+  | 'openScriptEditWindow'
+  | 'openScriptTplWindow'
+  | 'openMcpWindow'
+  | 'openThrottleWindow'
+  | 'openHostsWindow'
+  | 'openQRWindow'
+  | 'openSSLWindow'
+  | 'openSSLAutoBypassWindow'
+  | 'openAIWindow'
+  | 'openTerminalWindow'
+  | 'openCodecWindow'
+  | 'openToolPageWindow'
+  | 'openDevToolsWindow'
+  | 'openIPQueryWindow'
+  | 'openCurlOptWindow'
+  | 'openReverseProxyWindow'
+  | 'openUpstreamWindow'
+  | 'openShortcutsWindow'
+  | 'openGrpcWindow'
+  | 'openProtobufWindow'
+  | 'openDiffWindow';
+
+export type ActivateWindowName = 'activateBreakpointExec' | 'activateBreakpointResp';
+
+export interface OpenWindowResult {
+  opened: boolean;
+  name: OpenWindowName;
+}
+
+export interface OpenWindowOptions {
+  /** Called when the native bridge function is missing or returns false / throws */
+  onUnavailable?: (name: OpenWindowName) => void;
+}
+
+function getWin(): Record<string, unknown> | null {
+  if (typeof window === 'undefined' || window === null) return null;
+  return window as unknown as Record<string, unknown>;
+}
 
 /** 调用时探测：`window[name]` 此刻是不是函数（不快照、不缓存） */
 export function hasShellFn(name: string): boolean {
-  return typeof WIN[name] === 'function';
+  const win = getWin();
+  return win !== null && typeof win[name] === 'function';
 }
 
 /**
@@ -34,15 +87,90 @@ export function hasShellFn(name: string): boolean {
  * - 调用抛错 ⇒ 吞掉并返回 false（与旧前端 try/catch 空转同语义）；
  * - 返回值 `!== false` 视为成功（Windows 返回 Promise<void>，mac 同步 true）。
  */
-async function invoke(name: WindowControlName, ...args: unknown[]): Promise<boolean> {
-  if (!hasShellFn(name)) return false;
+async function invoke(
+  name: WindowControlName | OpenWindowName | ActivateWindowName,
+  ...args: unknown[]
+): Promise<boolean> {
+  const win = getWin();
+  if (!win || typeof win[name] !== 'function') return false;
   try {
-    const r = (WIN[name] as (...a: unknown[]) => unknown)(...args);
+    const r = (win[name] as (...a: unknown[]) => unknown)(...args);
     return (await Promise.resolve(r)) !== false;
   } catch {
     return false;
   }
 }
+
+/**
+ * Call-time probed open helper for any native child window in shell-contract.json.
+ * Returns `{ opened: false, name }` when running in no-shell / unsupported environments
+ * and optionally triggers `opts.onUnavailable` for graceful toast fallback.
+ */
+export async function openNativeWindow(
+  name: OpenWindowName,
+  id?: string,
+  opts?: OpenWindowOptions,
+): Promise<OpenWindowResult> {
+  const ok = id === undefined ? await invoke(name) : await invoke(name, id);
+  if (!ok) {
+    opts?.onUnavailable?.(name);
+  }
+  return { opened: ok, name };
+}
+
+/** Typed call-time probed helpers for native child windows */
+export const shellOpen = {
+  settings: (opts?: OpenWindowOptions) => openNativeWindow('openSettingsWindow', undefined, opts),
+  rewrite: (opts?: OpenWindowOptions) => openNativeWindow('openRewriteWindow', undefined, opts),
+  rewriteEdit: (id?: string, opts?: OpenWindowOptions) =>
+    openNativeWindow('openRewriteEditWindow', id, opts),
+  dynamicAssist: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openDynamicAssistWindow', undefined, opts),
+  modifyAssist: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openModifyAssistWindow', undefined, opts),
+  breakpointEdit: (id?: string, opts?: OpenWindowOptions) =>
+    openNativeWindow('openBreakpointEditWindow', id, opts),
+  detail: (opts?: OpenWindowOptions) => openNativeWindow('openDetailWindow', undefined, opts),
+  gateway: (opts?: OpenWindowOptions) => openNativeWindow('openGatewayWindow', undefined, opts),
+  breakpoint: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openBreakpointWindow', undefined, opts),
+  breakpointExec: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openBreakpointExecWindow', undefined, opts),
+  breakpointResp: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openBreakpointRespWindow', undefined, opts),
+  mirror: (opts?: OpenWindowOptions) => openNativeWindow('openMirrorWindow', undefined, opts),
+  script: (opts?: OpenWindowOptions) => openNativeWindow('openScriptWindow', undefined, opts),
+  scriptEdit: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openScriptEditWindow', undefined, opts),
+  scriptTpl: (opts?: OpenWindowOptions) => openNativeWindow('openScriptTplWindow', undefined, opts),
+  mcp: (opts?: OpenWindowOptions) => openNativeWindow('openMcpWindow', undefined, opts),
+  throttle: (opts?: OpenWindowOptions) => openNativeWindow('openThrottleWindow', undefined, opts),
+  hosts: (opts?: OpenWindowOptions) => openNativeWindow('openHostsWindow', undefined, opts),
+  qr: (opts?: OpenWindowOptions) => openNativeWindow('openQRWindow', undefined, opts),
+  ssl: (opts?: OpenWindowOptions) => openNativeWindow('openSSLWindow', undefined, opts),
+  sslAutoBypass: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openSSLAutoBypassWindow', undefined, opts),
+  ai: (opts?: OpenWindowOptions) => openNativeWindow('openAIWindow', undefined, opts),
+  terminal: (opts?: OpenWindowOptions) => openNativeWindow('openTerminalWindow', undefined, opts),
+  codec: (opts?: OpenWindowOptions) => openNativeWindow('openCodecWindow', undefined, opts),
+  toolPage: (id: string, opts?: OpenWindowOptions) =>
+    openNativeWindow('openToolPageWindow', id, opts),
+  devtools: (opts?: OpenWindowOptions) => openNativeWindow('openDevToolsWindow', undefined, opts),
+  ipquery: (opts?: OpenWindowOptions) => openNativeWindow('openIPQueryWindow', undefined, opts),
+  curlopt: (opts?: OpenWindowOptions) => openNativeWindow('openCurlOptWindow', undefined, opts),
+  reverseproxy: (opts?: OpenWindowOptions) =>
+    openNativeWindow('openReverseProxyWindow', undefined, opts),
+  upstream: (opts?: OpenWindowOptions) => openNativeWindow('openUpstreamWindow', undefined, opts),
+  shortcuts: (opts?: OpenWindowOptions) => openNativeWindow('openShortcutsWindow', undefined, opts),
+  grpc: (opts?: OpenWindowOptions) => openNativeWindow('openGrpcWindow', undefined, opts),
+  protobuf: (opts?: OpenWindowOptions) => openNativeWindow('openProtobufWindow', undefined, opts),
+  diff: (opts?: OpenWindowOptions) => openNativeWindow('openDiffWindow', undefined, opts),
+};
+
+export const shellActivate = {
+  breakpointExec: (): Promise<boolean> => invoke('activateBreakpointExec'),
+  breakpointResp: (): Promise<boolean> => invoke('activateBreakpointResp'),
+};
 
 /** 七个窗口控制函数的探测式封装（全部返回 Promise<boolean>） */
 export const shellWindow = {
@@ -58,9 +186,10 @@ export const shellWindow = {
    * 的 `!== false` 语义，避免 undefined/null 被误判为 true）。
    */
   isMaximized: async (): Promise<boolean | null> => {
-    if (!hasShellFn('winIsMaximized')) return null;
+    const win = getWin();
+    if (!win || typeof win['winIsMaximized'] !== 'function') return null;
     try {
-      const r = (WIN['winIsMaximized'] as () => unknown)();
+      const r = (win['winIsMaximized'] as () => unknown)();
       return Boolean(await Promise.resolve(r));
     } catch {
       return null;
@@ -82,15 +211,18 @@ interface MacShellBridge {
 }
 
 export function hasMacShell(): boolean {
-  const m = WIN['__qingMacShell'];
+  const win = getWin();
+  if (!win) return false;
+  const m = win['__qingMacShell'];
   return typeof m === 'object' && m !== null;
 }
 
 export const macShell = {
   drag: (): boolean => {
-    if (!hasMacShell()) return false;
+    const win = getWin();
+    if (!win || !hasMacShell()) return false;
     try {
-      const m = WIN['__qingMacShell'] as MacShellBridge;
+      const m = win['__qingMacShell'] as MacShellBridge;
       if (typeof m.drag === 'function') {
         m.drag();
         return true;
@@ -101,9 +233,10 @@ export const macShell = {
     return false;
   },
   zoom: (): boolean => {
-    if (!hasMacShell()) return false;
+    const win = getWin();
+    if (!win || !hasMacShell()) return false;
     try {
-      const m = WIN['__qingMacShell'] as MacShellBridge;
+      const m = win['__qingMacShell'] as MacShellBridge;
       if (typeof m.zoom === 'function') {
         m.zoom();
         return true;
