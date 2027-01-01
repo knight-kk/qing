@@ -5,8 +5,14 @@
   // compact bottom status bar. Exposes clean Snippet extension slots for
   // Ticket #3 (12-tool registry / right rail / sysproxy drawer), Ticket #4
   // (7-group sidebar / SSE virtual list), and Ticket #5 (detail viewer).
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import CaptureControls from '../../features/workbench/CaptureControls.svelte';
+  import CaptureWorkspace, {
+    type CaptureCounts,
+  } from '../../features/workbench/CaptureWorkspace.svelte';
   import { getJSON } from '../../lib/api/http';
+  import { createFlowCaptureController } from '../../lib/flow-capture';
+  import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import {
@@ -38,6 +44,8 @@
     workspaceSlot?: Snippet<[WorkbenchView]>;
     rightRailSlot?: Snippet;
     statusSlot?: Snippet<[WorkbenchStatus]>;
+    /** Extension point for Ticket #5 split Request/Response detail inspector. */
+    detailSlot?: Snippet<[FlowSummary]>;
   }
 
   let {
@@ -47,7 +55,13 @@
     workspaceSlot,
     rightRailSlot,
     statusSlot,
+    detailSlot,
   }: Props = $props();
+
+  let captureFlows = $state<FlowSummary[]>([]);
+  let captureBusy = $state(false);
+  let selectedFlow = $state<FlowSummary | null>(null);
+  const captureCtrl = createFlowCaptureController();
 
   let status = $state<WorkbenchStatus>({
     listening: false,
@@ -118,6 +132,60 @@
     void loadInitialStatus();
   });
 
+  $effect(() => {
+    const unsub = captureCtrl.subscribe((snap) => {
+      untrack(() => {
+        captureFlows = snap.flows;
+        status = {
+          ...status,
+          capturing: snap.capturing,
+          listening: snap.capturing && Boolean(status.listenAddr),
+          totalCount: snap.flows.length,
+        };
+      });
+    });
+    captureCtrl.start();
+    return () => {
+      unsub();
+      captureCtrl.stop();
+    };
+  });
+
+  async function handleToggleCapture(): Promise<void> {
+    captureBusy = true;
+    try {
+      await captureCtrl.setCapturing(!status.capturing);
+      await loadInitialStatus();
+    } finally {
+      captureBusy = false;
+    }
+  }
+
+  async function handleClearFlows(): Promise<void> {
+    captureBusy = true;
+    try {
+      await captureCtrl.clearFlows();
+    } finally {
+      captureBusy = false;
+    }
+  }
+
+  function handleCaptureCounts(counts: CaptureCounts): void {
+    if (
+      status.totalCount === counts.total &&
+      status.visibleCount === counts.visible &&
+      status.selectedCount === counts.selected
+    ) {
+      return;
+    }
+    status = {
+      ...status,
+      totalCount: counts.total,
+      visibleCount: counts.visible,
+      selectedCount: counts.selected,
+    };
+  }
+
   let listenStateText = $derived(
     status.listening
       ? t('cap.listening')
@@ -171,6 +239,13 @@
     <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
       {#if topbarSlot}
         {@render topbarSlot()}
+      {:else}
+        <CaptureControls
+          capturing={status.capturing}
+          busy={captureBusy}
+          onToggleCapture={handleToggleCapture}
+          onClearFlows={handleClearFlows}
+        />
       {/if}
     </div>
   </header>
@@ -217,6 +292,14 @@
     <main class="wb-workspace" data-testid="wb-workspace">
       {#if workspaceSlot}
         {@render workspaceSlot(activeView)}
+      {:else if activeView === 'workbench'}
+        <CaptureWorkspace
+          flows={captureFlows}
+          capturing={status.capturing}
+          bind:selectedFlow
+          onCountsChange={handleCaptureCounts}
+          {detailSlot}
+        />
       {:else}
         {@const viewMeta = currentNavItem()}
         <section class="wb-stage" data-testid="wb-stage-placeholder">
