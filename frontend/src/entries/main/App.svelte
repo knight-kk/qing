@@ -6,16 +6,66 @@
   // Ticket #3 (12-tool registry / right rail / sysproxy drawer), Ticket #4
   // (7-group sidebar / SSE virtual list), and Ticket #5 (detail viewer).
   import { untrack, type Snippet } from 'svelte';
+  import {
+    openAndroidCertModal,
+    openCertModal,
+    openDataTransferModal,
+    openUpdateModal,
+    subscribeModalBus,
+    triggerStartupUpdateCheck,
+    type UpdateBannerState,
+  } from '../../features/modals/modal-bus';
+  import SystemModalsHost from '../../features/modals/SystemModalsHost.svelte';
+  import CommandPalette from '../../features/shell/CommandPalette.svelte';
+  import DesktopMenuBar from '../../features/shell/DesktopMenuBar.svelte';
+  import {
+    createConfigStreamHub,
+    createHealthMonitor,
+    emitCrossWindowSync,
+    handleNeedCertGate,
+    installContextMenuGuard,
+    installExitFlushHook,
+    installVisibilityHook,
+    promptPortConflictSwitch,
+    xwinSignals,
+  } from '../../features/shell/desktop-lifecycle';
+  import ListenIpPopover from '../../features/shell/ListenIpPopover.svelte';
+  import { installMacMenuBridge } from '../../features/shell/mac-menu-bridge';
+  import type {
+    MenuActionDispatcher,
+    MenuRuleKind,
+    MenuStateSnapshot,
+  } from '../../features/shell/menu-actions';
+  import PortModal from '../../features/shell/PortModal.svelte';
+  import QuickBarCustomizeModal from '../../features/shell/QuickBarCustomizeModal.svelte';
+  import { getShortcutRegistry } from '../../features/shell/shortcuts';
+  import {
+    buildToolQuickMenuItems,
+    createLiveBadgeController,
+  } from '../../features/shell/tool-quick-menu';
   import CaptureControls from '../../features/workbench/CaptureControls.svelte';
   import CaptureWorkspace, {
     type CaptureCounts,
   } from '../../features/workbench/CaptureWorkspace.svelte';
+  import FlowDetailInspector from '../../features/workbench/FlowDetailInspector.svelte';
   import MainTitleBar from '../../features/workbench/MainTitleBar.svelte';
-  import { getJSON } from '../../lib/api/http';
+  import RightRail from '../../features/workbench/RightRail.svelte';
+  import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
+  import ToolLayoutSwitch from '../../features/workbench/ToolLayoutSwitch.svelte';
+  import TopToolbarGrouped from '../../features/workbench/TopToolbarGrouped.svelte';
+  import {
+    clearDnsCache,
+    fetchAllToolStates,
+    saveSysproxyConfig,
+    toggleToolMaster,
+    type SysproxyConfig,
+  } from '../../features/workbench/tools-api';
+  import { getJSON, postJSON } from '../../lib/api/http';
   import { createFlowCaptureController } from '../../lib/flow-capture';
   import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
-  import { openNativeWindow } from '../../lib/shell';
+  import { bindGlobalSaveShortcut } from '../../lib/save';
+  import { openNativeWindow, shellWindow, type OpenWindowName } from '../../lib/shell';
   import {
     DRAWER_DEFAULT_WIDTH,
     bindToolLayoutSync,
@@ -24,15 +74,21 @@
     dispatchToolShortcut,
     getToolById,
     readDrawerWidth,
+    readQuickBarConfig,
     readToolLayout,
     resolveToolBadges,
     writeDrawerWidth,
     writeToolLayout,
+    type QuickBarConfig,
     type ToolDrawerId,
     type ToolEntry,
+    type ToolId,
     type ToolLayoutMode,
+    type ToolRichBadgeMeta,
     type ToolStates,
   } from '../../lib/tool-registry';
+  import { showContextMenu } from '../../lib/ui/context-menu-types';
+  import DialogHost from '../../lib/ui/DialogHost.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { toast, toastError } from '../../lib/ui/toast';
   import {
@@ -42,16 +98,6 @@
     type WorkbenchStatus,
     type WorkbenchView,
   } from '../../lib/workbench-types';
-  import RightRail from '../../features/workbench/RightRail.svelte';
-  import FlowDetailInspector from '../../features/workbench/FlowDetailInspector.svelte';
-  import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
-  import ToolLayoutSwitch from '../../features/workbench/ToolLayoutSwitch.svelte';
-  import TopToolbarGrouped from '../../features/workbench/TopToolbarGrouped.svelte';
-  import {
-    fetchAllToolStates,
-    toggleToolMaster,
-    type SysproxyConfig,
-  } from '../../features/workbench/tools-api';
 
   interface HealthPayload {
     capturing?: boolean;
@@ -93,7 +139,20 @@
   let captureFlows = $state<FlowSummary[]>([]);
   let captureBusy = $state(false);
   let selectedFlow = $state<FlowSummary | null>(null);
-  const captureCtrl = createFlowCaptureController();
+  const captureCtrl = createFlowCaptureController({
+    onConfigChanged: (payload) => {
+      if (payload && typeof payload === 'object') {
+        configHub.emitConfigChange(payload as { domain: string; rev?: number }, true);
+      }
+      void loadInitialStatus();
+      void loadInitialTools();
+    },
+    onAppMeta: () => {
+      emitCrossWindowSync('appmeta');
+    },
+  });
+  const configHub = createConfigStreamHub();
+  const shortcutReg = getShortcutRegistry();
 
   let status = $state<WorkbenchStatus>({
     listening: false,
@@ -107,14 +166,272 @@
     version: '',
   });
 
-  // Ticket #3: single data-driven 12-tool state & dual layout
+  // Ticket #3 & #19: single data-driven 12-tool state, QuickBar order, & live 6-badge meta
   let toolLayout = $state<ToolLayoutMode>(readToolLayout());
   let drawerWidth = $state<number>(readDrawerWidth() || DRAWER_DEFAULT_WIDTH);
   let openDrawer = $state<ToolDrawerId | null>(null);
   let toolStates = $state<ToolStates>(createDefaultToolStates());
+  let toolBadgeMeta = $state<Partial<Record<ToolId, ToolRichBadgeMeta>>>({});
   let sysproxyConfig = $state<SysproxyConfig | null>(null);
-
+  let quickBarCfg = $state<QuickBarConfig>(readQuickBarConfig());
+  let quickBarHiddenSet = $derived(new Set<ToolId>(quickBarCfg.hidden));
   let toolBadges = $derived(resolveToolBadges(toolStates));
+
+  // #18 / #19 shell UI state
+  let cmdPaletteOpen = $state(false);
+  let portModalOpen = $state(false);
+  let quickBarOpen = $state(false);
+  let ipPopoverOpen = $state(false);
+  let listenPillEl: HTMLButtonElement | null = $state(null);
+  let uncapturedCount = $state(0);
+  let searchStatusText = $state('');
+  let zenMode = $state(false);
+  let turboMode = $state(false);
+  let incognitoMode = $state(false);
+  let zoomPct = $state(100);
+  let updateBanner = $state<UpdateBannerState>({
+    hasUpdate: false,
+    latestVersion: '',
+    currentVersion: '',
+    releaseName: '',
+    htmlUrl: '',
+    checking: false,
+    lastCheckedAt: 0,
+  });
+
+  let listenIP = $derived(sysproxyConfig?.listenIP || (status.listenAddr.split(':')[0] || '127.0.0.1'));
+  let listenPort = $derived(
+    sysproxyConfig?.port || (Number(status.listenAddr.split(':')[1]) || 9000),
+  );
+
+  let menuState = $derived<MenuStateSnapshot>({
+    sidebarOpen: true,
+    layout: 'horizontal',
+    zen: zenMode,
+    turbo: turboMode,
+    incognito: incognitoMode,
+    capturing: status.capturing,
+    sysProxyOn: status.systemProxy,
+    autoDebug: Boolean(sysproxyConfig?.autoDebug),
+    proxyType: sysproxyConfig?.proxyType === 'socks5' ? 'socks5' : 'http',
+    sysProxyRule: sysproxyConfig?.sysProxyRule ?? 1,
+    sysProxyLoopback: Boolean(sysproxyConfig?.sysProxyLoopback),
+    dnsCacheEnabled: sysproxyConfig?.dnsCacheEnabled !== false,
+    sslEnabled: status.sslEnabled,
+    recentFiles: [],
+    ruleEnabled: {
+      mirror: toolStates.mirror,
+      gateway: toolStates.gateway,
+      rewrite: toolStates.rewrite,
+      breakpoint: toolStates.breakpoint,
+      script: toolStates.script,
+      throttle: toolStates.throttle,
+    },
+  });
+
+  function applyZoom(nextPct: number): void {
+    const clamped = Math.max(70, Math.min(180, nextPct));
+    zoomPct = clamped;
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.zoom = clamped === 100 ? '' : `${clamped}%`;
+    }
+  }
+
+  function handleQuickBarChange(next: QuickBarConfig): void {
+    quickBarCfg = next;
+  }
+
+  function openWindowSafe(fn: OpenWindowName, label?: string): void {
+    void openNativeWindow(fn, undefined, {
+      onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: label || fn })),
+    });
+  }
+
+  const TOOL_WIN_MAP: Record<string, OpenWindowName> = {
+    terminal: 'openTerminalWindow',
+    codec: 'openCodecWindow',
+    devtools: 'openDevToolsWindow',
+    ipquery: 'openIPQueryWindow',
+    curlopt: 'openCurlOptWindow',
+    reverseproxy: 'openReverseProxyWindow',
+    upstream: 'openUpstreamWindow',
+    shortcuts: 'openShortcutsWindow',
+    grpc: 'openGrpcWindow',
+    protobuf: 'openProtobufWindow',
+    diff: 'openDiffWindow',
+  };
+
+  const RULE_WIN_MAP: Record<MenuRuleKind, OpenWindowName> = {
+    mirror: 'openMirrorWindow',
+    gateway: 'openGatewayWindow',
+    rewrite: 'openRewriteWindow',
+    breakpoint: 'openBreakpointWindow',
+    script: 'openScriptWindow',
+    reverseproxy: 'openReverseProxyWindow',
+    throttle: 'openThrottleWindow',
+    hosts: 'openHostsWindow',
+  };
+
+  const menuDispatcher: MenuActionDispatcher = {
+    openCommandPalette: () => {
+      cmdPaletteOpen = true;
+    },
+    openExportData: () => openDataTransferModal('export'),
+    openImportData: () => openDataTransferModal('import'),
+    quit: () => void shellWindow.close(),
+    openToolWindow: (kind) => {
+      const fn = TOOL_WIN_MAP[kind];
+      if (fn) openWindowSafe(fn, kind);
+    },
+    openToolPage: (id) => {
+      void openNativeWindow('openToolPageWindow', id, {
+        onUnavailable: () => {
+          window.open(`/tool?id=${encodeURIComponent(id)}`, '_blank', 'noopener');
+        },
+      });
+    },
+    openCodec: (op, algo) => {
+      void openNativeWindow('openCodecWindow', `${op}:${algo}`, {
+        onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: 'codec' })),
+      });
+    },
+    openScriptEnv: () => {
+      xwinSignals.settingsGoto.set('script-env');
+      openWindowSafe('openSettingsWindow', 'script-env');
+    },
+    openMcp: () => openWindowSafe('openMcpWindow', 'mcp'),
+    openAccessTokens: () => {
+      xwinSignals.settingsGoto.set('mcp-token');
+      openWindowSafe('openSettingsWindow', 'mcp-token');
+    },
+    openQR: () => openWindowSafe('openQRWindow', 'qr'),
+    switchToolRail: (pane) => {
+      if (pane === 'collections') selectView('collections');
+      else if (pane === 'envs') selectView('environments');
+      else if (pane === 'history') selectView('history');
+      else selectView('workbench');
+    },
+    toggleZen: () => {
+      zenMode = !zenMode;
+    },
+    openQuickBar: () => {
+      quickBarOpen = true;
+    },
+    openShortcuts: () => openWindowSafe('openShortcutsWindow', 'shortcuts'),
+    zoomStep: (delta) => applyZoom(zoomPct + delta * 10),
+    zoomReset: () => applyZoom(100),
+    toggleCapture: () => void handleToggleCapture(),
+    openSSL: () => openWindowSafe('openSSLWindow', 'ssl'),
+    openSSLAutoBypass: () => openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass'),
+    ruleAction: (kind, subId) => {
+      if (subId === 'toggle' && kind in toolStates) {
+        void handleToolToggle(getToolById(kind as ToolId));
+        return;
+      }
+      const fn = RULE_WIN_MAP[kind];
+      if (fn) openWindowSafe(fn, kind);
+    },
+    dnsCacheAction: (arg) => {
+      if (arg === '__clear') {
+        void clearDnsCache()
+          .then(() => toast(t('up.dns_cache_cleared')))
+          .catch((err) => toastError(t('cap.op_failed'), err));
+        return;
+      }
+      const next = !(sysproxyConfig?.dnsCacheEnabled !== false);
+      void postJSON('/api/proxy/config', { dnsCacheEnabled: next })
+        .then(() => {
+          if (sysproxyConfig) sysproxyConfig = { ...sysproxyConfig, dnsCacheEnabled: next };
+          toast(t(next ? 'up.dns_cache_on' : 'up.dns_cache_off'));
+        })
+        .catch((err) => toastError(t('cap.op_failed'), err));
+    },
+    toggleTurbo: () => {
+      turboMode = !turboMode;
+      captureCtrl.setPerfLevel(turboMode ? 'low' : 'high');
+    },
+    toggleIncognito: () => {
+      incognitoMode = !incognitoMode;
+      void postJSON('/api/proxy/config', { incognito: incognitoMode }).catch(() => {});
+    },
+    toggleSysProxy: () => void handleToolToggle(getToolById('sysproxy')),
+    toggleAutoDebug: () => {
+      const next = !sysproxyConfig?.autoDebug;
+      void postJSON('/api/proxy/config', { autoDebug: next })
+        .then(() => {
+          if (sysproxyConfig) sysproxyConfig = { ...sysproxyConfig, autoDebug: next };
+        })
+        .catch((err) => toastError(t('cap.op_failed'), err));
+    },
+    openPortEditor: () => {
+      portModalOpen = true;
+    },
+    setProxyType: (proxyType) => {
+      void saveSysproxyConfig({ proxyType })
+        .then(() => {
+          if (sysproxyConfig) sysproxyConfig = { ...sysproxyConfig, proxyType };
+        })
+        .catch((err) => toastError(t('cap.op_failed'), err));
+    },
+    setProxyRule: (ruleId) => {
+      const n = Number(ruleId) as 1 | 2 | 3;
+      if (n !== 1 && n !== 2 && n !== 3) return;
+      void saveSysproxyConfig({ sysProxyRule: n })
+        .then(() => {
+          if (sysproxyConfig) sysproxyConfig = { ...sysproxyConfig, sysProxyRule: n };
+        })
+        .catch((err) => toastError(t('cap.op_failed'), err));
+    },
+    toggleLoopback: () => {
+      const next = !sysproxyConfig?.sysProxyLoopback;
+      void saveSysproxyConfig({ sysProxyLoopback: next })
+        .then(() => {
+          if (sysproxyConfig) sysproxyConfig = { ...sysproxyConfig, sysProxyLoopback: next };
+        })
+        .catch((err) => toastError(t('cap.op_failed'), err));
+    },
+    upstreamAction: () => openWindowSafe('openUpstreamWindow', 'upstream'),
+    openCertManage: () => openCertModal({ tab: 'local', reason: 'manual' }),
+    installCert: (target) => {
+      if (target === 'android') openAndroidCertModal();
+      else if (target === 'ios') openCertModal({ tab: 'mobile', focus: 'ios' });
+      else if (target === 'firefox') openCertModal({ tab: 'local', focus: 'firefox' });
+      else openCertModal({ tab: 'local', reason: 'manual' });
+    },
+    exportCert: () => openCertModal({ tab: 'detail', reason: 'manual' }),
+    openAbout: () => {
+      xwinSignals.settingsGoto.set('about');
+      openWindowSafe('openSettingsWindow', 'about');
+    },
+    openUpdateCheck: () => openUpdateModal(),
+    openSettings: (goto) => {
+      if (goto) xwinSignals.settingsGoto.set(goto);
+      openWindowSafe('openSettingsWindow', 'settings');
+    },
+    notify: (msg) => toast(msg),
+  };
+
+  let lastSslAbCount = $state(0);
+  let lastUpstreamStatus = $state<'disabled' | 'ok' | 'degraded' | 'failed'>('disabled');
+
+  async function handleToolContextMenu(e: MouseEvent, tool: ToolEntry): Promise<void> {
+    const items = await buildToolQuickMenuItems(tool, {
+      states: toolStates,
+      sysproxyConfig,
+      sslAutoBypassCount: lastSslAbCount,
+      upstreamStatus: lastUpstreamStatus,
+      onToggleMaster: (tItem) => handleToolToggle(tItem),
+      onOpenWindow: (tItem) => handleToolClick(tItem),
+      onOpenSSLAutoBypass: () => openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass'),
+      onOpenSettings: (goto) => menuDispatcher.openSettings?.(goto),
+      onRefreshStates: () => {
+        void loadInitialTools();
+        void loadInitialStatus();
+      },
+      onNotify: (msg) => toast(msg),
+    });
+    showContextMenu(e.clientX, e.clientY, items, { ariaLabel: t(tool.labelKey) });
+  }
 
   function handleLayoutChange(next: ToolLayoutMode): void {
     toolLayout = writeToolLayout(next);
@@ -144,6 +461,22 @@
     try {
       const res = await toggleToolMaster(tool.id, toolStates);
       if (!res.ok) {
+        if (tool.id === 'ssl' && (res as { needCert?: boolean }).needCert) {
+          handleNeedCertGate({ needCert: true }, () => openCertModal({ reason: 'enable-ssl', tab: 'local' }), (msg) => toast(msg));
+          return;
+        }
+        if ((res as { portConflict?: boolean }).portConflict) {
+          await promptPortConflictSwitch(
+            res as unknown as { conflictPort?: number; suggestedPort?: number; error?: string },
+            {
+              enableSysProxyAfter: tool.id === 'sysproxy',
+              startCapture: async () => captureCtrl.setCapturing(true),
+              onPortSwitched: () => void loadInitialStatus(),
+              onNotify: (msg) => toast(msg),
+            },
+          );
+          return;
+        }
         if (res.needWindow && tool.windowFn) {
           await openNativeWindow(tool.windowFn, undefined, {
             onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: label })),
@@ -287,6 +620,57 @@
   });
 
   $effect(() => {
+    const offVis = installVisibilityHook();
+    const offCtx = installContextMenuGuard();
+    const offFlush = installExitFlushHook({
+      flushWorkspace: () => {
+        emitCrossWindowSync('flush');
+      },
+      flushCapture: async () => {
+        captureCtrl.stop();
+      },
+    });
+    const offSave = bindGlobalSaveShortcut();
+    const offModal = subscribeModalBus((snap) => {
+      updateBanner = snap.updateBanner;
+    });
+    const macBridge = installMacMenuBridge({
+      getState: () => menuState,
+      dispatcher: menuDispatcher,
+    });
+    macBridge.installObserver();
+    macBridge.scheduleSync();
+
+    const badgeCtrl = createLiveBadgeController({
+      onUpdate: (upd) => {
+        toolBadgeMeta = { ...upd.meta };
+        lastSslAbCount = upd.sslAbCount;
+        lastUpstreamStatus = upd.upstreamStatus;
+      },
+    });
+    badgeCtrl.start();
+
+    const healthMon = createHealthMonitor({
+      getUiCapturing: () => status.capturing,
+      onUncapturedChange: (n) => {
+        uncapturedCount = n;
+      },
+      onCapturingDrift: (liveCapturing, addr) => {
+        status = {
+          ...status,
+          capturing: liveCapturing,
+          listening: liveCapturing && Boolean(addr),
+          listenAddr: addr || status.listenAddr,
+        };
+      },
+      onReconnect: () => {
+        void loadInitialStatus();
+        void loadInitialTools();
+        void captureCtrl.reload();
+      },
+    });
+    healthMon.start();
+
     const offSync = bindToolLayoutSync({
       onLayout: (mode) => {
         toolLayout = mode;
@@ -296,15 +680,36 @@
       },
     });
     const onKeydown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'P' || e.key === 'p')) {
+        e.preventDefault();
+        cmdPaletteOpen = !cmdPaletteOpen;
+        return;
+      }
+      const ke = {
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        target: e.target as { tagName?: string; isContentEditable?: boolean } | null,
+      };
+      if (shortcutReg.matchesId('zenMode', ke)) {
+        e.preventDefault();
+        menuDispatcher.toggleZen?.();
+        return;
+      }
+      if (shortcutReg.matchesId('turboMode', ke)) {
+        e.preventDefault();
+        menuDispatcher.toggleTurbo?.();
+        return;
+      }
+      if (shortcutReg.matchesId('incognito', ke)) {
+        e.preventDefault();
+        menuDispatcher.toggleIncognito?.();
+        return;
+      }
       dispatchToolShortcut(
-        {
-          key: e.key,
-          ctrlKey: e.ctrlKey,
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-          metaKey: e.metaKey,
-          target: e.target as { tagName?: string; isContentEditable?: boolean } | null,
-        },
+        ke,
         {
           onToggle: (tool) => {
             e.preventDefault();
@@ -318,8 +723,19 @@
       );
     };
     window.addEventListener('keydown', onKeydown);
+    triggerStartupUpdateCheck();
+
     return () => {
+      offVis();
+      offCtx();
+      offFlush();
+      offSave();
+      offModal();
       offSync();
+      macBridge.dispose();
+      badgeCtrl.stop();
+      healthMon.stop();
+      configHub.dispose();
       window.removeEventListener('keydown', onKeydown);
     };
   });
@@ -414,9 +830,13 @@
   );
 </script>
 
-<div class="wb-shell" data-testid="wb-root" data-active-view={activeView}>
-  <!-- Dedicated 36px Window Title Bar (matches legacy .menubar) -->
-  <MainTitleBar title="qing" />
+<div class="wb-shell" class:wb-zen={zenMode} data-testid="wb-root" data-active-view={activeView}>
+  <!-- Dedicated 36px Window Title Bar (matches legacy .menubar; macOS hides menuBar slot) -->
+  <MainTitleBar title="qing">
+    {#snippet menuBar()}
+      <DesktopMenuBar {menuState} dispatcher={menuDispatcher} />
+    {/snippet}
+  </MainTitleBar>
 
   <!-- Main Spatial Body: Left Rail + (Toolbar + Content) -->
   <div class="wb-body">
@@ -461,11 +881,13 @@
       <!-- Compact Action Toolbar (sits below titlebar, right of left rail) -->
       <header class="wb-topbar" data-testid="wb-topbar">
         <div class="wb-topbar-left">
-          <div
+          <button
+            type="button"
             class="wb-listen-pill"
             data-testid="wb-listen-pill"
             data-listening={status.listening ? '1' : '0'}
-            role="status"
+            bind:this={listenPillEl}
+            onclick={() => (ipPopoverOpen = !ipPopoverOpen)}
           >
             <span
               class="wb-dot"
@@ -477,7 +899,20 @@
             {#if status.listenAddr}
               <span class="wb-listen-addr wb-mono">{status.listenAddr}</span>
             {/if}
-          </div>
+          </button>
+          <ListenIpPopover
+            bind:open={ipPopoverOpen}
+            anchor={listenPillEl}
+            currentIP={listenIP}
+            currentPort={listenPort}
+            onSelectIP={() => {
+              void loadInitialStatus();
+              void loadInitialTools();
+            }}
+            onOpenPortEditor={() => {
+              portModalOpen = true;
+            }}
+          />
         </div>
 
         <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
@@ -494,9 +929,13 @@
             {#if toolLayout === 'topbar'}
               <TopToolbarGrouped
                 badges={toolBadges}
+                badgeMeta={toolBadgeMeta}
+                order={quickBarCfg.order}
+                hiddenIds={quickBarHiddenSet}
                 {openDrawer}
                 onToolClick={(tool) => void handleToolClick(tool)}
                 onToolToggle={(tool) => void handleToolToggle(tool)}
+                onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
               />
               <span class="wb-divider" aria-hidden="true"></span>
             {/if}
@@ -564,9 +1003,13 @@
             {#if toolLayout === 'rail'}
               <RightRail
                 badges={toolBadges}
+                badgeMeta={toolBadgeMeta}
+                order={quickBarCfg.order}
+                hiddenIds={quickBarHiddenSet}
                 {openDrawer}
                 onToolClick={(tool) => void handleToolClick(tool)}
                 onToolToggle={(tool) => void handleToolToggle(tool)}
+                onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
               />
             {/if}
           </div>
@@ -590,26 +1033,58 @@
         {/if}
       </span>
       <span class="wb-divider" aria-hidden="true"></span>
-      <span
-        class="wb-status-item wb-status-ssl"
+      <button
+        type="button"
+        class="wb-status-item wb-status-ssl wb-status-btn"
         data-testid="wb-status-ssl"
         data-ssl={status.sslEnabled ? '1' : '0'}
+        onclick={() => openWindowSafe('openSSLWindow', 'ssl')}
       >
         <Icon name="ic_indicator_security" />
         <span>{sslStateText}</span>
-      </span>
+      </button>
       <span class="wb-divider" aria-hidden="true"></span>
-      <span
-        class="wb-status-item wb-status-sysproxy"
+      <button
+        type="button"
+        class="wb-status-item wb-status-sysproxy wb-status-btn"
         data-testid="wb-status-sysproxy"
         data-sysproxy={status.systemProxy ? '1' : '0'}
+        onclick={() => void handleToolToggle(getToolById('sysproxy'))}
       >
         <Icon name={status.systemProxy ? 'ic_state_network_on' : 'ic_state_network_off'} />
         <span>{sysproxyStateText}</span>
-      </span>
+      </button>
+      {#if uncapturedCount > 0}
+        <span class="wb-divider" aria-hidden="true"></span>
+        <span
+          id="uncapBadge"
+          class="wb-status-item wb-status-warn wb-tabular"
+          data-testid="wb-status-uncaptured"
+          data-tip={t('fr.dropped_tip', { n: uncapturedCount })}
+        >
+          {uncapturedCount > 999 ? '999+' : String(uncapturedCount)}
+        </span>
+      {/if}
+      {#if updateBanner.hasUpdate}
+        <span class="wb-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="wb-status-item wb-status-update wb-status-btn"
+          data-testid="wb-status-update"
+          onclick={() => openUpdateModal()}
+        >
+          {t('upd.found_new', { ver: updateBanner.latestVersion })}
+        </button>
+      {/if}
     </div>
 
     <div class="wb-status-group">
+      {#if searchStatusText}
+        <span id="stFind" class="wb-status-item wb-tabular" data-testid="wb-status-find">
+          {searchStatusText}
+        </span>
+        <span class="wb-divider" aria-hidden="true"></span>
+      {/if}
       {#if statusSlot}
         {@render statusSlot(status)}
       {/if}
@@ -626,6 +1101,24 @@
       </span>
     </div>
   </footer>
+
+  <!-- Global Modals, Command Palette, Port Editor, QuickBar Customize, System Modals (#18 / #19) -->
+  <DialogHost />
+  <SystemModalsHost />
+  <CommandPalette bind:open={cmdPaletteOpen} {menuState} dispatcher={menuDispatcher} />
+  <PortModal
+    bind:open={portModalOpen}
+    currentPort={listenPort}
+    onSaved={() => {
+      void loadInitialStatus();
+      void loadInitialTools();
+    }}
+  />
+  <QuickBarCustomizeModal
+    bind:open={quickBarOpen}
+    config={quickBarCfg}
+    onChange={handleQuickBarChange}
+  />
 </div>
 
 <style>
@@ -957,6 +1450,38 @@
     align-items: center;
     gap: 5px;
     line-height: 1;
+  }
+
+  .wb-status-btn {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 2px 4px;
+    border-radius: var(--wb-r-xs);
+    cursor: pointer;
+  }
+
+  .wb-status-btn:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-status-warn {
+    color: var(--wb-warning);
+    font-weight: 500;
+  }
+
+  .wb-status-update {
+    color: var(--wb-primary);
+    font-weight: 500;
+  }
+
+  .wb-zen .wb-rail,
+  .wb-zen .wb-topbar,
+  .wb-zen .wb-right-slot,
+  .wb-zen .wb-statusbar {
+    display: none;
   }
 
   .wb-status-ssl :global(svg),
