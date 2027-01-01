@@ -1,13 +1,21 @@
 <script lang="ts">
-  // Split Request/Response Detail Inspector (Spec #1 / Ticket #5).
-  // Features a pointer-captured draggable horizontal splitter (persisted in
-  // localStorage['qing.wb.detailHeight']), 6 semantic sub-tabs (overview, headers,
-  // body, raw, cookies, timing), side-by-side Request | Response columns, and
-  // lazy-loaded CodeMirror 6 viewing via CodeViewer.svelte.
+  // Full-Parity Split Request/Response Detail Inspector (Spec #1 / Ticket #5 / M1-Parity #21).
+  // Features:
+  // - Independent Request & Response segmented Tab bars with auto-shown dynamic tabs
+  //   (Query / Trailers / Cookies / Early Hints / WS / SSE / TCP / Notices / Interceptor)
+  // - Draggable Req<->Resp middle splitter + Bottom/Right dual layout toggle (Shift+Ctrl+])
+  // - Maximize/restore + popout standalone /detail window
+  // - LRU detail cache (20 entries / 16MB body LRU)
+  // - Full body viewer matrix: Code (CM6), JSON Tree (BigInt lossless), Hex (16-byte interactive),
+  //   Form/Multipart (charset-aware), Safe Media Preview (HTML/Image/SVG/Audio/Video/PDF/MD/Download)
+  // - >256KB large body bar: Load Full, 256KB Range Hex, Force Text, Native Stream Save Raw Binary
+  // - Rewrite/Breakpoint Actual/Original/Draft/Diff bar on Response
+  // - #bodyMenu context menu + KvOverlay deep cell inspection
+  import type { Component } from 'svelte';
+  import { xwinSignals } from '../shell/desktop-lifecycle';
   import {
     buildRawRequest,
     buildRawResponse,
-    computeTimingBreakdown,
     detectCodeLanguage,
     getHeaderValue,
     parseRequestCookies,
@@ -17,67 +25,105 @@
   } from '../../lib/flow-detail';
   import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
-  import { copyText } from '../../lib/ui/clipboard';
+  import { openNativeWindow } from '../../lib/shell';
   import Icon from '../../lib/ui/Icon.svelte';
+  import KvOverlay, { type KvFormat } from '../../lib/ui/KvOverlay.svelte';
   import { createSplitterHandlers } from '../../lib/ui/splitter';
+  import { toast, toastError } from '../../lib/ui/toast';
+  import { sharedDetailCache } from '../detail/detail-cache';
+  import { openBodyContextMenu } from '../detail/detail-ctx-menu';
+  import DetailHeadersPane from '../detail/DetailHeadersPane.svelte';
+  import DetailInterceptorPane from '../detail/DetailInterceptorPane.svelte';
+  import DetailNoticesPane from '../detail/DetailNoticesPane.svelte';
+  import DetailOverviewPane from '../detail/DetailOverviewPane.svelte';
   import CodeViewer from './CodeViewer.svelte';
   import {
     DEFAULT_BODY_PREVIEW_BYTES,
     fetchDecodedBody,
+    fetchDecodedBodyFull,
     fetchFlowDetail,
+    streamSaveBody,
   } from './detail-api';
-  import { formatBytes, formatDuration, methodTone, statusTone } from './format';
+  import { formatBytes, methodTone, statusTone } from './format';
 
-  type DetailTabId = 'overview' | 'headers' | 'body' | 'raw' | 'cookies' | 'timing';
+  type SideTabId =
+    | 'overview'
+    | 'headers'
+    | 'query'
+    | 'trailers'
+    | 'cookies'
+    | 'early'
+    | 'body'
+    | 'raw'
+    | 'ws'
+    | 'sse'
+    | 'tcp'
+    | 'notices'
+    | 'interceptor';
+
+  type BodyMode = 'code' | 'json' | 'hex' | 'structured' | 'preview';
+  type DockLayout = 'bottom' | 'right';
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type AnyComp = Component<any>;
 
   const HEIGHT_STORAGE_KEY = 'qing.wb.detailHeight';
-  const DEFAULT_HEIGHT = 320;
-  const MIN_HEIGHT = 160;
+  const SPLIT_STORAGE_KEY = 'qing.wb.detailSplitPct';
+  const LAYOUT_STORAGE_KEY = 'qing.wb.detailLayout';
+  const DEFAULT_HEIGHT = 340;
+  const MIN_HEIGHT = 180;
 
   interface Props {
     flow: FlowSummary;
     onClose?: () => void;
+    onJumpTool?: (toolId: string, ctx?: Record<string, unknown>) => void;
   }
 
-  let { flow, onClose }: Props = $props();
+  let { flow, onClose, onJumpTool }: Props = $props();
 
-  function maxHeightForContainer(): number {
-    const parent = inspectorEl?.parentElement?.parentElement;
-    if (parent && parent.clientHeight > 0) {
-      return Math.max(MIN_HEIGHT, Math.round(parent.clientHeight * 0.65));
-    }
-    return 560;
-  }
-
-  function clampHeight(px: number): number {
-    const maxH = maxHeightForContainer();
-    return Math.min(maxH, Math.max(MIN_HEIGHT, Math.round(px)));
-  }
-
-  function loadInitialHeight(): number {
+  function loadNum(key: string, fallback: number, min: number, max: number): number {
     try {
-      const saved = Number(localStorage.getItem(HEIGHT_STORAGE_KEY));
-      if (Number.isFinite(saved) && saved >= MIN_HEIGHT) return Math.round(saved);
+      const n = Number(localStorage.getItem(key));
+      if (Number.isFinite(n)) return Math.min(max, Math.max(min, n));
     } catch {
       /* ignore */
     }
-    return DEFAULT_HEIGHT;
+    return fallback;
   }
 
-  function persistHeight(px: number): void {
+  function saveStr(key: string, val: string): void {
     try {
-      localStorage.setItem(HEIGHT_STORAGE_KEY, String(Math.round(px)));
+      localStorage.setItem(key, val);
     } catch {
       /* ignore */
+    }
+  }
+
+  function loadLayout(): DockLayout {
+    try {
+      return localStorage.getItem(LAYOUT_STORAGE_KEY) === 'right' ? 'right' : 'bottom';
+    } catch {
+      return 'bottom';
     }
   }
 
   let inspectorEl = $state<HTMLElement | null>(null);
-  let heightPx = $state<number>(loadInitialHeight());
-  let maxHeightPx = $state<number>(560);
-  let dragging = $state(false);
+  let dockLayout = $state<DockLayout>(loadLayout());
+  let maximized = $state(false);
+  let heightPx = $state(loadNum(HEIGHT_STORAGE_KEY, DEFAULT_HEIGHT, MIN_HEIGHT, 900));
+  let splitPct = $state(loadNum(SPLIT_STORAGE_KEY, 50, 22, 78));
+  let draggingOuter = $state(false);
+  let draggingMid = $state(false);
 
-  let activeTab = $state<DetailTabId>('overview');
+  let reqTab = $state<SideTabId>('headers');
+  let respTab = $state<SideTabId>('body');
+  let reqBodyMode = $state<BodyMode>('code');
+  let respBodyMode = $state<BodyMode>('code');
+  let reqForceText = $state(false);
+  let respForceText = $state(false);
+  let diffMode = $state<'actual' | 'orig' | 'draft' | 'diff'>('actual');
+  let diffText = $state<string | null>(null);
+
   let detail = $state<FlowDetail | null>(null);
   let detailLoading = $state(false);
   let detailError = $state('');
@@ -86,32 +132,43 @@
   let respBodyText = $state('');
   let reqBodyLoading = $state(false);
   let respBodyLoading = $state(false);
-  let reqBodyError = $state('');
-  let respBodyError = $state('');
   let reqBodyTruncated = $state(false);
   let respBodyTruncated = $state(false);
   let reqBodyTotalBytes = $state(0);
   let respBodyTotalBytes = $state(0);
 
-  let reqHeaderFilter = $state('');
-  let respHeaderFilter = $state('');
+  // Lazy heavy viewers
+  let JsonTreeComp = $state<AnyComp | null>(null);
+  let HexViewerComp = $state<AnyComp | null>(null);
+  let StructuredComp = $state<AnyComp | null>(null);
+  let MediaPreviewComp = $state<AnyComp | null>(null);
+  let LivePaneComp = $state<AnyComp | null>(null);
+  let DiffBarComp = $state<AnyComp | null>(null);
+
+  // KvOverlay
+  let kvOpen = $state(false);
+  let kvTitle = $state('');
+  let kvValue = $state('');
+  let kvIsKey = $state(false);
+  let kvFormat = $state<KvFormat>('auto');
+
+  function inspectKv(title: string, value: string, isKeyOrFmt?: boolean | KvFormat): void {
+    kvTitle = title;
+    kvValue = value;
+    kvIsKey = isKeyOrFmt === true;
+    kvFormat = typeof isKeyOrFmt === 'string' ? isKeyOrFmt : 'auto';
+    kvOpen = true;
+  }
 
   let effectiveFlow = $derived<FlowDetail>(detail && detail.id === flow.id ? detail : flow);
   let reqHeaders = $derived<HeaderPair[]>(effectiveFlow.reqHeaders ?? []);
   let respHeaders = $derived<HeaderPair[]>(effectiveFlow.respHeaders ?? []);
-  let filteredReqHeaders = $derived.by(() => {
-    const q = reqHeaderFilter.trim().toLowerCase();
-    if (!q) return reqHeaders;
-    return reqHeaders.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
-  });
-  let filteredRespHeaders = $derived.by(() => {
-    const q = respHeaderFilter.trim().toLowerCase();
-    if (!q) return respHeaders;
-    return respHeaders.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
-  });
+  let reqTrailers = $derived<HeaderPair[]>(effectiveFlow.reqTrailers ?? []);
+  let respTrailers = $derived<HeaderPair[]>(effectiveFlow.respTrailers ?? []);
+  let earlyHints = $derived(effectiveFlow.earlyHints ?? []);
   let reqCookies = $derived(parseRequestCookies(reqHeaders));
   let respCookies = $derived(parseResponseSetCookies(respHeaders));
-  let timing = $derived(computeTimingBreakdown(effectiveFlow));
+  let hasQuery = $derived((effectiveFlow.url || effectiveFlow.path || '').includes('?'));
   let displayUrl = $derived(effectiveFlow.url || `${effectiveFlow.host || ''}${effectiveFlow.path || '/'}`);
 
   let reqContentType = $derived(
@@ -121,1480 +178,643 @@
     getHeaderValue(respHeaders, 'content-type') || effectiveFlow.respContentType || '',
   );
 
+  let isWs = $derived(Boolean(effectiveFlow.isWebSocket || getHeaderValue(reqHeaders, 'upgrade').toLowerCase().includes('websocket')));
+  let isSse = $derived(respContentType.toLowerCase().includes('text/event-stream'));
+  let isTcp = $derived(Boolean(effectiveFlow.tunnel || (effectiveFlow.protocol || '').toLowerCase() === 'tcp'));
+  let hasNotices = $derived(Boolean((effectiveFlow.notes?.length ?? 0) > 0 || (effectiveFlow.scriptLogs?.length ?? 0) > 0));
+  let hasInterceptors = $derived(Boolean((effectiveFlow.interceptorHits?.length ?? 0) > 0 || (effectiveFlow.interceptors?.length ?? 0) > 0 || effectiveFlow.gatewayAction));
+  let hasDiff = $derived(Boolean(effectiveFlow.hasRespOrig || effectiveFlow.respOrig || effectiveFlow.respDraft));
+
   let reqLang = $derived(detectCodeLanguage(reqContentType, effectiveFlow.path || effectiveFlow.url, reqBodyText));
-  let respLang = $derived(detectCodeLanguage(respContentType, effectiveFlow.path || effectiveFlow.url, respBodyText));
+  let respLang = $derived(detectCodeLanguage(respContentType, effectiveFlow.path || effectiveFlow.url, diffText ?? respBodyText));
+  let isReqJson = $derived(reqLang === 'json');
+  let isRespJson = $derived(respLang === 'json');
+  let isReqStructured = $derived(/x-www-form-urlencoded|multipart\/form-data/i.test(reqContentType));
+  let isRespStructured = $derived(/x-www-form-urlencoded|multipart\/form-data/i.test(respContentType));
+  let isRespPreviewable = $derived(/text\/html|image\/|audio\/|video\/|application\/pdf|text\/markdown/i.test(respContentType));
 
   let rawRequest = $derived(buildRawRequest(effectiveFlow, reqBodyText));
   let rawResponse = $derived(buildRawResponse(effectiveFlow, respBodyText));
-
-  // Pass raw filename stem (no premature sanitization/extension) so CodeViewer appends the true lang ext.
   let reqFilename = $derived(`${effectiveFlow.host || 'request'}-${effectiveFlow.id}-req`);
   let respFilename = $derived(`${effectiveFlow.host || 'response'}-${effectiveFlow.id}-resp`);
 
   let mTone = $derived(methodTone(effectiveFlow.method));
   let sTone = $derived(statusTone(effectiveFlow.statusCode, effectiveFlow.pending));
 
-  let tabs = $derived<Array<{ id: DetailTabId; label: string; count?: number }>>([
-    { id: 'overview', label: t('detail.tab_overview') },
-    { id: 'headers', label: t('diff.fmt_headers'), count: reqHeaders.length + respHeaders.length },
-    { id: 'body', label: t('al.cat_body') },
-    { id: 'raw', label: t('detail.tab_raw') },
-    { id: 'cookies', label: 'Cookies', count: reqCookies.length + respCookies.length },
-    { id: 'timing', label: t('rr.tab_metrics') },
-  ]);
+  let reqTabs = $derived.by<Array<{ id: SideTabId; label: string; count?: number }>>(() => {
+    const out: Array<{ id: SideTabId; label: string; count?: number }> = [
+      { id: 'overview', label: t('detail.tab_overview') },
+      { id: 'headers', label: t('diff.fmt_headers'), count: reqHeaders.length },
+    ];
+    if (hasQuery) out.push({ id: 'query', label: 'Query' });
+    if (reqCookies.length > 0) out.push({ id: 'cookies', label: 'Cookies', count: reqCookies.length });
+    if (reqTrailers.length > 0) out.push({ id: 'trailers', label: 'Trailers', count: reqTrailers.length });
+    out.push({ id: 'body', label: t('al.cat_body') });
+    out.push({ id: 'raw', label: t('detail.tab_raw') });
+    if (isWs) out.push({ id: 'ws', label: 'WS' });
+    if (isTcp) out.push({ id: 'tcp', label: 'TCP' });
+    return out;
+  });
 
+  let respTabs = $derived.by<Array<{ id: SideTabId; label: string; count?: number }>>(() => {
+    const out: Array<{ id: SideTabId; label: string; count?: number }> = [
+      { id: 'overview', label: t('detail.tab_overview') },
+      { id: 'headers', label: t('diff.fmt_headers'), count: respHeaders.length },
+    ];
+    if (earlyHints.length > 0) out.push({ id: 'early', label: '1xx', count: earlyHints.length });
+    if (respCookies.length > 0) out.push({ id: 'cookies', label: 'Set-Cookie', count: respCookies.length });
+    if (respTrailers.length > 0) out.push({ id: 'trailers', label: 'Trailers', count: respTrailers.length });
+    out.push({ id: 'body', label: t('al.cat_body') });
+    out.push({ id: 'raw', label: t('detail.tab_raw') });
+    if (isWs) out.push({ id: 'ws', label: 'WS' });
+    if (isSse) out.push({ id: 'sse', label: 'SSE' });
+    if (isTcp) out.push({ id: 'tcp', label: 'TCP' });
+    if (hasNotices) out.push({ id: 'notices', label: 'Notices' });
+    if (hasInterceptors) out.push({ id: 'interceptor', label: 'Interceptor' });
+    return out;
+  });
+
+  // Lazy loaders
+  async function ensureJsonTree(): Promise<void> {
+    if (!JsonTreeComp) JsonTreeComp = (await import('../detail/DetailJsonTree.svelte')).default;
+  }
+  async function ensureHexViewer(): Promise<void> {
+    if (!HexViewerComp) HexViewerComp = (await import('../detail/DetailHexViewer.svelte')).default;
+  }
+  async function ensureStructured(): Promise<void> {
+    if (!StructuredComp) StructuredComp = (await import('../detail/DetailStructuredPane.svelte')).default;
+  }
+  async function ensureMediaPreview(): Promise<void> {
+    if (!MediaPreviewComp) MediaPreviewComp = (await import('../detail/DetailMediaPreview.svelte')).default;
+  }
+  async function ensureLivePane(): Promise<void> {
+    if (!LivePaneComp) LivePaneComp = (await import('../detail/DetailLivePane.svelte')).default;
+  }
+  async function ensureDiffBar(): Promise<void> {
+    if (!DiffBarComp) DiffBarComp = (await import('../detail/DetailDiffBar.svelte')).default;
+  }
+
+  $effect(() => {
+    if (reqBodyMode === 'json' || respBodyMode === 'json') void ensureJsonTree();
+    if (reqBodyMode === 'hex' || respBodyMode === 'hex') void ensureHexViewer();
+    if (reqBodyMode === 'structured' || respBodyMode === 'structured' || reqTab === 'query') void ensureStructured();
+    if (reqBodyMode === 'preview' || respBodyMode === 'preview') void ensureMediaPreview();
+    if (reqTab === 'ws' || reqTab === 'tcp' || respTab === 'ws' || respTab === 'sse' || respTab === 'tcp') void ensureLivePane();
+    if (hasDiff && respTab === 'body') void ensureDiffBar();
+  });
+
+  // Fetch flow detail (with LRU cache)
   $effect(() => {
     const flowId = flow.id;
     const ctrl = new AbortController();
-    detail = null;
-    detailLoading = true;
     detailError = '';
     reqBodyText = '';
     respBodyText = '';
-    reqBodyLoading = false;
-    respBodyLoading = false;
-    reqBodyError = '';
-    respBodyError = '';
     reqBodyTruncated = false;
     respBodyTruncated = false;
     reqBodyTotalBytes = 0;
     respBodyTotalBytes = 0;
+    reqForceText = false;
+    respForceText = false;
+    diffMode = 'actual';
+    diffText = null;
 
-    void fetchFlowDetail(flowId, ctrl.signal)
-      .then((loaded) => {
-        if (ctrl.signal.aborted) return;
-        detail = loaded;
-        detailLoading = false;
-        reqBodyText = loaded.reqBody ?? '';
-        respBodyText = loaded.respBody ?? '';
-        reqBodyTruncated = Boolean(loaded.reqTruncated);
-        respBodyTruncated = Boolean(loaded.respTruncated);
-        reqBodyTotalBytes = loaded.reqBodySize ?? 0;
-        respBodyTotalBytes = loaded.respBodySize ?? 0;
+    const cached = sharedDetailCache.getDetail(flowId);
+    if (cached) {
+      detail = cached;
+      detailLoading = false;
+    } else {
+      detail = null;
+      detailLoading = true;
+      void fetchFlowDetail(flowId, ctrl.signal)
+        .then((d) => {
+          if (ctrl.signal.aborted) return;
+          sharedDetailCache.setDetail(d);
+          detail = d;
+        })
+        .catch((err) => {
+          if (ctrl.signal.aborted) return;
+          detailError = err instanceof Error ? err.message : String(err);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) detailLoading = false;
+        });
+    }
 
-        // If ?lite=1 stripped a side's body, fetch decoded preview on demand.
-        if (loaded.reqBodyLite) {
-          reqBodyLoading = true;
-          void fetchDecodedBody(flowId, 'req', DEFAULT_BODY_PREVIEW_BYTES, ctrl.signal)
-            .then((b) => {
-              if (ctrl.signal.aborted) return;
-              reqBodyText = b.text;
-              reqBodyTruncated = b.isPreview || reqBodyTruncated;
-              if (b.totalBytes > 0) reqBodyTotalBytes = b.totalBytes;
-              reqBodyLoading = false;
-            })
-            .catch((err) => {
-              if (ctrl.signal.aborted) return;
-              reqBodyError = err instanceof Error ? err.message : String(err);
-              reqBodyLoading = false;
-            });
-        }
-        if (loaded.respBodyLite) {
-          respBodyLoading = true;
-          void fetchDecodedBody(flowId, 'resp', DEFAULT_BODY_PREVIEW_BYTES, ctrl.signal)
-            .then((b) => {
-              if (ctrl.signal.aborted) return;
-              respBodyText = b.text;
-              respBodyTruncated = b.isPreview || respBodyTruncated;
-              if (b.totalBytes > 0) respBodyTotalBytes = b.totalBytes;
-              respBodyLoading = false;
-            })
-            .catch((err) => {
-              if (ctrl.signal.aborted) return;
-              respBodyError = err instanceof Error ? err.message : String(err);
-              respBodyLoading = false;
-            });
-        }
-      })
-      .catch((err) => {
-        if (ctrl.signal.aborted) return;
-        detailError = err instanceof Error ? err.message : String(err);
-        detailLoading = false;
-      });
+    const cachedReq = sharedDetailCache.getBody(flowId, 'req', 'preview');
+    if (cachedReq) {
+      reqBodyText = cachedReq.text;
+      reqBodyTruncated = cachedReq.isPreview;
+      reqBodyTotalBytes = cachedReq.totalBytes;
+    } else {
+      reqBodyLoading = true;
+      void fetchDecodedBody(flowId, 'req', DEFAULT_BODY_PREVIEW_BYTES, ctrl.signal)
+        .then((res) => {
+          if (ctrl.signal.aborted) return;
+          reqBodyText = res.text;
+          reqBodyTruncated = res.isPreview;
+          reqBodyTotalBytes = res.totalBytes;
+          sharedDetailCache.setBody(flowId, 'req', 'preview', {
+            text: res.text,
+            isPreview: res.isPreview,
+            totalBytes: res.totalBytes,
+            contentType: res.contentType,
+          });
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!ctrl.signal.aborted) reqBodyLoading = false;
+        });
+    }
 
-    return () => {
-      ctrl.abort();
-    };
+    const cachedResp = sharedDetailCache.getBody(flowId, 'resp', 'preview');
+    if (cachedResp) {
+      respBodyText = cachedResp.text;
+      respBodyTruncated = cachedResp.isPreview;
+      respBodyTotalBytes = cachedResp.totalBytes;
+    } else {
+      respBodyLoading = true;
+      void fetchDecodedBody(flowId, 'resp', DEFAULT_BODY_PREVIEW_BYTES, ctrl.signal)
+        .then((res) => {
+          if (ctrl.signal.aborted) return;
+          respBodyText = res.text;
+          respBodyTruncated = res.isPreview;
+          respBodyTotalBytes = res.totalBytes;
+          sharedDetailCache.setBody(flowId, 'resp', 'preview', {
+            text: res.text,
+            isPreview: res.isPreview,
+            totalBytes: res.totalBytes,
+            contentType: res.contentType,
+          });
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!ctrl.signal.aborted) respBodyLoading = false;
+        });
+    }
+
+    return () => ctrl.abort();
   });
 
+  // Shift+Ctrl+] toggles bottom <-> right layout
   $effect(() => {
-    const parent = inspectorEl?.parentElement?.parentElement;
-    if (!parent) return;
-    const syncMax = (): void => {
-      const nextMax = maxHeightForContainer();
-      maxHeightPx = nextMax;
-      if (heightPx > nextMax) heightPx = nextMax;
-      if (heightPx < MIN_HEIGHT) heightPx = MIN_HEIGHT;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === ']') {
+        e.preventDefault();
+        toggleLayout();
+      }
     };
-    syncMax();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(syncMax);
-    ro.observe(parent);
-    return () => ro.disconnect();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
-  const splitterHandlers = createSplitterHandlers({
+  function toggleLayout(): void {
+    dockLayout = dockLayout === 'bottom' ? 'right' : 'bottom';
+    saveStr(LAYOUT_STORAGE_KEY, dockLayout);
+  }
+
+  function popoutDetail(): void {
+    xwinSignals.detailFlowRef.set({ id: flow.id, ts: Date.now() });
+    void openNativeWindow('openDetailWindow', undefined, {
+      onUnavailable: () => toast(t('detail.window_unsupported')),
+    });
+  }
+
+  async function loadFullBody(side: 'req' | 'resp'): Promise<void> {
+    if (side === 'req') reqBodyLoading = true;
+    else respBodyLoading = true;
+    try {
+      const res = await fetchDecodedBodyFull(flow.id, side);
+      if (side === 'req') {
+        reqBodyText = res.text;
+        reqBodyTruncated = res.isPreview;
+        reqBodyTotalBytes = res.totalBytes;
+      } else {
+        respBodyText = res.text;
+        respBodyTruncated = res.isPreview;
+        respBodyTotalBytes = res.totalBytes;
+      }
+    } catch (err) {
+      toastError(t('cap.op_failed'), err);
+    } finally {
+      if (side === 'req') reqBodyLoading = false;
+      else respBodyLoading = false;
+    }
+  }
+
+  async function saveRaw(side: 'req' | 'resp'): Promise<void> {
+    const fname = side === 'req' ? reqFilename : respFilename;
+    try {
+      await streamSaveBody(flow.id, side, fname, { decoded: false });
+    } catch (err) {
+      toastError(t('cap.op_failed'), err);
+    }
+  }
+
+  function handleBodyCtx(e: MouseEvent, side: 'req' | 'resp'): void {
+    e.preventDefault();
+    const text = side === 'req' ? reqBodyText : (diffText ?? respBodyText);
+    const sel = window.getSelection()?.toString() ?? '';
+    openBodyContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      text,
+      selection: sel,
+      side,
+      isJson: side === 'req' ? isReqJson : isRespJson,
+      hasRawBinary: true,
+      onSaveRawBinary: () => void saveRaw(side),
+      onOpenKv: (v) => inspectKv(side === 'req' ? 'Request Body' : 'Response Body', v, 'auto'),
+      onSwitchTab: (id) => {
+        if (side === 'req') reqTab = id as SideTabId;
+        else respTab = id as SideTabId;
+      },
+    });
+  }
+
+  const outerSplitter = createSplitterHandlers({
     axis: 'y',
     direction: -1,
     getSize: () => heightPx,
-    setSize: (next) => {
-      heightPx = next;
-    },
-    clamp: clampHeight,
-    onActiveChange: (active) => {
-      dragging = active;
-    },
-    onCommit: persistHeight,
+    setSize: (next) => (heightPx = next),
+    clamp: (raw) => Math.min(760, Math.max(MIN_HEIGHT, raw)),
+    onActiveChange: (active) => (draggingOuter = active),
+    onCommit: (finalSize) => saveStr(HEIGHT_STORAGE_KEY, String(Math.round(finalSize))),
   });
 
-  function onSplitterDoubleClick(): void {
-    heightPx = clampHeight(DEFAULT_HEIGHT);
-    persistHeight(heightPx);
-  }
-
-  function copyHeaderRow(name: string, value: string): void {
-    copyText(`${name}: ${value}`);
-  }
-
-  function copyOverviewUrl(): void {
-    copyText(displayUrl);
-  }
+  const midSplitter = createSplitterHandlers({
+    axis: 'x',
+    direction: 1,
+    getSize: () => ((inspectorEl?.clientWidth || 800) * splitPct) / 100,
+    setSize: (px) => {
+      const w = inspectorEl?.clientWidth || 800;
+      splitPct = Math.min(78, Math.max(22, (px / w) * 100));
+    },
+    clamp: (px) => {
+      const w = inspectorEl?.clientWidth || 800;
+      return Math.min(w * 0.78, Math.max(w * 0.22, px));
+    },
+    onActiveChange: (active) => (draggingMid = active),
+    onCommit: () => saveStr(SPLIT_STORAGE_KEY, String(Math.round(splitPct))),
+  });
 </script>
 
-{#snippet reqBadges()}
-  <div class="wb-det-badges">
-    <span class={`wb-det-badge wb-method-${mTone} wb-mono`}>{effectiveFlow.method}</span>
-    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
-      {formatBytes(effectiveFlow.reqBodySize ?? effectiveFlow.reqSize)}
-    </span>
-  </div>
-{/snippet}
-
-{#snippet respBadges()}
-  <div class="wb-det-badges">
-    <span class="wb-det-badge wb-det-badge-proto wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</span>
-    <span class={`wb-det-badge wb-status-${sTone} wb-mono wb-tabular`}>
-      {effectiveFlow.pending || effectiveFlow.statusCode === 0 ? '…' : effectiveFlow.statusCode}
-    </span>
-    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
-      {formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}
-    </span>
-    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
-      {formatBytes(effectiveFlow.respBodySize ?? effectiveFlow.respSize)}
-    </span>
-  </div>
-{/snippet}
-
 <section
-  class="wb-det"
-  style={`height: ${heightPx}px`}
-  bind:this={inspectorEl}
+  class="fdi"
+  class:fdi-right={dockLayout === 'right'}
+  class:fdi-max={maximized}
   data-testid="wb-detail-inspector"
-  data-flow-id={flow.id}
-  data-active-tab={activeTab}
-  data-height={heightPx}
-  aria-label={t('win.title.detailwin')}
+  bind:this={inspectorEl}
+  style={maximized || dockLayout === 'right' ? undefined : `height: ${heightPx}px;`}
 >
-  <!-- Pointer-captured horizontal splitter (no document listeners, no fixed overlay) -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="wb-det-splitter"
-    class:wb-det-splitter-active={dragging}
-    data-testid="wb-detail-splitter"
-    role="separator"
-    aria-orientation="horizontal"
-    aria-label={t('df.kv_resize_h_tip')}
-    aria-valuemin={MIN_HEIGHT}
-    aria-valuemax={maxHeightPx}
-    aria-valuenow={heightPx}
-    tabindex="0"
-    data-tip={t('df.kv_resize_h_tip')}
-    onpointerdown={splitterHandlers.onpointerdown}
-    onpointermove={splitterHandlers.onpointermove}
-    onpointerup={splitterHandlers.onpointerup}
-    onpointercancel={splitterHandlers.onpointercancel}
-    onkeydown={splitterHandlers.onkeydown}
-    ondblclick={onSplitterDoubleClick}
-  >
-    <span class="wb-det-grip" aria-hidden="true"></span>
-  </div>
-
-  <!-- Rounded Header Chrome Card (Summary + 6 Sub-Tabs) -->
-  <div class="wb-det-chrome">
-    <header class="wb-det-head">
-      <div class="wb-det-summary">
-        <span class={`wb-det-method wb-method-${mTone} wb-mono`}>{effectiveFlow.method}</span>
-        <span class={`wb-det-status wb-status-${sTone} wb-mono wb-tabular`}>
-          {effectiveFlow.pending || effectiveFlow.statusCode === 0 ? '…' : effectiveFlow.statusCode}
-        </span>
-        <span class="wb-det-url wb-mono" data-testid="wb-detail-url">
-          {displayUrl}
-        </span>
-        <span class="wb-det-pill wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</span>
-        <span class="wb-det-stat wb-mono wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</span>
-        <span class="wb-det-stat wb-mono wb-tabular">
-          {formatBytes(effectiveFlow.totalSize ?? ((effectiveFlow.reqSize || 0) + (effectiveFlow.respSize || 0)))}
-        </span>
-      </div>
-
-      <div class="wb-det-head-right">
-        <button
-          type="button"
-          class="wb-det-close"
-          data-testid="wb-detail-close"
-          data-tip={t('detail.close_tip')}
-          aria-label={t('detail.close_tip')}
-          onclick={() => onClose?.()}
-        >
-          <Icon name="ic_close" />
-        </button>
-      </div>
-    </header>
-
-    <div class="wb-det-tabs" role="tablist" aria-label={t('win.title.detailwin')}>
-      {#each tabs as tab (tab.id)}
-        {@const selected = activeTab === tab.id}
-        <button
-          type="button"
-          role="tab"
-          id={`wb-det-tab-${tab.id}`}
-          aria-selected={selected}
-          aria-controls={`wb-det-panel-${tab.id}`}
-          class="wb-det-tab"
-          class:wb-det-tab-active={selected}
-          data-testid={`wb-detail-tab-${tab.id}`}
-          onclick={() => (activeTab = tab.id)}
-        >
-          <span>{tab.label}</span>
-          {#if tab.count !== undefined && tab.count > 0}
-            <span class="wb-det-tab-count wb-tabular">{tab.count}</span>
-          {/if}
-        </button>
-      {/each}
+  {#if !maximized && dockLayout === 'bottom'}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="fdi-drag-top"
+      class:fdi-dragging={draggingOuter}
+      role="separator"
+      aria-orientation="horizontal"
+      tabindex="0"
+      onpointerdown={outerSplitter.onpointerdown}
+      onpointermove={outerSplitter.onpointermove}
+      onpointerup={outerSplitter.onpointerup}
+      onpointercancel={outerSplitter.onpointercancel}
+      onkeydown={outerSplitter.onkeydown}
+    >
+      <span class="fdi-grip"></span>
     </div>
-  </div>
+  {/if}
 
-  <!-- Sub-Tab Body -->
-  <div class="wb-det-body">
-    {#if detailError}
-      <div class="wb-det-error wb-det-card" data-testid="wb-detail-error">
-        {t('ds.load_fail', { msg: detailError })}
+  <header class="fdi-head">
+    <span class={`fdi-method wb-method-${mTone}`}>{effectiveFlow.method}</span>
+    <span class={`fdi-status wb-status-${sTone} wb-mono`}>
+      {effectiveFlow.pending ? '...' : effectiveFlow.statusCode || '-'}
+    </span>
+    <span class="fdi-url wb-mono" data-tip={displayUrl}>{displayUrl}</span>
+    {#if detailLoading}<span class="fdi-meta">...</span>{/if}
+    {#if detailError}<span class="fdi-err">{detailError}</span>{/if}
+    <span class="fdi-spacer"></span>
+    <button type="button" class="fdi-icon-btn" data-tip="Bottom / Right (Ctrl+Shift+])" onclick={toggleLayout}>
+      <Icon name={dockLayout === 'bottom' ? 'ic_action_raw' : 'ic_action_table'} />
+    </button>
+    <button type="button" class="fdi-icon-btn" data-tip={maximized ? t('window.restore') : t('window.maximize')} onclick={() => (maximized = !maximized)}>
+      <Icon name="ic_action_expand" />
+    </button>
+    <button type="button" class="fdi-icon-btn" data-tip={t('win.title.detailwin')} onclick={popoutDetail}>
+      <Icon name="ic_windows_maximum" />
+    </button>
+    {#if onClose}
+      <button type="button" class="fdi-icon-btn" data-testid="wb-detail-close" aria-label={t('common.close')} onclick={onClose}>
+        <Icon name="ic_action_cancel" />
+      </button>
+    {/if}
+  </header>
+
+  <div class="fdi-panes" style={`--fdi-split: ${splitPct}%;`}>
+    <!-- Request Pane -->
+    <div class="fdi-pane" data-testid="wb-detail-req-pane">
+      <div class="fdi-tabs" role="tablist">
+        {#each reqTabs as tab (tab.id)}
+          <button
+            type="button"
+            class="fdi-tab"
+            class:fdi-tab-on={reqTab === tab.id}
+            role="tab"
+            aria-selected={reqTab === tab.id}
+            onclick={() => (reqTab = tab.id)}
+          >
+            <span>{tab.label}</span>
+            {#if tab.count !== undefined && tab.count > 0}
+              <span class="fdi-badge wb-mono">{tab.count}</span>
+            {/if}
+          </button>
+        {/each}
       </div>
-    {:else if activeTab === 'overview'}
-      <div
-        class="wb-det-split"
-        role="tabpanel"
-        id="wb-det-panel-overview"
-        aria-labelledby="wb-det-tab-overview"
-        data-testid="wb-detail-panel-overview"
-      >
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.req')}</span>
-            {@render reqBadges()}
-          </div>
-          <div class="wb-det-pane-body wb-det-scroll">
-            <div class="wb-det-url-wrap">
-              <div class="wb-det-url-box">
-                <span class="wb-det-url-text wb-mono wb-break">{displayUrl}</span>
+
+      <div class="fdi-pane-body">
+        {#if reqTab === 'overview'}
+          <DetailOverviewPane
+            flow={effectiveFlow}
+            side="req"
+            contentType={reqContentType}
+            {onJumpTool}
+            onOpenFullBody={() => void loadFullBody('req')}
+            onSaveRaw={() => void saveRaw('req')}
+          />
+        {:else if reqTab === 'headers'}
+          <DetailHeadersPane rows={reqHeaders} side="req" onInspectKv={inspectKv} />
+        {:else if reqTab === 'query'}
+          {#if StructuredComp}
+            <StructuredComp kind="query" url={displayUrl} onInspectKv={inspectKv} />
+          {/if}
+        {:else if reqTab === 'cookies'}
+          <DetailHeadersPane rows={reqCookies.map((c) => [c.name, c.value] as HeaderPair)} side="req" testId="detail-cookies-req" onInspectKv={inspectKv} />
+        {:else if reqTab === 'trailers'}
+          <DetailHeadersPane rows={reqTrailers} side="req" testId="detail-trailers-req" onInspectKv={inspectKv} />
+        {:else if reqTab === 'ws' && LivePaneComp}
+          <LivePaneComp flowId={flow.id} kind="ws" />
+        {:else if reqTab === 'tcp' && LivePaneComp}
+          <LivePaneComp flowId={flow.id} kind="tcp" />
+        {:else if reqTab === 'raw'}
+          <CodeViewer side="req" content={rawRequest} lang="text" filename={`${reqFilename}.http`} />
+        {:else}
+          <div class="fdi-body-toolbar">
+            {#each (['code', 'json', 'hex', 'structured', 'preview'] as BodyMode[]) as m (m)}
+              {#if m === 'code' || m === 'hex' || (m === 'json' && isReqJson) || (m === 'structured' && isReqStructured) || (m === 'preview' && reqContentType.startsWith('image/'))}
                 <button
                   type="button"
-                  class="wb-det-url-copy"
-                  data-testid="wb-detail-copy-url"
-                  data-tip={t('diff.copy_url')}
-                  aria-label={t('diff.copy_url')}
-                  onclick={copyOverviewUrl}
+                  class="fdi-mode"
+                  class:fdi-mode-on={reqBodyMode === m}
+                  onclick={() => (reqBodyMode = m)}
                 >
-                  <Icon name="ic_action_copy" />
+                  {m === 'code' ? 'Code' : m === 'json' ? 'JSON' : m === 'hex' ? 'Hex' : m === 'structured' ? 'Form' : 'Preview'}
                 </button>
-              </div>
-            </div>
-            <dl class="wb-det-kv">
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_method')}</dt>
-                <dd class="wb-mono">{effectiveFlow.method}</dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_protocol')}</dt>
-                <dd class="wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_client_ip')}</dt>
-                <dd class="wb-mono">
-                  {effectiveFlow.clientIP
-                    ? `${effectiveFlow.clientIP}${effectiveFlow.clientPort ? `:${effectiveFlow.clientPort}` : ''}`
-                    : effectiveFlow.clientAddr || '-'}
-                </dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_req_ct')}</dt>
-                <dd class="wb-mono wb-break">{reqContentType || '-'}</dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_req_size')}</dt>
-                <dd class="wb-mono wb-tabular">{formatBytes(effectiveFlow.reqSize)}</dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.resp')}</span>
-            {@render respBadges()}
-          </div>
-          <div class="wb-det-pane-body wb-det-scroll">
-            <dl class="wb-det-kv">
-              <div class="wb-det-kv-row">
-                <dt>{t('fl.find_status')}</dt>
-                <dd class={`wb-mono wb-tabular wb-status-text-${sTone}`}>
-                  {effectiveFlow.statusCode} {effectiveFlow.statusText || ''}
-                </dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_server_ip')}</dt>
-                <dd class="wb-mono">
-                  {effectiveFlow.serverIP
-                    ? `${effectiveFlow.serverIP}${effectiveFlow.serverPort ? `:${effectiveFlow.serverPort}` : ''}`
-                    : '-'}
-                </dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_resp_ct')}</dt>
-                <dd class="wb-mono wb-break">{respContentType || '-'}</dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_resp_size')}</dt>
-                <dd class="wb-mono wb-tabular">{formatBytes(effectiveFlow.respSize)}</dd>
-              </div>
-              <div class="wb-det-kv-row">
-                <dt>{t('diff.ov_duration')}</dt>
-                <dd class="wb-mono wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</dd>
-              </div>
-              {#if effectiveFlow.error}
-                <div class="wb-det-kv-row">
-                  <dt>{t('det.ov_err_reason')}</dt>
-                  <dd class="wb-error-text wb-break">{effectiveFlow.error}</dd>
-                </div>
               {/if}
-              {#if effectiveFlow.notes && effectiveFlow.notes.length > 0}
-                <div class="wb-det-kv-row">
-                  <dt>{t('detail.tab_console')}</dt>
-                  <dd class="wb-break">{effectiveFlow.notes.join(' · ')}</dd>
-                </div>
-              {/if}
-            </dl>
+            {/each}
+            <span class="fdi-spacer"></span>
+            {#if reqBodyTruncated}
+              <button type="button" class="fdi-mode" onclick={() => void loadFullBody('req')}>
+                {t('di.ws_act_full')} ({formatBytes(reqBodyTotalBytes)})
+              </button>
+              <button type="button" class="fdi-mode" onclick={() => { reqForceText = true; reqBodyMode = 'code'; }}>
+                Text
+              </button>
+            {/if}
+            <button type="button" class="fdi-mode" onclick={() => void saveRaw('req')}>
+              <Icon name="ic_action_download" />
+            </button>
           </div>
-        </div>
-      </div>
-    {:else if activeTab === 'headers'}
-      <div
-        class="wb-det-split"
-        role="tabpanel"
-        id="wb-det-panel-headers"
-        aria-labelledby="wb-det-tab-headers"
-        data-testid="wb-detail-panel-headers"
-      >
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('ds.tab_cnt_headers', { n: reqHeaders.length })}</span>
-            {@render reqBadges()}
-          </div>
-          {#if reqHeaders.length > 0}
-            <div class="wb-det-filter-bar">
-              <label class="wb-det-filter-box">
-                <Icon name="ui_search" />
-                <input
-                  type="text"
-                  class="wb-det-filter-input"
-                  data-testid="wb-detail-headers-filter-req"
-                  placeholder={t('df.filter_kv_ph')}
-                  aria-label={t('df.filter_kv_ph')}
-                  bind:value={reqHeaderFilter}
-                />
-                {#if reqHeaderFilter}
-                  <button
-                    type="button"
-                    class="wb-det-filter-clear"
-                    data-tip={t('common.clear_search')}
-                    aria-label={t('common.clear_search')}
-                    onclick={() => (reqHeaderFilter = '')}
-                  >
-                    <Icon name="ic_close" />
-                  </button>
-                {/if}
-              </label>
-            </div>
-          {/if}
-          <div class="wb-det-pane-body wb-det-scroll">
-            {#if reqHeaders.length === 0}
-              <div class="wb-det-empty">{t('df.kv_empty')}</div>
-            {:else if filteredReqHeaders.length === 0}
-              <div class="wb-det-empty">{t('df.kv_empty')}</div>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="fdi-body-stage" oncontextmenu={(e) => handleBodyCtx(e, 'req')}>
+            {#if reqBodyMode === 'json' && JsonTreeComp}
+              <JsonTreeComp content={reqBodyText} side="req" onInspectKv={inspectKv} />
+            {:else if reqBodyMode === 'hex' && HexViewerComp}
+              <HexViewerComp flowId={flow.id} side="req" fallbackText={reqBodyText} totalBytes={reqBodyTotalBytes} loadRemote={reqBodyTruncated} />
+            {:else if reqBodyMode === 'structured' && StructuredComp}
+              <StructuredComp
+                kind={/multipart/i.test(reqContentType) ? 'multipart' : 'form'}
+                text={reqBodyText}
+                contentType={reqContentType}
+                onInspectKv={inspectKv}
+              />
+            {:else if reqBodyMode === 'preview' && MediaPreviewComp}
+              <MediaPreviewComp flowId={flow.id} side="req" contentType={reqContentType} bodyText={reqBodyText} totalBytes={reqBodyTotalBytes} url={displayUrl} filename={reqFilename} />
+            {:else if reqBodyLoading && !reqBodyText}
+              <div class="fdi-empty">...</div>
             {:else}
-              <table class="wb-det-table wb-det-hdr-table">
-                <tbody>
-                  {#each filteredReqHeaders as [k, v], i (`req-h-${i}-${k}`)}
-                    <tr>
-                      <th class="wb-mono">{k}</th>
-                      <td class="wb-mono wb-break">{v}</td>
-                      <td class="wb-det-act-cell">
-                        <button
-                          type="button"
-                          class="wb-det-mini-btn"
-                          aria-label={t('common.copy')}
-                          data-tip={t('common.copy')}
-                          onclick={() => copyHeaderRow(k, v)}
-                        >
-                          <Icon name="ic_action_copy" />
-                        </button>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              <CodeViewer side="req" content={reqBodyText} lang={reqForceText ? 'text' : reqLang} filename={reqFilename} truncated={reqBodyTruncated} totalBytes={reqBodyTotalBytes} />
             {/if}
           </div>
-        </div>
+        {/if}
+      </div>
+    </div>
 
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('ds.tab_cnt_resp_headers', { n: respHeaders.length })}</span>
-            {@render respBadges()}
-          </div>
-          {#if respHeaders.length > 0}
-            <div class="wb-det-filter-bar">
-              <label class="wb-det-filter-box">
-                <Icon name="ui_search" />
-                <input
-                  type="text"
-                  class="wb-det-filter-input"
-                  data-testid="wb-detail-headers-filter-resp"
-                  placeholder={t('df.filter_kv_ph')}
-                  aria-label={t('df.filter_kv_ph')}
-                  bind:value={respHeaderFilter}
-                />
-                {#if respHeaderFilter}
-                  <button
-                    type="button"
-                    class="wb-det-filter-clear"
-                    data-tip={t('common.clear_search')}
-                    aria-label={t('common.clear_search')}
-                    onclick={() => (respHeaderFilter = '')}
-                  >
-                    <Icon name="ic_close" />
-                  </button>
-                {/if}
-              </label>
-            </div>
-          {/if}
-          <div class="wb-det-pane-body wb-det-scroll">
-            {#if respHeaders.length === 0}
-              <div class="wb-det-empty">{t('dbt.no_resp_headers')}</div>
-            {:else if filteredRespHeaders.length === 0}
-              <div class="wb-det-empty">{t('df.kv_empty')}</div>
-            {:else}
-              <table class="wb-det-table wb-det-hdr-table">
-                <tbody>
-                  {#each filteredRespHeaders as [k, v], i (`resp-h-${i}-${k}`)}
-                    <tr>
-                      <th class="wb-mono">{k}</th>
-                      <td class="wb-mono wb-break">{v}</td>
-                      <td class="wb-det-act-cell">
-                        <button
-                          type="button"
-                          class="wb-det-mini-btn"
-                          aria-label={t('common.copy')}
-                          data-tip={t('common.copy')}
-                          onclick={() => copyHeaderRow(k, v)}
-                        >
-                          <Icon name="ic_action_copy" />
-                        </button>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+    <!-- Draggable Middle Splitter -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="fdi-mid-split"
+      class:fdi-dragging={draggingMid}
+      role="separator"
+      aria-orientation="vertical"
+      tabindex="0"
+      onpointerdown={midSplitter.onpointerdown}
+      onpointermove={midSplitter.onpointermove}
+      onpointerup={midSplitter.onpointerup}
+      onpointercancel={midSplitter.onpointercancel}
+      onkeydown={midSplitter.onkeydown}
+    ></div>
+
+    <!-- Response Pane -->
+    <div class="fdi-pane" data-testid="wb-detail-resp-pane">
+      <div class="fdi-tabs" role="tablist">
+        {#each respTabs as tab (tab.id)}
+          <button
+            type="button"
+            class="fdi-tab"
+            class:fdi-tab-on={respTab === tab.id}
+            role="tab"
+            aria-selected={respTab === tab.id}
+            onclick={() => (respTab = tab.id)}
+          >
+            <span>{tab.label}</span>
+            {#if tab.count !== undefined && tab.count > 0}
+              <span class="fdi-badge wb-mono">{tab.count}</span>
             {/if}
-          </div>
-        </div>
+          </button>
+        {/each}
       </div>
-    {:else if activeTab === 'body'}
-      <div
-        class="wb-det-split"
-        role="tabpanel"
-        id="wb-det-panel-body"
-        aria-labelledby="wb-det-tab-body"
-        data-testid="wb-detail-panel-body"
-      >
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('diff.tab_req_body')}</span>
-            {@render reqBadges()}
-          </div>
-          {#if reqBodyError}
-            <div class="wb-det-error" data-testid="wb-detail-req-body-error">
-              {t('ds.load_fail', { msg: reqBodyError })}
-            </div>
-          {:else}
-            <CodeViewer
-              side="req"
-              content={reqBodyText}
-              lang={reqLang}
-              filename={reqFilename}
-              emptyText={t('fa.no_req_body')}
-              loading={detailLoading || reqBodyLoading}
-              truncated={reqBodyTruncated}
-              totalBytes={reqBodyTotalBytes}
-            />
-          {/if}
-        </div>
 
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('diff.tab_resp_body')}</span>
-            {@render respBadges()}
-          </div>
-          {#if respBodyError}
-            <div class="wb-det-error" data-testid="wb-detail-resp-body-error">
-              {t('ds.load_fail', { msg: respBodyError })}
-            </div>
-          {:else}
-            <CodeViewer
-              side="resp"
-              content={respBodyText}
-              lang={respLang}
-              filename={respFilename}
-              emptyText={t('di.empty_resp_body')}
-              loading={detailLoading || respBodyLoading}
-              truncated={respBodyTruncated}
-              totalBytes={respBodyTotalBytes}
-            />
-          {/if}
-        </div>
-      </div>
-    {:else if activeTab === 'raw'}
-      <div
-        class="wb-det-split"
-        role="tabpanel"
-        id="wb-det-panel-raw"
-        aria-labelledby="wb-det-tab-raw"
-        data-testid="wb-detail-panel-raw"
-      >
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.req')} · {t('detail.tab_raw')}</span>
-            {@render reqBadges()}
-          </div>
-          <CodeViewer
-            side="req"
-            content={rawRequest}
-            lang="text"
-            filename={`${reqFilename}-raw`}
-            loading={detailLoading || reqBodyLoading}
-          />
-        </div>
-
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.resp')} · {t('detail.tab_raw')}</span>
-            {@render respBadges()}
-          </div>
-          <CodeViewer
+      <div class="fdi-pane-body">
+        {#if respTab === 'overview'}
+          <DetailOverviewPane
+            flow={effectiveFlow}
             side="resp"
-            content={rawResponse}
-            lang="text"
-            filename={`${respFilename}-raw`}
-            loading={detailLoading || respBodyLoading}
+            contentType={respContentType}
+            {onJumpTool}
+            onOpenFullBody={() => void loadFullBody('resp')}
+            onSaveRaw={() => void saveRaw('resp')}
           />
-        </div>
-      </div>
-    {:else if activeTab === 'cookies'}
-      <div
-        class="wb-det-split"
-        role="tabpanel"
-        id="wb-det-panel-cookies"
-        aria-labelledby="wb-det-tab-cookies"
-        data-testid="wb-detail-panel-cookies"
-      >
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.req')} Cookie ({reqCookies.length})</span>
-            {@render reqBadges()}
+        {:else if respTab === 'headers'}
+          <DetailHeadersPane rows={respHeaders} side="resp" onInspectKv={inspectKv} />
+        {:else if respTab === 'early'}
+          <DetailHeadersPane rows={[]} earlyHints={earlyHints} side="resp" testId="detail-early-resp" onInspectKv={inspectKv} />
+        {:else if respTab === 'cookies'}
+          <DetailHeadersPane rows={respCookies.map((c) => [c.name, c.value] as HeaderPair)} side="resp" testId="detail-cookies-resp" onInspectKv={inspectKv} />
+        {:else if respTab === 'trailers'}
+          <DetailHeadersPane rows={respTrailers} side="resp" testId="detail-trailers-resp" onInspectKv={inspectKv} />
+        {:else if respTab === 'notices'}
+          <DetailNoticesPane flow={effectiveFlow} {onJumpTool} onInspectKv={inspectKv} />
+        {:else if respTab === 'interceptor'}
+          <DetailInterceptorPane flow={effectiveFlow} {onJumpTool} />
+        {:else if respTab === 'ws' && LivePaneComp}
+          <LivePaneComp flowId={flow.id} kind="ws" />
+        {:else if respTab === 'sse' && LivePaneComp}
+          <LivePaneComp flowId={flow.id} kind="sse" />
+        {:else if respTab === 'tcp' && LivePaneComp}
+          <LivePaneComp flowId={flow.id} kind="tcp" />
+        {:else if respTab === 'raw'}
+          <CodeViewer side="resp" content={rawResponse} lang="text" filename={`${respFilename}.http`} />
+        {:else}
+          {#if hasDiff && DiffBarComp}
+            <DiffBarComp
+              flow={effectiveFlow}
+              actualText={respBodyText}
+              bind:activeMode={diffMode}
+              onModeChange={(_m: string, txt?: string) => {
+                diffText = txt ?? null;
+              }}
+            />
+          {/if}
+          <div class="fdi-body-toolbar">
+            {#each (['code', 'json', 'hex', 'structured', 'preview'] as BodyMode[]) as m (m)}
+              {#if m === 'code' || m === 'hex' || (m === 'json' && isRespJson) || (m === 'structured' && isRespStructured) || (m === 'preview' && isRespPreviewable)}
+                <button
+                  type="button"
+                  class="fdi-mode"
+                  class:fdi-mode-on={respBodyMode === m}
+                  onclick={() => (respBodyMode = m)}
+                >
+                  {m === 'code' ? 'Code' : m === 'json' ? 'JSON' : m === 'hex' ? 'Hex' : m === 'structured' ? 'Form' : 'Preview'}
+                </button>
+              {/if}
+            {/each}
+            <span class="fdi-spacer"></span>
+            {#if respBodyTruncated}
+              <button type="button" class="fdi-mode" onclick={() => void loadFullBody('resp')}>
+                {t('di.ws_act_full')} ({formatBytes(respBodyTotalBytes)})
+              </button>
+              <button type="button" class="fdi-mode" onclick={() => { respForceText = true; respBodyMode = 'code'; }}>
+                Text
+              </button>
+            {/if}
+            <button type="button" class="fdi-mode" onclick={() => void saveRaw('resp')}>
+              <Icon name="ic_action_download" />
+            </button>
           </div>
-          <div class="wb-det-pane-body wb-det-scroll">
-            {#if reqCookies.length === 0}
-              <div class="wb-det-empty">{t('df.no_cookies')}</div>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="fdi-body-stage" oncontextmenu={(e) => handleBodyCtx(e, 'resp')}>
+            {#if respBodyMode === 'json' && JsonTreeComp}
+              <JsonTreeComp content={diffText ?? respBodyText} side="resp" onInspectKv={inspectKv} />
+            {:else if respBodyMode === 'hex' && HexViewerComp}
+              <HexViewerComp flowId={flow.id} side="resp" fallbackText={diffText ?? respBodyText} totalBytes={respBodyTotalBytes} loadRemote={respBodyTruncated} />
+            {:else if respBodyMode === 'structured' && StructuredComp}
+              <StructuredComp
+                kind={/multipart/i.test(respContentType) ? 'multipart' : 'form'}
+                text={diffText ?? respBodyText}
+                contentType={respContentType}
+                onInspectKv={inspectKv}
+              />
+            {:else if respBodyMode === 'preview' && MediaPreviewComp}
+              <MediaPreviewComp flowId={flow.id} side="resp" contentType={respContentType} bodyText={diffText ?? respBodyText} totalBytes={respBodyTotalBytes} statusCode={effectiveFlow.statusCode} url={displayUrl} filename={respFilename} />
+            {:else if respBodyLoading && !respBodyText}
+              <div class="fdi-empty">...</div>
             {:else}
-              <table class="wb-det-table">
-                <thead>
-                  <tr>
-                    <th>{t('col.name')}</th>
-                    <th>{t('bi.val_ph')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each reqCookies as ck, i (`rq-ck-${i}-${ck.name}`)}
-                    <tr>
-                      <td class="wb-mono wb-ck-name">{ck.name}</td>
-                      <td class="wb-mono wb-break">{ck.value}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              <CodeViewer side="resp" content={diffText ?? respBodyText} lang={respForceText ? 'text' : respLang} filename={respFilename} truncated={respBodyTruncated} totalBytes={respBodyTotalBytes} />
             {/if}
           </div>
-        </div>
-
-        <div class="wb-det-pane">
-          <div class="wb-det-pane-head">
-            <span class="wb-det-pane-title">{t('col.resp')} Set-Cookie ({respCookies.length})</span>
-            {@render respBadges()}
-          </div>
-          <div class="wb-det-pane-body wb-det-scroll">
-            {#if respCookies.length === 0}
-              <div class="wb-det-empty">{t('dbt.no_set_cookie')}</div>
-            {:else}
-              <table class="wb-det-table">
-                <thead>
-                  <tr>
-                    <th>{t('col.name')}</th>
-                    <th>{t('bi.val_ph')}</th>
-                    <th>{t('rs.ck_attrs')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each respCookies as ck, i (`rs-ck-${i}-${ck.name}`)}
-                    <tr>
-                      <td class="wb-mono wb-ck-name">{ck.name}</td>
-                      <td class="wb-mono wb-break">{ck.value}</td>
-                      <td>
-                        <div class="wb-ck-attrs">
-                          {#if ck.path}<span class="wb-ck-chip wb-mono">Path={ck.path}</span>{/if}
-                          {#if ck.domain}<span class="wb-ck-chip wb-mono">Domain={ck.domain}</span>{/if}
-                          {#if ck.maxAge}<span class="wb-ck-chip wb-mono">Max-Age={ck.maxAge}</span>{/if}
-                          {#if ck.sameSite}<span class="wb-ck-chip wb-mono">SameSite={ck.sameSite}</span>{/if}
-                          {#if ck.expires}<span class="wb-ck-chip wb-mono">Expires={ck.expires}</span>{/if}
-                          {#if ck.httpOnly}<span class="wb-ck-chip wb-mono">HttpOnly</span>{/if}
-                          {#if ck.secure}<span class="wb-ck-chip wb-mono">Secure</span>{/if}
-                        </div>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            {/if}
-          </div>
-        </div>
+        {/if}
       </div>
-    {:else if activeTab === 'timing'}
-      <div
-        class="wb-det-timing"
-        role="tabpanel"
-        id="wb-det-panel-timing"
-        aria-labelledby="wb-det-tab-timing"
-        data-testid="wb-detail-panel-timing"
-      >
-        <div class="wb-det-pane-head">
-          <span class="wb-det-pane-title">{t('det.wf_head', { dur: formatDuration(timing.totalMs, effectiveFlow.pending) })}</span>
-          <div class="wb-det-badges">
-            <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">{timing.totalMs} ms</span>
-          </div>
-        </div>
-
-        <div class="wb-det-timing-body wb-det-scroll">
-          <div class="wb-wf-rows">
-            <div class="wb-wf-row">
-              <span class="wb-wf-label">{t('det.wf_send')}</span>
-              <div class="wb-wf-track">
-                <div
-                  class="wb-wf-bar wb-wf-send"
-                  style:width={`${timing.sendPct.toFixed(1)}%`}
-                  style:min-width={timing.sendMs > 0 ? '2px' : '0'}
-                ></div>
-              </div>
-              <span class="wb-wf-val wb-mono wb-tabular">{timing.sendMs} ms</span>
-              <span class="wb-wf-pct wb-mono wb-tabular">{timing.sendPct.toFixed(0)}%</span>
-            </div>
-
-            <div class="wb-wf-row">
-              <span class="wb-wf-label">{t('det.wf_ttfb')}</span>
-              <div class="wb-wf-track">
-                <div
-                  class="wb-wf-bar wb-wf-ttfb"
-                  style:width={`${timing.ttfbPct.toFixed(1)}%`}
-                  style:min-width={timing.ttfbMs > 0 ? '2px' : '0'}
-                ></div>
-              </div>
-              <span class="wb-wf-val wb-mono wb-tabular">{timing.ttfbMs} ms</span>
-              <span class="wb-wf-pct wb-mono wb-tabular">{timing.ttfbPct.toFixed(0)}%</span>
-            </div>
-
-            <div class="wb-wf-row">
-              <span class="wb-wf-label">{t('det.wf_download')}</span>
-              <div class="wb-wf-track">
-                <div
-                  class="wb-wf-bar wb-wf-dl"
-                  style:width={`${timing.downloadPct.toFixed(1)}%`}
-                  style:min-width={timing.downloadMs > 0 ? '2px' : '0'}
-                ></div>
-              </div>
-              <span class="wb-wf-val wb-mono wb-tabular">{timing.downloadMs} ms</span>
-              <span class="wb-wf-pct wb-mono wb-tabular">{timing.downloadPct.toFixed(0)}%</span>
-            </div>
-
-            <div class="wb-wf-row wb-wf-total-row">
-              <span class="wb-wf-label">{t('det.wf_total')}</span>
-              <div class="wb-wf-track">
-                <div
-                  class="wb-wf-bar wb-wf-total"
-                  style:width={`${timing.totalMs > 0 ? 100 : 0}%`}
-                  style:min-width={timing.totalMs > 0 ? '2px' : '0'}
-                ></div>
-              </div>
-              <span class="wb-wf-val wb-mono wb-tabular">{timing.totalMs} ms</span>
-              <span class="wb-wf-pct wb-mono wb-tabular">100%</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    {/if}
+    </div>
   </div>
 </section>
 
+<KvOverlay bind:open={kvOpen} title={kvTitle} value={kvValue} isKey={kvIsKey} format={kvFormat} />
+
 <style>
-  .wb-det {
-    display: flex;
-    flex-direction: column;
-    min-height: 160px;
-    gap: 0;
-    background: transparent;
-    color: var(--wb-on-surface);
-    overflow: visible;
-  }
-
-  .wb-det-splitter {
+  .fdi {
     position: relative;
-    height: 8px;
-    flex: 0 0 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: row-resize;
-    background: transparent;
-    touch-action: none;
-    z-index: 2;
-  }
-
-  .wb-det-splitter::after {
-    content: '';
-    position: absolute;
-    inset: -2px 0;
-  }
-
-  .wb-det-splitter:focus-visible {
-    outline: none;
-  }
-
-  .wb-det-grip {
-    width: 36px;
-    height: 3px;
-    border-radius: var(--wb-r-full);
-    background: var(--wb-outline);
-    opacity: 0.4;
-    pointer-events: none;
-    transition:
-      opacity var(--wb-dur-state) var(--wb-ease-state),
-      background-color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-splitter:hover .wb-det-grip,
-  .wb-det-splitter:focus-visible .wb-det-grip {
-    opacity: 0.9;
-    background: var(--wb-primary);
-  }
-
-  .wb-det-splitter-active .wb-det-grip {
-    opacity: 1;
-    background: var(--wb-primary);
-  }
-
-  .wb-det-chrome {
-    flex-shrink: 0;
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
+    min-height: 180px;
     border-radius: var(--wb-r-lg);
-    background: var(--wb-surface-container-lowest);
-    border: 1px solid var(--wb-outline-variant);
-    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
-    margin-bottom: var(--wb-space-xs);
-    overflow: hidden;
-  }
-
-  .wb-det-head {
-    flex-shrink: 0;
-    height: 34px;
-    padding: 0 10px 0 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--wb-space-xs);
-    background: var(--wb-surface-container-lowest);
-    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
-  }
-
-  .wb-det-summary {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .wb-det-method,
-  .wb-det-status {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    font-size: var(--wb-fs-xs);
-    font-weight: 600;
-    line-height: 1;
-    padding: 0 7px;
-    border-radius: var(--wb-r-xs);
-  }
-
-  .wb-method-get { background: var(--wb-method-get-bg); color: var(--wb-method-get-fg); }
-  .wb-method-post { background: var(--wb-method-post-bg); color: var(--wb-method-post-fg); }
-  .wb-method-put { background: var(--wb-method-put-bg); color: var(--wb-method-put-fg); }
-  .wb-method-patch { background: var(--wb-method-patch-bg); color: var(--wb-method-patch-fg); }
-  .wb-method-delete { background: var(--wb-method-delete-bg); color: var(--wb-method-delete-fg); }
-  .wb-method-head { background: var(--wb-method-head-bg); color: var(--wb-method-head-fg); }
-  .wb-method-options { background: var(--wb-method-options-bg); color: var(--wb-method-options-fg); }
-
-  .wb-status-ok { background: var(--wb-success-container); color: var(--wb-on-success-container); }
-  .wb-status-redirect { background: var(--wb-tertiary-container); color: var(--wb-on-tertiary-container); }
-  .wb-status-warn { background: var(--wb-warning-container); color: var(--wb-on-warning-container); }
-  .wb-status-error { background: var(--wb-error-container); color: var(--wb-on-error-container); }
-  .wb-status-pending,
-  .wb-status-neutral { background: var(--wb-surface-container-high); color: var(--wb-on-surface-variant); }
-
-  .wb-status-text-ok { color: var(--wb-success); }
-  .wb-status-text-warn { color: var(--wb-warning); }
-  .wb-status-text-error { color: var(--wb-error); }
-
-  .wb-det-url {
-    font-size: var(--wb-fs-sm);
-    color: var(--wb-on-surface);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .wb-det-pill {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    font-size: var(--wb-fs-xs);
-    line-height: 1;
-    padding: 0 6px;
-    border-radius: var(--wb-r-xs);
-    background: var(--wb-surface-container);
-    border: 1px solid var(--wb-outline-variant);
-    color: var(--wb-on-surface-variant);
-  }
-
-  .wb-det-stat {
-    flex-shrink: 0;
-    font-size: var(--wb-fs-xs);
-    color: var(--wb-on-surface-variant);
-  }
-
-  .wb-det-head-right {
-    display: flex;
-    align-items: center;
-    flex-shrink: 0;
-  }
-
-  .wb-det-close {
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: var(--wb-r-xs);
-    background: transparent;
-    color: var(--wb-on-surface-variant);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition:
-      background-color var(--wb-dur-state) var(--wb-ease-state),
-      color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-close :global(svg) {
-    width: 14px;
-    height: 14px;
-  }
-
-  .wb-det-close:hover {
-    background: var(--wb-error-container);
-    color: var(--wb-on-error-container);
-  }
-
-  .wb-det-close:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-det-tabs {
-    flex-shrink: 0;
-    height: 30px;
-    padding: 0 6px;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    background: var(--wb-surface-container-low);
-  }
-
-  .wb-det-tab {
-    position: relative;
-    height: 100%;
-    padding: 0 10px;
-    border: 0;
-    background: transparent;
-    color: var(--wb-on-surface-variant);
-    font-size: var(--wb-fs-sm);
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-tab:hover {
-    color: var(--wb-on-surface);
-  }
-
-  .wb-det-tab:focus-visible {
-    outline: none;
-    box-shadow: inset 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-det-tab-active {
-    color: var(--wb-on-surface);
-    font-weight: 600;
-  }
-
-  .wb-det-tab-active::after {
-    content: '';
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 0;
-    height: 2px;
-    border-radius: 2px 2px 0 0;
-    background: var(--wb-primary);
-  }
-
-  .wb-det-tab-count {
-    font-size: var(--wb-fs-xs);
-    color: var(--wb-on-surface-variant);
-    background: var(--wb-surface-container-high);
-    border-radius: var(--wb-r-full);
-    padding: 0 5px;
-    line-height: 16px;
-    font-weight: 500;
-  }
-
-  .wb-det-tab-active .wb-det-tab-count {
-    color: var(--wb-primary);
-    background: var(--wb-primary-container);
-  }
-
-  .wb-det-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    background: transparent;
-    overflow: visible;
-  }
-
-  .wb-det-split {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--wb-space-xs);
-    background: transparent;
-    overflow: visible;
-  }
-
-  .wb-det-card {
-    border-radius: var(--wb-r-lg);
-    border: 1px solid var(--wb-outline-variant);
-    background: var(--wb-surface-container-lowest);
-    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
-    overflow: hidden;
-  }
-
-  .wb-det-pane {
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--wb-r-lg);
-    border: 1px solid var(--wb-outline-variant);
-    background: var(--wb-surface-container-lowest);
-    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
-    overflow: hidden;
-  }
-
-  .wb-det-pane-body {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .wb-det-scroll {
-    overflow: auto;
-  }
-
-  .wb-det-pane-head {
-    flex-shrink: 0;
-    height: 32px;
-    padding: 0 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: var(--wb-fs-xs);
-    font-weight: 600;
-    color: var(--wb-on-surface-variant);
-    background: var(--wb-surface-container-low);
-    border-bottom: 1px solid var(--wb-outline-variant);
-  }
-
-  .wb-det-pane-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--wb-on-surface);
-    font-weight: 600;
-  }
-
-  .wb-det-badges {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex-shrink: 0;
-  }
-
-  .wb-det-badge {
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: var(--wb-r-xs);
-    font-size: var(--wb-fs-xs);
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .wb-det-badge-proto {
-    background: var(--wb-tertiary-container);
-    color: var(--wb-on-tertiary-container);
-  }
-
-  .wb-det-badge-meta {
-    background: var(--wb-surface-container);
-    color: var(--wb-on-surface-variant);
-    font-weight: 500;
-  }
-
-  /* Overview boxed URL bar + hairline metadata grid */
-  .wb-det-url-wrap {
-    padding: 10px 12px 2px;
-  }
-
-  .wb-det-url-box {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 7px 8px 7px 10px;
     background: var(--wb-surface-container-low);
     border: 1px solid var(--wb-outline-variant);
-    border-radius: var(--wb-r-sm);
-    transition: border-color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-url-box:hover {
-    border-color: var(--wb-outline);
-  }
-
-  .wb-det-url-text {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: var(--wb-fs-sm);
-    line-height: 1.45;
-    color: var(--wb-on-surface);
-    user-select: text;
-  }
-
-  .wb-det-url-copy {
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: var(--wb-r-xs);
-    background: transparent;
-    color: var(--wb-on-surface-variant);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition:
-      background-color var(--wb-dur-state) var(--wb-ease-state),
-      color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-url-copy :global(svg) {
-    width: 14px;
-    height: 14px;
-  }
-
-  .wb-det-url-copy:hover {
-    background: var(--wb-surface-container-high);
-    color: var(--wb-on-surface);
-  }
-
-  .wb-det-url-copy:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-det-kv {
-    display: flex;
-    flex-direction: column;
-    padding: 6px 12px 10px;
-    margin: 0;
-    font-size: var(--wb-fs-sm);
-  }
-
-  .wb-det-kv-row {
-    display: grid;
-    grid-template-columns: 100px minmax(0, 1fr);
-    gap: 10px;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
-    align-items: baseline;
-  }
-
-  .wb-det-kv-row:last-child {
-    border-bottom: 0;
-  }
-
-  .wb-det-kv dt {
-    color: var(--wb-on-surface-variant);
-    font-weight: 500;
-  }
-
-  .wb-det-kv dd {
-    margin: 0;
-    color: var(--wb-on-surface);
-  }
-
-  .wb-break {
-    word-break: break-all;
-  }
-
-  .wb-error-text {
-    color: var(--wb-error);
-  }
-
-  /* Inline headers filter bar */
-  .wb-det-filter-bar {
-    flex-shrink: 0;
-    padding: 6px 10px;
-    background: var(--wb-surface-container-lowest);
-    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
-  }
-
-  .wb-det-filter-box {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 26px;
-    padding: 0 6px 0 8px;
-    border-radius: var(--wb-r-sm);
-    background: var(--wb-surface-container-low);
-    border: 1px solid var(--wb-outline-variant);
-    transition:
-      border-color var(--wb-dur-state) var(--wb-ease-state),
-      box-shadow var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-filter-box:focus-within {
-    border-color: var(--wb-primary);
-    box-shadow: 0 0 0 2px var(--wb-focus-ring);
-    background: var(--wb-surface-container-lowest);
-  }
-
-  .wb-det-filter-box :global(svg) {
-    width: 13px;
-    height: 13px;
-    flex-shrink: 0;
-    color: var(--wb-on-surface-variant);
-  }
-
-  .wb-det-filter-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--wb-on-surface);
-    font-size: var(--wb-fs-xs);
-    outline: none;
-  }
-
-  .wb-det-filter-input::placeholder {
-    color: var(--wb-on-surface-variant);
-  }
-
-  .wb-det-filter-clear {
-    flex-shrink: 0;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--wb-r-xs);
-    background: transparent;
-    color: var(--wb-on-surface-variant);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-  }
-
-  .wb-det-filter-clear :global(svg) {
-    width: 12px;
-    height: 12px;
-  }
-
-  .wb-det-filter-clear:hover {
-    background: var(--wb-surface-container-high);
-    color: var(--wb-on-surface);
-  }
-
-  .wb-det-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--wb-fs-sm);
-  }
-
-  .wb-det-table th,
-  .wb-det-table td {
-    padding: 6px 12px;
-    text-align: left;
-    vertical-align: top;
-    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
-  }
-
-  .wb-det-table tbody tr:last-child th,
-  .wb-det-table tbody tr:last-child td {
-    border-bottom: 0;
-  }
-
-  .wb-det-table tbody tr {
-    transition: background-color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-table tbody tr:hover {
-    background: var(--wb-surface-container-low);
-  }
-
-  .wb-det-table thead th {
-    font-size: var(--wb-fs-xs);
-    color: var(--wb-on-surface-variant);
-    background: var(--wb-surface-container-low);
-    font-weight: 600;
-    border-bottom: 1px solid var(--wb-outline-variant);
-  }
-
-  .wb-det-table tbody th {
-    width: 34%;
-    color: var(--wb-on-surface-variant);
-    font-weight: 500;
-  }
-
-  .wb-det-act-cell {
-    width: 36px;
-    padding-left: 4px;
-    padding-right: 8px;
-    text-align: right;
-    vertical-align: middle;
-  }
-
-  .wb-det-mini-btn {
-    width: 22px;
-    height: 22px;
-    border: 0;
-    border-radius: var(--wb-r-xs);
-    background: transparent;
-    color: var(--wb-on-surface-variant);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    opacity: 0.35;
-    transition:
-      opacity var(--wb-dur-state) var(--wb-ease-state),
-      background-color var(--wb-dur-state) var(--wb-ease-state),
-      color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-det-hdr-table tbody tr:hover .wb-det-mini-btn,
-  .wb-det-hdr-table tbody tr:focus-within .wb-det-mini-btn,
-  .wb-det-mini-btn:focus-visible {
-    opacity: 1;
-  }
-
-  .wb-det-mini-btn :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-
-  .wb-det-mini-btn:hover {
-    background: var(--wb-surface-container-high);
-    color: var(--wb-on-surface);
-  }
-
-  .wb-det-mini-btn:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-ck-name {
-    color: var(--wb-primary);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .wb-ck-attrs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .wb-ck-chip {
-    font-size: var(--wb-fs-xs);
-    padding: 0 5px;
-    border-radius: var(--wb-r-xs);
-    background: var(--wb-surface-container);
-    border: 1px solid var(--wb-outline-variant);
-    color: var(--wb-on-surface-variant);
-    white-space: nowrap;
-  }
-
-  .wb-det-timing {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--wb-r-lg);
-    border: 1px solid var(--wb-outline-variant);
-    background: var(--wb-surface-container-lowest);
-    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
+    box-shadow: var(--wb-shadow-card);
     overflow: hidden;
   }
-
-  .wb-det-timing-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: var(--wb-space-sm) var(--wb-space-md);
+  .fdi-max { flex: 1 1 auto !important; height: 100% !important; }
+  .fdi-right { width: 52%; min-width: 380px; height: 100%; }
+  .fdi-drag-top {
+    height: 8px; flex-shrink: 0; cursor: row-resize; display: flex; align-items: center; justify-content: center;
+    background: transparent;
   }
-
-  .wb-wf-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
+  .fdi-grip { width: 34px; height: 3px; border-radius: 99px; background: var(--wb-outline-variant); }
+  .fdi-drag-top:hover .fdi-grip, .fdi-dragging .fdi-grip { background: var(--wb-primary); }
+  .fdi-head {
+    display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+    border-bottom: 1px solid var(--wb-outline-variant); flex-shrink: 0; font-size: var(--wb-fs-sm);
   }
-
-  .wb-wf-row {
-    display: grid;
-    grid-template-columns: 140px minmax(0, 1fr) 72px 46px;
-    align-items: center;
-    gap: 12px;
-    font-size: var(--wb-fs-sm);
+  .fdi-method { font-weight: 700; font-size: var(--wb-fs-xs); }
+  .fdi-status { font-weight: 600; font-size: var(--wb-fs-xs); }
+  .fdi-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wb-on-surface); min-width: 0; }
+  .fdi-meta { font-size: var(--wb-fs-xs); color: var(--wb-on-surface-variant); }
+  .fdi-err { font-size: var(--wb-fs-xs); color: var(--wb-error); }
+  .fdi-spacer { flex: 1 1 auto; }
+  .fdi-icon-btn {
+    width: 24px; height: 24px; border: 0; background: transparent; border-radius: var(--wb-r-xs);
+    color: var(--wb-on-surface-variant); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   }
-
-  .wb-wf-label {
-    color: var(--wb-on-surface-variant);
-    font-weight: 500;
+  .fdi-icon-btn:hover { background: var(--wb-surface-container-high); color: var(--wb-on-surface); }
+  .fdi-icon-btn :global(svg) { width: 14px; height: 14px; }
+  .fdi-panes { flex: 1 1 auto; min-height: 0; display: flex; }
+  .fdi-pane { flex: 0 0 calc(var(--fdi-split) - 3px); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .fdi-pane:last-child { flex: 1 1 0; }
+  .fdi-mid-split {
+    flex: 0 0 6px; cursor: col-resize; position: relative;
+    background: transparent;
   }
-
-  .wb-wf-track {
-    height: 10px;
-    border-radius: var(--wb-r-full);
-    background: var(--wb-surface-container);
-    overflow: hidden;
+  .fdi-mid-split::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 1px; background: var(--wb-outline-variant);
   }
-
-  .wb-wf-bar {
-    height: 100%;
-    border-radius: var(--wb-r-full);
-    transition: width var(--wb-dur-pane) var(--wb-ease-pane);
+  .fdi-mid-split:hover::after, .fdi-mid-split.fdi-dragging::after { background: var(--wb-primary); width: 2px; }
+  .fdi-tabs {
+    display: flex; align-items: center; gap: 2px; padding: 4px 6px; flex-shrink: 0;
+    border-bottom: 1px solid var(--wb-outline-variant); overflow-x: auto; background: var(--wb-surface-container);
   }
-
-  .wb-wf-send { background: var(--wb-tertiary); }
-  .wb-wf-ttfb { background: var(--wb-primary); }
-  .wb-wf-dl { background: var(--wb-success); }
-  .wb-wf-total { background: var(--wb-secondary); }
-
-  .wb-wf-total-row {
-    padding-top: 8px;
-    border-top: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
-    font-weight: 600;
+  .fdi-tab {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    border: 0; border-radius: var(--wb-r-xs); background: transparent; color: var(--wb-on-surface-variant);
+    font-size: var(--wb-fs-xs); font-weight: 500; cursor: pointer; white-space: nowrap;
   }
-
-  .wb-wf-total-row .wb-wf-label {
-    color: var(--wb-on-surface);
+  .fdi-tab:hover { background: var(--wb-surface-container-high); color: var(--wb-on-surface); }
+  .fdi-tab-on { background: var(--wb-surface-container-lowest); color: var(--wb-primary); box-shadow: var(--wb-shadow-pill); }
+  .fdi-badge { font-size: 10px; opacity: 0.78; }
+  .fdi-pane-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .fdi-body-toolbar {
+    display: flex; align-items: center; gap: 4px; padding: 3px 6px; flex-shrink: 0;
+    border-bottom: 1px solid var(--wb-outline-variant); background: var(--wb-surface-container-low);
   }
-
-  .wb-wf-val,
-  .wb-wf-pct {
-    text-align: right;
-    color: var(--wb-on-surface);
+  .fdi-mode {
+    display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px;
+    border: 1px solid transparent; border-radius: var(--wb-r-xs); background: transparent;
+    color: var(--wb-on-surface-variant); font-size: 11px; cursor: pointer;
   }
-
-  .wb-wf-pct {
-    color: var(--wb-on-surface-variant);
-  }
-
-  .wb-det-empty,
-  .wb-det-error {
-    flex: 1 1 auto;
-    padding: var(--wb-space-md);
-    font-size: var(--wb-fs-sm);
-    color: var(--wb-on-surface-variant);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .wb-det-error {
-    color: var(--wb-error);
-  }
+  .fdi-mode:hover { background: var(--wb-surface-container-high); }
+  .fdi-mode-on { background: var(--wb-primary-container); color: var(--wb-on-primary-container); border-color: color-mix(in srgb, var(--wb-primary) 35%, transparent); }
+  .fdi-mode :global(svg) { width: 12px; height: 12px; }
+  .fdi-body-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .fdi-empty { padding: 20px; text-align: center; color: var(--wb-on-surface-variant); font-size: var(--wb-fs-xs); }
 </style>
