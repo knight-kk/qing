@@ -265,32 +265,34 @@
   />
 
   <section class="wb-cap-main" data-testid="wb-capture-main">
-    <FlowTabsBar
-      {filter}
-      debugCount={flows.length}
-      favoritesCount={treeModel.favorites.count}
-      chips={activeChips}
-      {presets}
-      {capturing}
-      onTabChange={handleTabChange}
-      onToggleProtocol={handleToggleProtocol}
-      onToggleContentType={handleToggleContentType}
-      onToggleStatus={handleToggleStatus}
-      onKeywordChange={handleKeywordChange}
-      onRemoveChip={handleRemoveChip}
-      onClearAll={handleClearAll}
-      onApplyPreset={handleApplyPreset}
-      onSavePreset={handleSavePreset}
-    />
-
-    <div class="wb-cap-list-pane">
-      <FlowVirtualList
-        flows={visibleFlows}
-        {selectedId}
-        favoriteIds={favoriteSet}
-        onSelect={handleSelectFlow}
-        onToggleFavorite={handleToggleFavorite}
+    <div class="wb-cap-list-card">
+      <FlowTabsBar
+        {filter}
+        debugCount={flows.length}
+        favoritesCount={treeModel.favorites.count}
+        chips={activeChips}
+        {presets}
+        {capturing}
+        onTabChange={handleTabChange}
+        onToggleProtocol={handleToggleProtocol}
+        onToggleContentType={handleToggleContentType}
+        onToggleStatus={handleToggleStatus}
+        onKeywordChange={handleKeywordChange}
+        onRemoveChip={handleRemoveChip}
+        onClearAll={handleClearAll}
+        onApplyPreset={handleApplyPreset}
+        onSavePreset={handleSavePreset}
       />
+
+      <div class="wb-cap-list-pane">
+        <FlowVirtualList
+          flows={visibleFlows}
+          {selectedId}
+          favoriteIds={favoriteSet}
+          onSelect={handleSelectFlow}
+          onToggleFavorite={handleToggleFavorite}
+        />
+      </div>
     </div>
 
     {#if detailSlot && selectedFlow}
@@ -307,8 +309,8 @@
     min-width: 0;
     min-height: 0;
     display: flex;
-    gap: 2px;
-    overflow: hidden;
+    gap: 0;
+    overflow: visible;
   }
 
   .wb-cap-main {
@@ -317,9 +319,22 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-radius: var(--wb-r-md);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+    gap: 0;
+  }
+
+  .wb-cap-list-card {
+    flex: 1 1 auto;
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--wb-r-lg);
     background: var(--wb-surface-container-lowest);
     border: 1px solid var(--wb-outline-variant);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
     overflow: hidden;
   }
 
@@ -333,7 +348,8 @@
 
   .wb-detail-slot {
     flex-shrink: 0;
-    border-top: 1px solid var(--wb-outline-variant);
+    background: transparent;
+    border-top: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
