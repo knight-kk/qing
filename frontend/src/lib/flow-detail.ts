@@ -13,13 +13,78 @@ export interface EarlyHint {
   headers?: HeaderPair[];
 }
 
+export interface CertInfo {
+  subject?: string;
+  issuer?: string;
+  commonName?: string;
+  organization?: string;
+  organizationalUnit?: string;
+  country?: string;
+  stateOrProvince?: string;
+  locality?: string;
+  issuerCommonName?: string;
+  serialNumber?: string;
+  notBefore?: string;
+  notAfter?: string;
+  fingerprintSha1?: string;
+  fingerprintSha256?: string;
+  dnsNames?: string[];
+  isCa?: boolean;
+}
+
 export interface TLSInfo {
   version?: string;
+  versionId?: number;
   cipher?: string;
+  cipherSuite?: string;
+  cipherSuiteId?: number;
   alpn?: string;
+  alpnOffered?: string[];
   serverName?: string;
   subjectCN?: string;
   issuer?: string;
+  serverCert?: CertInfo;
+  clientCert?: CertInfo;
+  chainLen?: number;
+  handshakeError?: string;
+  certWarning?: string;
+}
+
+export interface FlowScriptLog {
+  ts?: number;
+  level?: string;
+  script?: string;
+  message?: string;
+  msg?: string;
+  data?: unknown;
+  error?: string;
+  phase?: string;
+}
+
+export interface InterceptorHit {
+  kind?: string;
+  category?: string;
+  name?: string;
+  rule?: string;
+  ruleId?: string;
+  id?: string;
+  phase?: string;
+  action?: string;
+  count?: number;
+  detail?: string;
+}
+
+export interface RespSnapshot {
+  statusCode?: number;
+  statusText?: string;
+  headers?: HeaderPair[];
+  contentType?: string;
+  body?: string;
+  bodyBase64?: string;
+  bodySize?: number;
+  origSize?: number;
+  truncated?: boolean;
+  hasBodyFile?: boolean;
 }
 
 export interface FlowDetail extends FlowSummary {
@@ -44,15 +109,60 @@ export interface FlowDetail extends FlowSummary {
   respBodyKept?: number;
   reqBodyOmitted?: string;
   respBodyOmitted?: string;
+  reqBodyFile?: string;
+  respBodyFile?: string;
+  reqBodyFileSize?: number;
+  respBodyFileSize?: number;
+  reqBodyFileCapped?: boolean;
+  respBodyFileCapped?: boolean;
   reqBodySize?: number;
   respBodySize?: number;
   reqHeadersSize?: number;
   respHeadersSize?: number;
   notes?: string[];
+  scriptLogs?: FlowScriptLog[];
+  respOrig?: RespSnapshot;
+  respDraft?: RespSnapshot;
+  hasRespOrig?: boolean;
+  hasRespDraft?: boolean;
+  respRev?: number;
+  breakpointDraftDirty?: boolean;
+  interceptors?: string[];
+  interceptorHits?: InterceptorHit[];
+  gatewayAction?: string;
+  gatewayRule?: string;
+  directResponse?: boolean;
+  directUpstream?: string;
+  directUpstreamStatus?: number;
+  directUpstreamError?: string;
   serverIP?: string;
   serverPort?: number;
   clientPort?: number;
+  appPackage?: string;
+  clientModel?: string;
+  streamId?: number;
+  connId?: number;
   proxyProto?: string;
+  source?: string;
+  origin?: string;
+  aiSession?: string;
+  aiRuleHit?: boolean;
+  incognito?: boolean;
+  replay?: boolean;
+  tunnel?: boolean;
+  isWebSocket?: boolean;
+  wsClosed?: boolean;
+  isSSE?: boolean;
+  sseCount?: number;
+  tcpChunkCount?: number;
+  appProto?: string;
+  isGrpc?: boolean;
+  grpcStatus?: string;
+  grpcMessage?: string;
+  reqHeaderCount?: number;
+  respHeaderCount?: number;
+  reqCookieCount?: number;
+  respSetCookieCount?: number;
   tls?: TLSInfo;
 }
 
