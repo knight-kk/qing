@@ -115,7 +115,9 @@
     outline: none;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
-      color var(--wb-dur-state) var(--wb-ease-state);
+      border-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state),
+      box-shadow var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-lf-trigger-rail {
@@ -141,6 +143,10 @@
     color: var(--wb-on-surface);
   }
 
+  .wb-lf-trigger-active {
+    border-color: var(--wb-outline-variant);
+  }
+
   .wb-lf-trigger:focus-visible {
     box-shadow: 0 0 0 2px var(--wb-focus-ring);
   }
@@ -148,19 +154,19 @@
   .wb-lf-menu {
     position: absolute;
     z-index: 60;
-    min-width: 196px;
-    padding: 4px;
+    min-width: 204px;
+    padding: 5px;
     display: flex;
     flex-direction: column;
     gap: 2px;
     border-radius: var(--wb-r-md);
-    background: var(--wb-surface-container-highest);
+    background: var(--wb-surface-bright);
     border: 1px solid var(--wb-outline-variant);
     box-shadow: var(--wb-shadow-float);
   }
 
   .wb-lf-menu-rail {
-    right: calc(100% + 8px);
+    right: calc(100% + 10px);
     bottom: 0;
   }
 
@@ -172,20 +178,23 @@
   .wb-lf-item {
     width: 100%;
     height: 30px;
-    padding: 0 8px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
     gap: 8px;
     border: 0;
-    border-radius: var(--wb-r-xs);
+    border-radius: var(--wb-r-sm);
     background: transparent;
     color: var(--wb-on-surface);
     font-size: var(--wb-fs-sm);
+    font-weight: 500;
     text-align: left;
     cursor: pointer;
     white-space: nowrap;
     outline: none;
-    transition: background-color var(--wb-dur-state) var(--wb-ease-state);
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-lf-item:hover {
@@ -202,6 +211,7 @@
     align-items: center;
     justify-content: center;
     color: var(--wb-on-surface-variant);
+    transition: color var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-lf-item:hover .wb-lf-item-icon {

@@ -26,6 +26,16 @@
   const interceptGroup = TOOL_GROUPS[1].items;
   const proxyGroup = TOOL_GROUPS[2].items;
 
+  type RailTone = 'success' | 'warning' | 'error' | 'primary';
+
+  function resolveTone(tool: ToolEntry, badge?: ToolBadgeState): RailTone {
+    const rawTone: string | undefined = badge?.tone;
+    if (tool.id === 'breakpoint' || rawTone === 'error') return 'error';
+    if (tool.id === 'throttle' || rawTone === 'warning') return 'warning';
+    if (tool.id === 'sysproxy' || tool.id === 'ssl' || tool.id === 'upstream') return 'success';
+    return 'primary';
+  }
+
   function toolTip(tool: ToolEntry, active: boolean): string {
     const label = t(tool.labelKey);
     if (!tool.toggleable) return label;
@@ -45,12 +55,17 @@
     {#each assistantGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
       {@const active = badge?.active ?? false}
+      {@const tone = resolveTone(tool, badge)}
       {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
         type="button"
         class="wb-rr-btn"
         class:wb-rr-btn-drawer={drawerOpen}
+        class:wb-rr-btn-on-success={active && tone === 'success'}
+        class:wb-rr-btn-on-warn={active && tone === 'warning'}
+        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
@@ -65,8 +80,10 @@
         {#if active}
           <span
             class="wb-rr-dot"
-            class:wb-rr-dot-warn={badge?.tone === 'warning'}
-            class:wb-rr-dot-primary={badge?.tone === 'primary'}
+            class:wb-rr-dot-success={tone === 'success'}
+            class:wb-rr-dot-warn={tone === 'warning'}
+            class:wb-rr-dot-err={tone === 'error'}
+            class:wb-rr-dot-primary={tone === 'primary'}
             aria-hidden="true"
           ></span>
         {/if}
@@ -78,10 +95,15 @@
     {#each interceptGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
       {@const active = badge?.active ?? false}
+      {@const tone = resolveTone(tool, badge)}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
         type="button"
         class="wb-rr-btn"
+        class:wb-rr-btn-on-success={active && tone === 'success'}
+        class:wb-rr-btn-on-warn={active && tone === 'warning'}
+        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
@@ -96,8 +118,10 @@
         {#if active}
           <span
             class="wb-rr-dot"
-            class:wb-rr-dot-warn={badge?.tone === 'warning'}
-            class:wb-rr-dot-primary={badge?.tone === 'primary'}
+            class:wb-rr-dot-success={tone === 'success'}
+            class:wb-rr-dot-warn={tone === 'warning'}
+            class:wb-rr-dot-err={tone === 'error'}
+            class:wb-rr-dot-primary={tone === 'primary'}
             aria-hidden="true"
           ></span>
         {/if}
@@ -109,12 +133,17 @@
     {#each proxyGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
       {@const active = badge?.active ?? false}
+      {@const tone = resolveTone(tool, badge)}
       {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
         type="button"
         class="wb-rr-btn"
         class:wb-rr-btn-drawer={drawerOpen}
+        class:wb-rr-btn-on-success={active && tone === 'success'}
+        class:wb-rr-btn-on-warn={active && tone === 'warning'}
+        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
@@ -129,8 +158,10 @@
         {#if active}
           <span
             class="wb-rr-dot"
-            class:wb-rr-dot-warn={badge?.tone === 'warning'}
-            class:wb-rr-dot-primary={badge?.tone === 'primary'}
+            class:wb-rr-dot-success={tone === 'success'}
+            class:wb-rr-dot-warn={tone === 'warning'}
+            class:wb-rr-dot-err={tone === 'error'}
+            class:wb-rr-dot-primary={tone === 'primary'}
             aria-hidden="true"
           ></span>
         {/if}
@@ -151,9 +182,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    padding: var(--wb-space-xs) 6px;
-    background: var(--wb-surface-dim);
-    border-left: 1px solid var(--wb-outline-variant);
+    padding: 10px 6px;
+    border-radius: var(--wb-r-lg);
+    background: var(--wb-rail-bg, var(--wb-surface-container-low));
+    border: 1px solid var(--wb-outline-variant);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
   }
 
   .wb-rr-section {
@@ -167,7 +200,7 @@
   .wb-rr-sep {
     width: 24px;
     height: 1px;
-    background: var(--wb-outline-variant);
+    background: var(--wb-divider-subtle, var(--wb-outline-variant));
     margin: 2px 0;
   }
 
@@ -178,7 +211,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: var(--wb-r-sm);
     background: transparent;
     color: var(--wb-on-surface-variant);
@@ -186,6 +219,7 @@
     outline: none;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
+      border-color var(--wb-dur-state) var(--wb-ease-state),
       color var(--wb-dur-state) var(--wb-ease-state),
       box-shadow var(--wb-dur-state) var(--wb-ease-state);
   }
@@ -208,12 +242,41 @@
   .wb-rr-btn-drawer:hover {
     background: var(--wb-primary-container);
     color: var(--wb-on-primary-container);
+    border-color: color-mix(in srgb, var(--wb-primary) 24%, transparent);
+  }
+
+  .wb-rr-btn-on-success,
+  .wb-rr-btn-on-success:hover {
+    background: color-mix(in srgb, var(--wb-success-container) 82%, transparent);
+    color: var(--wb-on-success-container);
+    border-color: color-mix(in srgb, var(--wb-success) 24%, transparent);
+  }
+
+  .wb-rr-btn-on-warn,
+  .wb-rr-btn-on-warn:hover {
+    background: color-mix(in srgb, var(--wb-warning-container) 82%, transparent);
+    color: var(--wb-on-warning-container);
+    border-color: color-mix(in srgb, var(--wb-warning) 24%, transparent);
+  }
+
+  .wb-rr-btn-on-err,
+  .wb-rr-btn-on-err:hover {
+    background: color-mix(in srgb, var(--wb-error-container) 82%, transparent);
+    color: var(--wb-on-error-container);
+    border-color: color-mix(in srgb, var(--wb-error) 24%, transparent);
+  }
+
+  .wb-rr-btn-on-primary,
+  .wb-rr-btn-on-primary:hover {
+    background: color-mix(in srgb, var(--wb-primary-container) 82%, transparent);
+    color: var(--wb-on-primary-container);
+    border-color: color-mix(in srgb, var(--wb-primary) 24%, transparent);
   }
 
   .wb-rr-btn-drawer::after {
     content: '';
     position: absolute;
-    right: -6px;
+    right: -7px;
     top: 7px;
     bottom: 7px;
     width: 2px;
@@ -223,17 +286,26 @@
 
   .wb-rr-dot {
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: 3px;
+    right: 3px;
     width: 6px;
     height: 6px;
     border-radius: var(--wb-r-full);
+    background: var(--wb-primary);
+    box-shadow: 0 0 0 1.5px var(--wb-rail-bg, var(--wb-surface-container-low));
+    pointer-events: none;
+  }
+
+  .wb-rr-dot-success {
     background: var(--wb-success);
-    box-shadow: 0 0 0 1px var(--wb-surface-dim);
   }
 
   .wb-rr-dot-warn {
     background: var(--wb-warning);
+  }
+
+  .wb-rr-dot-err {
+    background: var(--wb-error);
   }
 
   .wb-rr-dot-primary {

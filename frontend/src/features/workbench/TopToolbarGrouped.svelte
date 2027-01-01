@@ -21,6 +21,16 @@
 
   let { badges, openDrawer, onToolClick, onToolToggle }: Props = $props();
 
+  type ToolbarTone = 'success' | 'warning' | 'error' | 'primary';
+
+  function resolveTone(tool: ToolEntry, badge?: ToolBadgeState): ToolbarTone {
+    const rawTone: string | undefined = badge?.tone;
+    if (rawTone === 'error' || tool.id === 'breakpoint') return 'error';
+    if (rawTone === 'warning' || tool.id === 'throttle') return 'warning';
+    if (rawTone === 'primary') return 'primary';
+    return 'success';
+  }
+
   function toolTip(tool: ToolEntry, active: boolean): string {
     const label = t(tool.labelKey);
     if (!tool.toggleable) return label;
@@ -41,15 +51,17 @@
       {#each group.items as tool (tool.id)}
         {@const badge = badges[tool.id]}
         {@const active = badge?.active ?? false}
+        {@const tone = resolveTone(tool, badge)}
         {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
         {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
         <button
           type="button"
           class="wb-tb-btn"
-          class:wb-tb-btn-on={active}
-          class:wb-tb-btn-warn={active && badge?.tone === 'warning'}
-          class:wb-tb-btn-primary={active && badge?.tone === 'primary'}
-          class:wb-tb-btn-drawer={drawerOpen}
+          class:wb-tb-btn-on={active && tone === 'success'}
+          class:wb-tb-btn-warn={active && tone === 'warning'}
+          class:wb-tb-btn-err={active && tone === 'error'}
+          class:wb-tb-btn-primary={active && tone === 'primary'}
+          class:wb-tb-btn-drawer={drawerOpen && !active}
           data-testid="wb-tool-{tool.id}"
           data-tool-id={tool.id}
           data-tool-layout="topbar"
@@ -67,8 +79,9 @@
           {#if active}
             <span
               class="wb-tb-dot"
-              class:wb-tb-dot-warn={badge?.tone === 'warning'}
-              class:wb-tb-dot-primary={badge?.tone === 'primary'}
+              class:wb-tb-dot-warn={tone === 'warning'}
+              class:wb-tb-dot-err={tone === 'error'}
+              class:wb-tb-dot-primary={tone === 'primary'}
               aria-hidden="true"
             ></span>
           {/if}
@@ -102,22 +115,26 @@
 
   .wb-tb-btn {
     position: relative;
-    height: 24px;
-    padding: 0 7px;
+    height: 28px;
+    min-width: 28px;
+    padding: 0 6px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: var(--wb-r-xs);
     background: transparent;
     color: var(--wb-on-surface-variant);
     font-size: var(--wb-fs-xs);
     font-weight: 500;
+    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     outline: none;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
+      border-color var(--wb-dur-state) var(--wb-ease-state),
       color var(--wb-dur-state) var(--wb-ease-state);
   }
 
@@ -133,28 +150,38 @@
   .wb-tb-btn-on {
     background: var(--wb-success-container);
     color: var(--wb-on-success-container);
+    border-color: color-mix(in srgb, var(--wb-success) 28%, transparent);
   }
 
   .wb-tb-btn-warn {
     background: var(--wb-warning-container);
     color: var(--wb-on-warning-container);
+    border-color: color-mix(in srgb, var(--wb-warning) 28%, transparent);
+  }
+
+  .wb-tb-btn-err {
+    background: var(--wb-error-container);
+    color: var(--wb-on-error-container);
+    border-color: color-mix(in srgb, var(--wb-error) 28%, transparent);
   }
 
   .wb-tb-btn-primary,
   .wb-tb-btn-drawer {
     background: var(--wb-primary-container);
     color: var(--wb-on-primary-container);
+    border-color: color-mix(in srgb, var(--wb-primary) 26%, transparent);
   }
 
   .wb-tb-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
   }
 
   .wb-tb-icon :global(svg) {
-    width: 13px;
-    height: 13px;
+    width: 15px;
+    height: 15px;
   }
 
   .wb-tb-label {
@@ -167,10 +194,15 @@
     border-radius: var(--wb-r-full);
     background: var(--wb-success);
     flex-shrink: 0;
+    pointer-events: none;
   }
 
   .wb-tb-dot-warn {
     background: var(--wb-warning);
+  }
+
+  .wb-tb-dot-err {
+    background: var(--wb-error);
   }
 
   .wb-tb-dot-primary {
@@ -183,7 +215,24 @@
     }
 
     .wb-tb-btn {
-      padding: 0 6px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      gap: 0;
+    }
+
+    .wb-tb-icon :global(svg) {
+      width: 16px;
+      height: 16px;
+    }
+
+    .wb-tb-dot {
+      position: absolute;
+      top: -1px;
+      right: -1px;
+      width: 7px;
+      height: 7px;
+      box-shadow: 0 0 0 1.5px var(--wb-surface-container);
     }
   }
 </style>

@@ -72,7 +72,8 @@
     outline: none;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
-      color var(--wb-dur-state) var(--wb-ease-state);
+      color var(--wb-dur-state) var(--wb-ease-state),
+      box-shadow var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-layout-opt :global(svg) {
@@ -87,8 +88,9 @@
 
   .wb-layout-opt-active,
   .wb-layout-opt-active:hover {
-    background: var(--wb-primary-container);
-    color: var(--wb-on-primary-container);
+    background: var(--wb-surface-container-lowest);
+    color: var(--wb-primary);
+    box-shadow: var(--wb-shadow-pill);
   }
 
   .wb-layout-opt:focus-visible {
