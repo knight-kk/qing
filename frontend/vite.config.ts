@@ -95,6 +95,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
+        main: fileURLToPath(new URL('./src/entries/main/main.html', import.meta.url)),
         qr: fileURLToPath(new URL('./src/entries/qr/qr.html', import.meta.url)),
       },
     },

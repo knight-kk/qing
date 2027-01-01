@@ -1,0 +1,245 @@
+/* ============================================================
+   Precision Workbench Design Tokens (Spec #1 / DESIGN.md)
+
+   Decoupled from legacy tokens.css / codethemes.css so `npm run tokens:check`
+   and legacy token-parity E2E remain untouched during phased migration.
+   Dark theme = :root default (Precision Dark Studio);
+   Light theme = :root.light / body.light (Airy Daylight Studio).
+   Typography prioritizes Inter / JetBrains Mono via system font stacks
+   with zero bundled font files.
+   Motion tokens delegate to --m-* / --ease-* from tokens.css so all 4
+   motion modes (system | full | eco | reduced) apply seamlessly.
+   ============================================================ */
+
+:root {
+  /* Brand anchors */
+  --wb-brand-accent: #0066ff;
+  --wb-brand-accent-bright: #38bdf8;
+
+  /* Precision Dark Studio — Primary / Secondary / Tertiary */
+  --wb-primary: #5e9bff;
+  --wb-on-primary: #001b4d;
+  --wb-primary-container: #0f2547;
+  --wb-on-primary-container: #c7deff;
+  --wb-secondary: #94a3b8;
+  --wb-on-secondary: #0f172a;
+  --wb-secondary-container: #1b2230;
+  --wb-on-secondary-container: #e2e8f0;
+  --wb-tertiary: #38bdf8;
+  --wb-on-tertiary: #082f49;
+  --wb-tertiary-container: #0d293d;
+  --wb-on-tertiary-container: #bae6fd;
+
+  /* Semantic status */
+  --wb-success: #4ade80;
+  --wb-on-success: #052e16;
+  --wb-success-container: #112a1d;
+  --wb-on-success-container: #bbf7d0;
+  --wb-warning: #fbbf24;
+  --wb-on-warning: #451a03;
+  --wb-warning-container: #2d210b;
+  --wb-on-warning-container: #fde68a;
+  --wb-error: #f87171;
+  --wb-on-error: #450a0a;
+  --wb-error-container: #2e1518;
+  --wb-on-error-container: #fecaca;
+
+  /* 5-step cool tonal surfaces (dark) */
+  --wb-background: #090c12;
+  --wb-on-background: #e6eaf0;
+  --wb-surface: #0c1017;
+  --wb-surface-dim: #07090e;
+  --wb-surface-bright: #1e2533;
+  --wb-surface-container-lowest: #07090e;
+  --wb-surface-container-low: #111620;
+  --wb-surface-container: #161c28;
+  --wb-surface-container-high: #1d2433;
+  --wb-surface-container-highest: #262f42;
+  --wb-on-surface: #e6eaf0;
+  --wb-on-surface-variant: #94a0b2;
+  --wb-outline: #5e697a;
+  --wb-outline-variant: #222b3b;
+  --wb-inverse-surface: #e6eaf0;
+  --wb-inverse-on-surface: #111620;
+
+  /* Derived accent slots (updated dynamically by workbench-accent.ts) */
+  --wb-focus-ring: rgba(94, 155, 255, 0.40);
+  --wb-rail-indicator: var(--wb-primary);
+  --wb-row-sel-bg: #112038;
+  --wb-row-sel-indicator: var(--wb-primary);
+  --wb-accent-hover: #7ab0ff;
+  --wb-accent-subtle: rgba(94, 155, 255, 0.12);
+
+  /* HTTP method badge colors (dark) */
+  --wb-method-get-bg: #0d293d;
+  --wb-method-get-fg: #38bdf8;
+  --wb-method-post-bg: #112a1d;
+  --wb-method-post-fg: #4ade80;
+  --wb-method-put-bg: #2d210b;
+  --wb-method-put-fg: #fbbf24;
+  --wb-method-patch-bg: #24193c;
+  --wb-method-patch-fg: #c084fc;
+  --wb-method-delete-bg: #2e1518;
+  --wb-method-delete-fg: #f87171;
+  --wb-method-head-bg: #0f2547;
+  --wb-method-head-fg: #93c5fd;
+  --wb-method-options-bg: #132c33;
+  --wb-method-options-fg: #5eead4;
+
+  /* Protocol badge colors (dark) */
+  --wb-proto-h2-bg: #0d293d;
+  --wb-proto-h2-fg: #7dd3fc;
+  --wb-proto-ws-bg: #0f2a2a;
+  --wb-proto-ws-fg: #5eead4;
+  --wb-proto-sse-bg: #2c210e;
+  --wb-proto-sse-fg: #fcd34d;
+  --wb-proto-grpc-bg: #1e1c3a;
+  --wb-proto-grpc-fg: #a5b4fc;
+  --wb-proto-pb-bg: #24193c;
+  --wb-proto-pb-fg: #d8b4fe;
+
+  /* Ambient elevation (hairlines preferred over heavy shadows) */
+  --wb-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --wb-shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  /* Shapes (DESIGN.md) */
+  --wb-r-xs: 4px;
+  --wb-r-sm: 6px;
+  --wb-r-md: 8px;
+  --wb-r-lg: 10px;
+  --wb-r-xl: 12px;
+  --wb-r-full: 9999px;
+
+  /* Spacing & Layout (4px grid) */
+  --wb-space-2xs: 4px;
+  --wb-space-xs: 8px;
+  --wb-space-sm: 12px;
+  --wb-space-md: 16px;
+  --wb-space-lg: 20px;
+  --wb-space-xl: 24px;
+  --wb-rail-width: 52px;
+  --wb-toolbar-height: 44px;
+  --wb-statusbar-height: 26px;
+
+  /* Typography — Inter / JetBrains Mono first, graceful system fallback */
+  --wb-font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wb-font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Microsoft YaHei", monospace;
+  --wb-fs-xs: 11px;
+  --wb-fs-sm: 12px;
+  --wb-fs-md: 13px;
+  --wb-fs-title: 14px;
+  --wb-fs-headline: 20px;
+  --wb-fs-display: 36px;
+  --wb-lh-tight: 14px;
+  --wb-lh-sm: 16px;
+  --wb-lh-md: 18px;
+  --wb-lh-title: 20px;
+  --wb-lh-headline: 28px;
+}
+
+/* Motion — declared on body so body.motion-eco / body.motion-reduced overrides of --m-* re-evaluate here */
+body {
+  --wb-dur-state: var(--m-micro, 100ms);
+  --wb-dur-pane: var(--m-fast, 180ms);
+  --wb-ease-state: var(--ease-enter, ease-out);
+  --wb-ease-pane: var(--ease-move, cubic-bezier(0.2, 0, 0, 1));
+}
+
+:root.light,
+body.light {
+  /* Airy Daylight Studio — Primary / Secondary / Tertiary */
+  --wb-primary: #0050cb;
+  --wb-on-primary: #ffffff;
+  --wb-primary-container: #e8f1ff;
+  --wb-on-primary-container: #002b75;
+  --wb-secondary: #334155;
+  --wb-on-secondary: #ffffff;
+  --wb-secondary-container: #e2e8f0;
+  --wb-on-secondary-container: #1e293b;
+  --wb-tertiary: #006275;
+  --wb-on-tertiary: #ffffff;
+  --wb-tertiary-container: #ddf6fc;
+  --wb-on-tertiary-container: #003641;
+
+  /* Semantic status */
+  --wb-success: #15803d;
+  --wb-on-success: #ffffff;
+  --wb-success-container: #dcfce7;
+  --wb-on-success-container: #14532d;
+  --wb-warning: #b45309;
+  --wb-on-warning: #ffffff;
+  --wb-warning-container: #fef3c7;
+  --wb-on-warning-container: #78350f;
+  --wb-error: #b91c1c;
+  --wb-on-error: #ffffff;
+  --wb-error-container: #fee2e2;
+  --wb-on-error-container: #7f1d1d;
+
+  /* 5-step cool tonal surfaces (light) */
+  --wb-background: #f3f6fb;
+  --wb-on-background: #0f172a;
+  --wb-surface: #f3f6fb;
+  --wb-surface-dim: #e4e9f2;
+  --wb-surface-bright: #ffffff;
+  --wb-surface-container-lowest: #ffffff;
+  --wb-surface-container-low: #f7f9fc;
+  --wb-surface-container: #eef2f8;
+  --wb-surface-container-high: #e4e9f2;
+  --wb-surface-container-highest: #d8e0ec;
+  --wb-on-surface: #0f172a;
+  --wb-on-surface-variant: #475569;
+  --wb-outline: #94a3b8;
+  --wb-outline-variant: #d4dce8;
+  --wb-inverse-surface: #1e293b;
+  --wb-inverse-on-surface: #f8fafc;
+
+  /* Derived accent slots (light defaults) */
+  --wb-focus-ring: rgba(0, 80, 203, 0.30);
+  --wb-rail-indicator: var(--wb-primary);
+  --wb-row-sel-bg: #eef4ff;
+  --wb-row-sel-indicator: var(--wb-primary);
+  --wb-accent-hover: #0042a8;
+  --wb-accent-subtle: rgba(0, 80, 203, 0.08);
+
+  /* HTTP method badge colors (light) */
+  --wb-method-get-bg: #ddf6fc;
+  --wb-method-get-fg: #006275;
+  --wb-method-post-bg: #dcfce7;
+  --wb-method-post-fg: #15803d;
+  --wb-method-put-bg: #fef3c7;
+  --wb-method-put-fg: #b45309;
+  --wb-method-patch-bg: #f3e8ff;
+  --wb-method-patch-fg: #6d28d9;
+  --wb-method-delete-bg: #fee2e2;
+  --wb-method-delete-fg: #b91c1c;
+  --wb-method-head-bg: #e8f1ff;
+  --wb-method-head-fg: #0050cb;
+  --wb-method-options-bg: #ccfbf1;
+  --wb-method-options-fg: #0f766e;
+
+  /* Protocol badge colors (light) */
+  --wb-proto-h2-bg: #e0f2fe;
+  --wb-proto-h2-fg: #0369a1;
+  --wb-proto-ws-bg: #ccfbf1;
+  --wb-proto-ws-fg: #0f766e;
+  --wb-proto-sse-bg: #fef3c7;
+  --wb-proto-sse-fg: #b45309;
+  --wb-proto-grpc-bg: #e0e7ff;
+  --wb-proto-grpc-fg: #4338ca;
+  --wb-proto-pb-bg: #f3e8ff;
+  --wb-proto-pb-fg: #6d28d9;
+
+  /* Ambient elevation (light) */
+  --wb-shadow-float: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --wb-shadow-pill: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+/* Precision numeric & monospace utilities */
+.wb-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-mono {
+  font-family: var(--wb-font-mono);
+  font-variant-numeric: tabular-nums;
+}

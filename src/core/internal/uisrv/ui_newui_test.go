@@ -42,29 +42,94 @@ func injectEmptyDist(srv *Server) {
 	injectDist(srv, nil)
 }
 
-// 路由登记表钉子（工单 #21 验收）：登记路由必须全部属于壳能力契约包
-// shellapi.Specs 的 25 路独立窗口表（主窗 "/" 留到 Phase 4）；
-// 不要照抄 childlibs 裁剪表（那张漏了 /upstream）。Phase 0 只登记 /qr 且未切换。
+// 路由登记表钉子：登记路由除主窗 "/"（别名 main）外，必须全部属于壳能力契约包
+// shellapi.Specs 的 25 路独立窗口表；不要照抄 childlibs 裁剪表（那张表漏了 /upstream）。
+// M1 登记 "/"（未切换）与 /qr（试点窗口，未切换）。
 func TestNewUIRoutes_MembershipPin(t *testing.T) {
-	if len(newUIRoutes) != 1 {
-		t.Fatalf("Phase 0 只应登记 /qr 一条，实登记 %d 条：%v", len(newUIRoutes), newUIRoutes)
+	if len(newUIRoutes) != 2 {
+		t.Fatalf("当前应登记 / 与 /qr 两条，实登记 %d 条：%v", len(newUIRoutes), newUIRoutes)
 	}
-	e, ok := newUIRoutes["/qr"]
+	mainEntry, ok := newUIRoutes["/"]
+	if !ok {
+		t.Fatal("/（新主工作台）必须已登记")
+	}
+	if mainEntry.entry != "app/main.html" {
+		t.Fatalf("/ 的入口应为 app/main.html，实得 %q", mainEntry.entry)
+	}
+	if mainEntry.alias != "main" {
+		t.Fatalf("/ 的别名应为 main，实得 %q", mainEntry.alias)
+	}
+	if mainEntry.switched {
+		t.Fatal("M1 阶段 / 应为未切换（登记 ≠ 默认启用，GLOSSARY「路由切换」）")
+	}
+	qrEntry, ok := newUIRoutes["/qr"]
 	if !ok {
 		t.Fatal("/qr（试点窗口）必须已登记")
 	}
-	if e.entry != "app/qr.html" {
-		t.Fatalf("/qr 的入口应为 app/qr.html，实得 %q", e.entry)
+	if qrEntry.entry != "app/qr.html" {
+		t.Fatalf("/qr 的入口应为 app/qr.html，实得 %q", qrEntry.entry)
 	}
-	if e.switched {
+	if qrEntry.switched {
 		t.Fatal("Phase 0 的 /qr 应为未切换（登记 ≠ 默认启用，GLOSSARY「路由切换」）")
 	}
-	if _, ok := newUIRoutes["/"]; ok {
-		t.Fatal("主窗 / 属 Phase 4，Phase 0 不得登记")
-	}
 	for route := range newUIRoutes {
+		if route == "/" {
+			continue
+		}
 		if _, ok := shellapi.ByPath(route); !ok {
 			t.Fatalf("登记路由 %s 不在 shellapi.Specs 25 路独立窗口表内", route)
+		}
+	}
+}
+
+// 命中链：QING_NEW_UI=main / all / main,,qr / / 命中 "/" 并返回 app/main.html；
+// 列表中的空项（如 "qr," 或 ",,"）不得误命中 "/"；产物缺失或关闭值一律回退旧前端。
+func TestHandleUI_MainServesNewEntryWhenEnabled(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	injectDist(srv, map[string]string{
+		"app/main.html": "<!doctype html><title>main</title>NEW-MAIN-MARKER",
+		"app/qr.html":   "<!doctype html><title>qr</title>NEW-QR-MARKER",
+	})
+
+	for _, env := range []string{"main", "MAIN", "all", "main,,qr", " /main , ", "/"} {
+		t.Setenv(newUIEnv, env)
+		rec := getUI(t, srv, "/")
+		if rec.Code != 200 {
+			t.Fatalf("QING_NEW_UI=%q GET / = %d，应 200", env, rec.Code)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, "NEW-MAIN-MARKER") {
+			t.Fatalf("QING_NEW_UI=%q GET / 应返回新主工作台 HTML，实得 %.120q", env, body)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
+			t.Fatalf("QING_NEW_UI=%q GET / Content-Type = %q", env, ct)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Fatalf("QING_NEW_UI=%q GET / Cache-Control = %q", env, cc)
+		}
+	}
+
+	// 列表空项、无关项、否定值与未设置：一律不得命中 "/"
+	for _, env := range []string{"", "0", "false", "off", "no", "disable", "disabled", "qr", "qr,", ",,", " ,qr "} {
+		t.Setenv(newUIEnv, env)
+		rec := getUI(t, srv, "/")
+		if strings.Contains(rec.Body.String(), "NEW-MAIN-MARKER") {
+			t.Fatalf("QING_NEW_UI=%q 时 / 必须走旧前端，不得误命中", env)
+		}
+	}
+}
+
+// 产物缺失时，即便 QING_NEW_UI=main 或 all，"/" 也必须逐字节回退旧前端。
+func TestHandleUI_MainMissingArtifactFallsBackToLegacy(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	injectEmptyDist(srv)
+	t.Setenv(newUIEnv, "")
+	baseline := snapshotUI(t, srv, "/")
+
+	for _, env := range []string{"main", "all", "/"} {
+		t.Setenv(newUIEnv, env)
+		got := snapshotUI(t, srv, "/")
+		if !got.sameAs(baseline) {
+			t.Fatalf("产物缺失 + QING_NEW_UI=%q 时 GET / 与旧前端基线不一致", env)
 		}
 	}
 }
@@ -257,23 +322,33 @@ func TestHandleUI_ArtifactsAbsent_ByteForByteOldUI(t *testing.T) {
 }
 
 // 硬契约：产物**存在**时，未迁移的 24 路（含 /rewriteedit、/bpedit、/upstream 三个
-// 保留页内形态入口）+ 主窗在任何开关取值下行为逐字节不变（状态码 + 响应头 + 响应体，
-// 评审 m7）；/qr 仅在开关点名它时才变。
+// 保留页内形态入口）在任何开关取值下行为逐字节不变（状态码 + 响应头 + 响应体，
+// 评审 m7）；"/" 与 /qr 仅在开关点名或 all 时才变。
 func TestHandleUI_UnmigratedRoutes_ByteForByteUnchanged(t *testing.T) {
 	srv := newTestServerWithProxy(t)
 	baseline := map[string]uiResponseSnapshot{}
 	for _, path := range allUIRoutes() {
 		baseline[path] = snapshotUI(t, srv, path)
 	}
-	injectDist(srv, map[string]string{"app/qr.html": "<!doctype html>NEW-QR-MARKER"})
-	for _, v := range []string{"", "0", "qr", "all"} {
+	injectDist(srv, map[string]string{
+		"app/main.html": "<!doctype html>NEW-MAIN-MARKER",
+		"app/qr.html":   "<!doctype html>NEW-QR-MARKER",
+	})
+	for _, v := range []string{"", "0", "qr", "main", "all"} {
 		t.Setenv(newUIEnv, v)
 		for _, path := range allUIRoutes() {
 			got := snapshotUI(t, srv, path)
 			qrWantsNew := path == "/qr" && (v == "qr" || v == "all")
+			mainWantsNew := path == "/" && (v == "main" || v == "all")
 			if qrWantsNew {
 				if !strings.Contains(string(got.body), "NEW-QR-MARKER") {
 					t.Fatalf("QING_NEW_UI=%q 时 /qr 应走新前端", v)
+				}
+				continue
+			}
+			if mainWantsNew {
+				if !strings.Contains(string(got.body), "NEW-MAIN-MARKER") {
+					t.Fatalf("QING_NEW_UI=%q 时 / 应走新前端", v)
 				}
 				continue
 			}

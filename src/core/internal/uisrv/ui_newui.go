@@ -57,18 +57,21 @@ type newUIEntry struct {
 	// entry 是新入口 HTML 在 dist FS 内的路径（dist/ 为根，如 "app/qr.html"）。
 	// Vite 多入口按窗口群组合并（方案 §4.1）：多个路由可指向同一入口 HTML。
 	entry string
+	// alias 是 QING_NEW_UI 逗号列表中的可读别名（根路径 "/" 使用 "main"）。
+	alias string
 	// switched 是「已切换」标记：QING_NEW_UI 未设置时仅已切换路由走新前端。
-	// 路由切换 = 置 true 并合入集成分支（GLOSSARY「路由切换」）；Phase 0 不切。
+	// 路由切换 = 置 true 并合入集成分支（GLOSSARY「路由切换」）；M1 暂不切。
 	switched bool
 }
 
 // newUIRoutes 是路由登记表（GLOSSARY：路由登记表）。
 //
-// 登记的路由必须是壳能力契约包 shellapi.Specs 的 25 路独立窗口表内的基路由
-// （主窗 "/" 留到 Phase 4），由 TestNewUIRoutes_MembershipPin 钉住；
+// 除主窗 "/"（别名 main，指向 app/main.html）外，登记的路由必须是壳能力契约包
+// shellapi.Specs 的 25 路独立窗口表内的基路由，由 TestNewUIRoutes_MembershipPin 钉住；
 // 不要照抄 childlibs 的子窗裁剪表——那张表漏了 /upstream。
-// Phase 0 只登记 /qr（试点窗口）且未切换；后续工单随迁移进度追加登记 / 置切换。
+// 当前登记 "/" 与 /qr，均未切换（默认仍走旧前端）。
 var newUIRoutes = map[string]newUIEntry{
+	"/":   {entry: "app/main.html", alias: "main"},
 	"/qr": {entry: "app/qr.html"},
 }
 
@@ -94,10 +97,21 @@ func newUIActive(route string) bool {
 		return true // 全部已迁移路由（含尚未切换的）
 	}
 	// 逗号分隔的路由列表：列表内的已登记路由启用（含未切换的，定向试用）；
-	// 项可带可不带前导 "/"，大小写不敏感；未知 / 未登记项忽略（空项同理）。
+	// 项可带可不带前导 "/"，大小写不敏感；空项与未知 / 未登记项忽略。
 	want := strings.TrimPrefix(route, "/")
 	for _, item := range strings.Split(v, ",") {
-		if strings.TrimPrefix(strings.TrimSpace(item), "/") == want {
+		raw := strings.TrimSpace(item)
+		if raw == "" {
+			continue
+		}
+		if raw == "/" && route == "/" {
+			return true
+		}
+		tok := strings.TrimPrefix(raw, "/")
+		if tok == "" {
+			continue
+		}
+		if tok == want || (entry.alias != "" && tok == entry.alias) {
 			return true
 		}
 	}
