@@ -170,6 +170,46 @@
 <div class="wb-cv" data-testid={`wb-code-viewer-${side}`} data-lang={lang} data-wrap={wordWrap ? '1' : '0'}>
   <div class="wb-cv-bar">
     <div class="wb-cv-meta">
+      {#if isJson && displayText}
+        <div class="wb-cv-seg" role="group" aria-label={lang.toUpperCase()}>
+          <button
+            type="button"
+            class="wb-cv-seg-btn"
+            class:wb-cv-seg-active={transformMode === 'pretty'}
+            data-testid={`wb-cv-format-${side}`}
+            data-tip={t('df.kv_fmt_toggle')}
+            aria-label={t('df.kv_fmt_toggle')}
+            aria-pressed={transformMode === 'pretty'}
+            onclick={handleFormat}
+          >
+            <span>{t('df.kv_fmt_toggle')}</span>
+          </button>
+          <button
+            type="button"
+            class="wb-cv-seg-btn"
+            class:wb-cv-seg-active={transformMode === 'minified'}
+            data-testid={`wb-cv-minify-${side}`}
+            data-tip={t('tp.minify')}
+            aria-label={t('tp.minify')}
+            aria-pressed={transformMode === 'minified'}
+            onclick={handleMinify}
+          >
+            <span>{t('tp.minify')}</span>
+          </button>
+          <button
+            type="button"
+            class="wb-cv-seg-btn"
+            class:wb-cv-seg-active={transformMode === 'raw'}
+            data-testid={`wb-cv-reset-${side}`}
+            data-tip={t('df.kv_reset_raw')}
+            aria-label={t('df.kv_reset_raw')}
+            aria-pressed={transformMode === 'raw'}
+            onclick={handleReset}
+          >
+            <span>{t('diff.fmt_raw')}</span>
+          </button>
+        </div>
+      {/if}
       <span class="wb-cv-lang wb-mono">{lang.toUpperCase()}</span>
       {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
         <span class="wb-cv-badge" data-testid={`wb-cv-truncated-${side}`}>
@@ -179,43 +219,6 @@
     </div>
 
     <div class="wb-cv-actions">
-      {#if isJson && displayText}
-        <button
-          type="button"
-          class="wb-cv-btn"
-          class:wb-cv-btn-active={transformMode === 'pretty'}
-          data-testid={`wb-cv-format-${side}`}
-          data-tip={t('df.kv_fmt_toggle')}
-          aria-label={t('df.kv_fmt_toggle')}
-          onclick={handleFormat}
-        >
-          <span>{t('df.kv_fmt_toggle')}</span>
-        </button>
-        <button
-          type="button"
-          class="wb-cv-btn"
-          class:wb-cv-btn-active={transformMode === 'minified'}
-          data-testid={`wb-cv-minify-${side}`}
-          data-tip={t('tp.minify')}
-          aria-label={t('tp.minify')}
-          onclick={handleMinify}
-        >
-          <span>{t('tp.minify')}</span>
-        </button>
-        {#if transformMode !== 'raw'}
-          <button
-            type="button"
-            class="wb-cv-btn"
-            data-testid={`wb-cv-reset-${side}`}
-            data-tip={t('df.kv_reset_raw')}
-            aria-label={t('df.kv_reset_raw')}
-            onclick={handleReset}
-          >
-            <span>{t('fa.restore')}</span>
-          </button>
-        {/if}
-      {/if}
-
       <button
         type="button"
         class="wb-cv-btn"
@@ -310,31 +313,84 @@
 
   .wb-cv-bar {
     flex-shrink: 0;
-    height: 30px;
-    padding: 0 var(--wb-space-xs);
+    height: 34px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--wb-space-xs);
-    background: var(--wb-surface-container-low);
+    background: var(--wb-surface-container-lowest);
     border-bottom: 1px solid var(--wb-outline-variant);
   }
 
   .wb-cv-meta {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
 
+  .wb-cv-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--wb-r-sm);
+    background: var(--wb-surface-container);
+    border: 1px solid var(--wb-outline-variant);
+    flex-shrink: 0;
+  }
+
+  .wb-cv-seg-btn {
+    height: 22px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    font-size: var(--wb-fs-xs);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state),
+      box-shadow var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-cv-seg-btn:hover {
+    color: var(--wb-on-surface);
+  }
+
+  .wb-cv-seg-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
+  }
+
+  .wb-cv-seg-active {
+    background: var(--wb-surface-container-lowest);
+    color: var(--wb-on-surface);
+    font-weight: 600;
+    box-shadow: var(--wb-shadow-pill, 0 1px 2px rgba(0, 0, 0, 0.2));
+  }
+
   .wb-cv-lang {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
     font-size: var(--wb-fs-xs);
     font-weight: 600;
+    line-height: 1;
     color: var(--wb-on-surface-variant);
-    padding: 1px 6px;
+    padding: 0 6px;
     border-radius: var(--wb-r-xs);
     background: var(--wb-surface-container);
     border: 1px solid var(--wb-outline-variant);
+    flex-shrink: 0;
   }
 
   .wb-cv-badge {
@@ -346,24 +402,21 @@
   .wb-cv-actions {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     flex-shrink: 0;
   }
 
   .wb-cv-btn {
-    height: 22px;
-    min-width: 24px;
-    padding: 0 6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
     border: 1px solid transparent;
     border-radius: var(--wb-r-xs);
     background: transparent;
     color: var(--wb-on-surface-variant);
-    font-size: var(--wb-fs-xs);
-    font-weight: 500;
     cursor: pointer;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
@@ -377,7 +430,7 @@
   }
 
   .wb-cv-btn:hover:not(:disabled) {
-    background: var(--wb-surface-container-high);
+    background: var(--wb-surface-container);
     color: var(--wb-on-surface);
   }
 
@@ -394,7 +447,7 @@
   .wb-cv-btn-active {
     background: var(--wb-primary-container);
     color: var(--wb-on-primary-container);
-    border-color: var(--wb-outline-variant);
+    border-color: color-mix(in srgb, var(--wb-primary) 24%, transparent);
   }
 
   .wb-cv-banner {
@@ -418,6 +471,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    background: var(--wb-surface-container-low);
     overflow: hidden;
   }
 
@@ -446,9 +500,10 @@
     flex: 1 1 auto;
     min-height: 0;
     margin: 0;
-    padding: var(--wb-space-xs);
+    padding: 10px 12px;
     overflow: auto;
     font-size: var(--wb-fs-sm);
+    background: var(--wb-surface-container-low);
     color: var(--wb-on-surface);
     white-space: pre-wrap;
     word-break: break-all;

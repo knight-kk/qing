@@ -156,33 +156,49 @@ export async function createCodeViewer(opts: CreateViewerOptions): Promise<CodeV
     '&': {
       height: '100%',
       width: '100%',
-      backgroundColor: 'var(--wb-surface-container-lowest)',
+      backgroundColor: 'var(--wb-surface-container-low)',
       color: 'var(--wb-on-surface)',
       fontFamily: 'var(--wb-font-mono)',
       fontSize: 'var(--wb-fs-sm)',
     },
     '.cm-scroller': {
       fontFamily: 'var(--wb-font-mono)',
-      lineHeight: '1.5',
+      lineHeight: '1.55',
       overflow: 'auto',
+      scrollbarWidth: 'thin',
+      scrollbarColor: 'var(--wb-scrollbar-thumb, rgba(148, 160, 178, 0.24)) transparent',
+    },
+    '.cm-scroller::-webkit-scrollbar': {
+      width: '6px',
+      height: '6px',
+    },
+    '.cm-scroller::-webkit-scrollbar-thumb': {
+      backgroundColor: 'var(--wb-scrollbar-thumb, rgba(148, 160, 178, 0.24))',
+      borderRadius: '9999px',
+    },
+    '.cm-scroller::-webkit-scrollbar-thumb:hover': {
+      backgroundColor: 'var(--wb-scrollbar-thumb-hover, rgba(148, 160, 178, 0.42))',
+    },
+    '.cm-scroller::-webkit-scrollbar-track': {
+      backgroundColor: 'transparent',
     },
     '.cm-content': {
-      padding: '8px 0',
+      padding: '10px 0',
       caretColor: 'var(--wb-primary)',
     },
     '.cm-line': {
-      padding: '0 10px',
+      padding: '0 12px',
     },
     '.cm-gutters': {
       backgroundColor: 'var(--wb-surface-container-low)',
-      color: 'var(--k-ln, var(--wb-on-surface-variant))',
-      borderRight: '1px solid var(--wb-outline-variant)',
+      color: 'var(--wb-outline, var(--k-ln, var(--wb-on-surface-variant)))',
+      borderRight: '1px solid var(--wb-divider-subtle, var(--wb-outline-variant))',
       fontSize: 'var(--wb-fs-xs)',
       fontVariantNumeric: 'tabular-nums',
-      minWidth: '38px',
+      minWidth: '40px',
     },
     '.cm-lineNumbers .cm-gutterElement': {
-      padding: '0 8px 0 6px',
+      padding: '0 8px 0 8px',
     },
     '.cm-foldGutter .cm-gutterElement': {
       padding: '0 3px',

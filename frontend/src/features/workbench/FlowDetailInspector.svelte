@@ -93,12 +93,26 @@
   let reqBodyTotalBytes = $state(0);
   let respBodyTotalBytes = $state(0);
 
+  let reqHeaderFilter = $state('');
+  let respHeaderFilter = $state('');
+
   let effectiveFlow = $derived<FlowDetail>(detail && detail.id === flow.id ? detail : flow);
   let reqHeaders = $derived<HeaderPair[]>(effectiveFlow.reqHeaders ?? []);
   let respHeaders = $derived<HeaderPair[]>(effectiveFlow.respHeaders ?? []);
+  let filteredReqHeaders = $derived.by(() => {
+    const q = reqHeaderFilter.trim().toLowerCase();
+    if (!q) return reqHeaders;
+    return reqHeaders.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
+  });
+  let filteredRespHeaders = $derived.by(() => {
+    const q = respHeaderFilter.trim().toLowerCase();
+    if (!q) return respHeaders;
+    return respHeaders.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
+  });
   let reqCookies = $derived(parseRequestCookies(reqHeaders));
   let respCookies = $derived(parseResponseSetCookies(respHeaders));
   let timing = $derived(computeTimingBreakdown(effectiveFlow));
+  let displayUrl = $derived(effectiveFlow.url || `${effectiveFlow.host || ''}${effectiveFlow.path || '/'}`);
 
   let reqContentType = $derived(
     getHeaderValue(reqHeaders, 'content-type') || effectiveFlow.reqContentType || '',
@@ -241,7 +255,35 @@
   function copyHeaderRow(name: string, value: string): void {
     copyText(`${name}: ${value}`);
   }
+
+  function copyOverviewUrl(): void {
+    copyText(displayUrl);
+  }
 </script>
+
+{#snippet reqBadges()}
+  <div class="wb-det-badges">
+    <span class={`wb-det-badge wb-method-${mTone} wb-mono`}>{effectiveFlow.method}</span>
+    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
+      {formatBytes(effectiveFlow.reqBodySize ?? effectiveFlow.reqSize)}
+    </span>
+  </div>
+{/snippet}
+
+{#snippet respBadges()}
+  <div class="wb-det-badges">
+    <span class="wb-det-badge wb-det-badge-proto wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</span>
+    <span class={`wb-det-badge wb-status-${sTone} wb-mono wb-tabular`}>
+      {effectiveFlow.pending || effectiveFlow.statusCode === 0 ? '…' : effectiveFlow.statusCode}
+    </span>
+    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
+      {formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}
+    </span>
+    <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">
+      {formatBytes(effectiveFlow.respBodySize ?? effectiveFlow.respSize)}
+    </span>
+  </div>
+{/snippet}
 
 <section
   class="wb-det"
@@ -278,63 +320,65 @@
     <span class="wb-det-grip" aria-hidden="true"></span>
   </div>
 
-  <!-- Summary & Sub-Tab Header -->
-  <header class="wb-det-head">
-    <div class="wb-det-summary">
-      <span class={`wb-det-method wb-method-${mTone} wb-mono`}>{effectiveFlow.method}</span>
-      <span class={`wb-det-status wb-status-${sTone} wb-mono`}>
-        {effectiveFlow.pending || effectiveFlow.statusCode === 0 ? '…' : effectiveFlow.statusCode}
-      </span>
-      <span class="wb-det-url wb-mono" data-testid="wb-detail-url">
-        {effectiveFlow.url || `${effectiveFlow.host || ''}${effectiveFlow.path || '/'}`}
-      </span>
-      <span class="wb-det-pill wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</span>
-      <span class="wb-det-stat wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</span>
-      <span class="wb-det-stat wb-tabular">
-        {formatBytes(effectiveFlow.totalSize ?? ((effectiveFlow.reqSize || 0) + (effectiveFlow.respSize || 0)))}
-      </span>
-    </div>
+  <!-- Rounded Header Chrome Card (Summary + 6 Sub-Tabs) -->
+  <div class="wb-det-chrome">
+    <header class="wb-det-head">
+      <div class="wb-det-summary">
+        <span class={`wb-det-method wb-method-${mTone} wb-mono`}>{effectiveFlow.method}</span>
+        <span class={`wb-det-status wb-status-${sTone} wb-mono wb-tabular`}>
+          {effectiveFlow.pending || effectiveFlow.statusCode === 0 ? '…' : effectiveFlow.statusCode}
+        </span>
+        <span class="wb-det-url wb-mono" data-testid="wb-detail-url">
+          {displayUrl}
+        </span>
+        <span class="wb-det-pill wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</span>
+        <span class="wb-det-stat wb-mono wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</span>
+        <span class="wb-det-stat wb-mono wb-tabular">
+          {formatBytes(effectiveFlow.totalSize ?? ((effectiveFlow.reqSize || 0) + (effectiveFlow.respSize || 0)))}
+        </span>
+      </div>
 
-    <div class="wb-det-head-right">
-      <button
-        type="button"
-        class="wb-det-close"
-        data-testid="wb-detail-close"
-        data-tip={t('detail.close_tip')}
-        aria-label={t('detail.close_tip')}
-        onclick={() => onClose?.()}
-      >
-        <Icon name="ic_close" />
-      </button>
-    </div>
-  </header>
+      <div class="wb-det-head-right">
+        <button
+          type="button"
+          class="wb-det-close"
+          data-testid="wb-detail-close"
+          data-tip={t('detail.close_tip')}
+          aria-label={t('detail.close_tip')}
+          onclick={() => onClose?.()}
+        >
+          <Icon name="ic_close" />
+        </button>
+      </div>
+    </header>
 
-  <div class="wb-det-tabs" role="tablist" aria-label={t('win.title.detailwin')}>
-    {#each tabs as tab (tab.id)}
-      {@const selected = activeTab === tab.id}
-      <button
-        type="button"
-        role="tab"
-        id={`wb-det-tab-${tab.id}`}
-        aria-selected={selected}
-        aria-controls={`wb-det-panel-${tab.id}`}
-        class="wb-det-tab"
-        class:wb-det-tab-active={selected}
-        data-testid={`wb-detail-tab-${tab.id}`}
-        onclick={() => (activeTab = tab.id)}
-      >
-        <span>{tab.label}</span>
-        {#if tab.count !== undefined && tab.count > 0}
-          <span class="wb-det-tab-count wb-tabular">{tab.count}</span>
-        {/if}
-      </button>
-    {/each}
+    <div class="wb-det-tabs" role="tablist" aria-label={t('win.title.detailwin')}>
+      {#each tabs as tab (tab.id)}
+        {@const selected = activeTab === tab.id}
+        <button
+          type="button"
+          role="tab"
+          id={`wb-det-tab-${tab.id}`}
+          aria-selected={selected}
+          aria-controls={`wb-det-panel-${tab.id}`}
+          class="wb-det-tab"
+          class:wb-det-tab-active={selected}
+          data-testid={`wb-detail-tab-${tab.id}`}
+          onclick={() => (activeTab = tab.id)}
+        >
+          <span>{tab.label}</span>
+          {#if tab.count !== undefined && tab.count > 0}
+            <span class="wb-det-tab-count wb-tabular">{tab.count}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
   </div>
 
   <!-- Sub-Tab Body -->
   <div class="wb-det-body">
     {#if detailError}
-      <div class="wb-det-error" data-testid="wb-detail-error">
+      <div class="wb-det-error wb-det-card" data-testid="wb-detail-error">
         {t('ds.load_fail', { msg: detailError })}
       </div>
     {:else if activeTab === 'overview'}
@@ -345,62 +389,103 @@
         aria-labelledby="wb-det-tab-overview"
         data-testid="wb-detail-panel-overview"
       >
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.req')}</span>
-            <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.reqBodySize ?? effectiveFlow.reqSize)}</span>
+            <span class="wb-det-pane-title">{t('col.req')}</span>
+            {@render reqBadges()}
           </div>
-          <dl class="wb-det-kv">
-            <dt>URL</dt>
-            <dd class="wb-mono wb-break">{effectiveFlow.url || `${effectiveFlow.host || ''}${effectiveFlow.path || '/'}`}</dd>
-            <dt>{t('diff.ov_method')}</dt>
-            <dd class="wb-mono">{effectiveFlow.method}</dd>
-            <dt>{t('diff.ov_protocol')}</dt>
-            <dd class="wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</dd>
-            <dt>{t('diff.ov_client_ip')}</dt>
-            <dd class="wb-mono">
-              {effectiveFlow.clientIP
-                ? `${effectiveFlow.clientIP}${effectiveFlow.clientPort ? `:${effectiveFlow.clientPort}` : ''}`
-                : effectiveFlow.clientAddr || '-'}
-            </dd>
-            <dt>{t('diff.ov_req_ct')}</dt>
-            <dd class="wb-mono">{reqContentType || '-'}</dd>
-            <dt>{t('diff.ov_req_size')}</dt>
-            <dd class="wb-tabular">{formatBytes(effectiveFlow.reqSize)}</dd>
-          </dl>
+          <div class="wb-det-pane-body wb-det-scroll">
+            <div class="wb-det-url-wrap">
+              <div class="wb-det-url-box">
+                <span class="wb-det-url-text wb-mono wb-break">{displayUrl}</span>
+                <button
+                  type="button"
+                  class="wb-det-url-copy"
+                  data-testid="wb-detail-copy-url"
+                  data-tip={t('diff.copy_url')}
+                  aria-label={t('diff.copy_url')}
+                  onclick={copyOverviewUrl}
+                >
+                  <Icon name="ic_action_copy" />
+                </button>
+              </div>
+            </div>
+            <dl class="wb-det-kv">
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_method')}</dt>
+                <dd class="wb-mono">{effectiveFlow.method}</dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_protocol')}</dt>
+                <dd class="wb-mono">{effectiveFlow.protocol || 'HTTP/1.1'}</dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_client_ip')}</dt>
+                <dd class="wb-mono">
+                  {effectiveFlow.clientIP
+                    ? `${effectiveFlow.clientIP}${effectiveFlow.clientPort ? `:${effectiveFlow.clientPort}` : ''}`
+                    : effectiveFlow.clientAddr || '-'}
+                </dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_req_ct')}</dt>
+                <dd class="wb-mono wb-break">{reqContentType || '-'}</dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_req_size')}</dt>
+                <dd class="wb-mono wb-tabular">{formatBytes(effectiveFlow.reqSize)}</dd>
+              </div>
+            </dl>
+          </div>
         </div>
 
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.resp')}</span>
-            <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.respBodySize ?? effectiveFlow.respSize)}</span>
+            <span class="wb-det-pane-title">{t('col.resp')}</span>
+            {@render respBadges()}
           </div>
-          <dl class="wb-det-kv">
-            <dt>{t('fl.find_status')}</dt>
-            <dd class={`wb-mono wb-status-text-${sTone}`}>
-              {effectiveFlow.statusCode} {effectiveFlow.statusText || ''}
-            </dd>
-            <dt>{t('diff.ov_server_ip')}</dt>
-            <dd class="wb-mono">
-              {effectiveFlow.serverIP
-                ? `${effectiveFlow.serverIP}${effectiveFlow.serverPort ? `:${effectiveFlow.serverPort}` : ''}`
-                : '-'}
-            </dd>
-            <dt>{t('diff.ov_resp_ct')}</dt>
-            <dd class="wb-mono">{respContentType || '-'}</dd>
-            <dt>{t('diff.ov_resp_size')}</dt>
-            <dd class="wb-tabular">{formatBytes(effectiveFlow.respSize)}</dd>
-            <dt>{t('diff.ov_duration')}</dt>
-            <dd class="wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</dd>
-            {#if effectiveFlow.error}
-              <dt>{t('det.ov_err_reason')}</dt>
-              <dd class="wb-error-text">{effectiveFlow.error}</dd>
-            {/if}
-            {#if effectiveFlow.notes && effectiveFlow.notes.length > 0}
-              <dt>{t('detail.tab_console')}</dt>
-              <dd>{effectiveFlow.notes.join(' · ')}</dd>
-            {/if}
-          </dl>
+          <div class="wb-det-pane-body wb-det-scroll">
+            <dl class="wb-det-kv">
+              <div class="wb-det-kv-row">
+                <dt>{t('fl.find_status')}</dt>
+                <dd class={`wb-mono wb-tabular wb-status-text-${sTone}`}>
+                  {effectiveFlow.statusCode} {effectiveFlow.statusText || ''}
+                </dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_server_ip')}</dt>
+                <dd class="wb-mono">
+                  {effectiveFlow.serverIP
+                    ? `${effectiveFlow.serverIP}${effectiveFlow.serverPort ? `:${effectiveFlow.serverPort}` : ''}`
+                    : '-'}
+                </dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_resp_ct')}</dt>
+                <dd class="wb-mono wb-break">{respContentType || '-'}</dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_resp_size')}</dt>
+                <dd class="wb-mono wb-tabular">{formatBytes(effectiveFlow.respSize)}</dd>
+              </div>
+              <div class="wb-det-kv-row">
+                <dt>{t('diff.ov_duration')}</dt>
+                <dd class="wb-mono wb-tabular">{formatDuration(effectiveFlow.durationMs, effectiveFlow.pending)}</dd>
+              </div>
+              {#if effectiveFlow.error}
+                <div class="wb-det-kv-row">
+                  <dt>{t('det.ov_err_reason')}</dt>
+                  <dd class="wb-error-text wb-break">{effectiveFlow.error}</dd>
+                </div>
+              {/if}
+              {#if effectiveFlow.notes && effectiveFlow.notes.length > 0}
+                <div class="wb-det-kv-row">
+                  <dt>{t('detail.tab_console')}</dt>
+                  <dd class="wb-break">{effectiveFlow.notes.join(' · ')}</dd>
+                </div>
+              {/if}
+            </dl>
+          </div>
         </div>
       </div>
     {:else if activeTab === 'headers'}
@@ -411,66 +496,128 @@
         aria-labelledby="wb-det-tab-headers"
         data-testid="wb-detail-panel-headers"
       >
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('ds.tab_cnt_headers', { n: reqHeaders.length })}</span>
+            <span class="wb-det-pane-title">{t('ds.tab_cnt_headers', { n: reqHeaders.length })}</span>
+            {@render reqBadges()}
           </div>
-          {#if reqHeaders.length === 0}
-            <div class="wb-det-empty">{t('df.kv_empty')}</div>
-          {:else}
-            <table class="wb-det-table">
-              <tbody>
-                {#each reqHeaders as [k, v], i (`req-h-${i}-${k}`)}
-                  <tr>
-                    <th class="wb-mono">{k}</th>
-                    <td class="wb-mono wb-break">{v}</td>
-                    <td class="wb-det-act-cell">
-                      <button
-                        type="button"
-                        class="wb-det-mini-btn"
-                        aria-label={t('common.copy')}
-                        data-tip={t('common.copy')}
-                        onclick={() => copyHeaderRow(k, v)}
-                      >
-                        <Icon name="ic_action_copy" />
-                      </button>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+          {#if reqHeaders.length > 0}
+            <div class="wb-det-filter-bar">
+              <label class="wb-det-filter-box">
+                <Icon name="ui_search" />
+                <input
+                  type="text"
+                  class="wb-det-filter-input"
+                  data-testid="wb-detail-headers-filter-req"
+                  placeholder={t('df.filter_kv_ph')}
+                  aria-label={t('df.filter_kv_ph')}
+                  bind:value={reqHeaderFilter}
+                />
+                {#if reqHeaderFilter}
+                  <button
+                    type="button"
+                    class="wb-det-filter-clear"
+                    data-tip={t('common.clear_search')}
+                    aria-label={t('common.clear_search')}
+                    onclick={() => (reqHeaderFilter = '')}
+                  >
+                    <Icon name="ic_close" />
+                  </button>
+                {/if}
+              </label>
+            </div>
           {/if}
+          <div class="wb-det-pane-body wb-det-scroll">
+            {#if reqHeaders.length === 0}
+              <div class="wb-det-empty">{t('df.kv_empty')}</div>
+            {:else if filteredReqHeaders.length === 0}
+              <div class="wb-det-empty">{t('df.kv_empty')}</div>
+            {:else}
+              <table class="wb-det-table wb-det-hdr-table">
+                <tbody>
+                  {#each filteredReqHeaders as [k, v], i (`req-h-${i}-${k}`)}
+                    <tr>
+                      <th class="wb-mono">{k}</th>
+                      <td class="wb-mono wb-break">{v}</td>
+                      <td class="wb-det-act-cell">
+                        <button
+                          type="button"
+                          class="wb-det-mini-btn"
+                          aria-label={t('common.copy')}
+                          data-tip={t('common.copy')}
+                          onclick={() => copyHeaderRow(k, v)}
+                        >
+                          <Icon name="ic_action_copy" />
+                        </button>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+          </div>
         </div>
 
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('ds.tab_cnt_resp_headers', { n: respHeaders.length })}</span>
+            <span class="wb-det-pane-title">{t('ds.tab_cnt_resp_headers', { n: respHeaders.length })}</span>
+            {@render respBadges()}
           </div>
-          {#if respHeaders.length === 0}
-            <div class="wb-det-empty">{t('dbt.no_resp_headers')}</div>
-          {:else}
-            <table class="wb-det-table">
-              <tbody>
-                {#each respHeaders as [k, v], i (`resp-h-${i}-${k}`)}
-                  <tr>
-                    <th class="wb-mono">{k}</th>
-                    <td class="wb-mono wb-break">{v}</td>
-                    <td class="wb-det-act-cell">
-                      <button
-                        type="button"
-                        class="wb-det-mini-btn"
-                        aria-label={t('common.copy')}
-                        data-tip={t('common.copy')}
-                        onclick={() => copyHeaderRow(k, v)}
-                      >
-                        <Icon name="ic_action_copy" />
-                      </button>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+          {#if respHeaders.length > 0}
+            <div class="wb-det-filter-bar">
+              <label class="wb-det-filter-box">
+                <Icon name="ui_search" />
+                <input
+                  type="text"
+                  class="wb-det-filter-input"
+                  data-testid="wb-detail-headers-filter-resp"
+                  placeholder={t('df.filter_kv_ph')}
+                  aria-label={t('df.filter_kv_ph')}
+                  bind:value={respHeaderFilter}
+                />
+                {#if respHeaderFilter}
+                  <button
+                    type="button"
+                    class="wb-det-filter-clear"
+                    data-tip={t('common.clear_search')}
+                    aria-label={t('common.clear_search')}
+                    onclick={() => (respHeaderFilter = '')}
+                  >
+                    <Icon name="ic_close" />
+                  </button>
+                {/if}
+              </label>
+            </div>
           {/if}
+          <div class="wb-det-pane-body wb-det-scroll">
+            {#if respHeaders.length === 0}
+              <div class="wb-det-empty">{t('dbt.no_resp_headers')}</div>
+            {:else if filteredRespHeaders.length === 0}
+              <div class="wb-det-empty">{t('df.kv_empty')}</div>
+            {:else}
+              <table class="wb-det-table wb-det-hdr-table">
+                <tbody>
+                  {#each filteredRespHeaders as [k, v], i (`resp-h-${i}-${k}`)}
+                    <tr>
+                      <th class="wb-mono">{k}</th>
+                      <td class="wb-mono wb-break">{v}</td>
+                      <td class="wb-det-act-cell">
+                        <button
+                          type="button"
+                          class="wb-det-mini-btn"
+                          aria-label={t('common.copy')}
+                          data-tip={t('common.copy')}
+                          onclick={() => copyHeaderRow(k, v)}
+                        >
+                          <Icon name="ic_action_copy" />
+                        </button>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+          </div>
         </div>
       </div>
     {:else if activeTab === 'body'}
@@ -483,8 +630,8 @@
       >
         <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('diff.tab_req_body')}</span>
-            <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.reqBodySize ?? effectiveFlow.reqSize)}</span>
+            <span class="wb-det-pane-title">{t('diff.tab_req_body')}</span>
+            {@render reqBadges()}
           </div>
           {#if reqBodyError}
             <div class="wb-det-error" data-testid="wb-detail-req-body-error">
@@ -506,8 +653,8 @@
 
         <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('diff.tab_resp_body')}</span>
-            <span class="wb-mono wb-muted">{formatBytes(effectiveFlow.respBodySize ?? effectiveFlow.respSize)}</span>
+            <span class="wb-det-pane-title">{t('diff.tab_resp_body')}</span>
+            {@render respBadges()}
           </div>
           {#if respBodyError}
             <div class="wb-det-error" data-testid="wb-detail-resp-body-error">
@@ -537,7 +684,8 @@
       >
         <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.req')} · {t('detail.tab_raw')}</span>
+            <span class="wb-det-pane-title">{t('col.req')} · {t('detail.tab_raw')}</span>
+            {@render reqBadges()}
           </div>
           <CodeViewer
             side="req"
@@ -550,7 +698,8 @@
 
         <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.resp')} · {t('detail.tab_raw')}</span>
+            <span class="wb-det-pane-title">{t('col.resp')} · {t('detail.tab_raw')}</span>
+            {@render respBadges()}
           </div>
           <CodeViewer
             side="resp"
@@ -569,134 +718,144 @@
         aria-labelledby="wb-det-tab-cookies"
         data-testid="wb-detail-panel-cookies"
       >
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.req')} Cookie ({reqCookies.length})</span>
+            <span class="wb-det-pane-title">{t('col.req')} Cookie ({reqCookies.length})</span>
+            {@render reqBadges()}
           </div>
-          {#if reqCookies.length === 0}
-            <div class="wb-det-empty">{t('df.no_cookies')}</div>
-          {:else}
-            <table class="wb-det-table">
-              <thead>
-                <tr>
-                  <th>{t('col.name')}</th>
-                  <th>{t('bi.val_ph')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each reqCookies as ck, i (`rq-ck-${i}-${ck.name}`)}
+          <div class="wb-det-pane-body wb-det-scroll">
+            {#if reqCookies.length === 0}
+              <div class="wb-det-empty">{t('df.no_cookies')}</div>
+            {:else}
+              <table class="wb-det-table">
+                <thead>
                   <tr>
-                    <td class="wb-mono wb-ck-name">{ck.name}</td>
-                    <td class="wb-mono wb-break">{ck.value}</td>
+                    <th>{t('col.name')}</th>
+                    <th>{t('bi.val_ph')}</th>
                   </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
+                </thead>
+                <tbody>
+                  {#each reqCookies as ck, i (`rq-ck-${i}-${ck.name}`)}
+                    <tr>
+                      <td class="wb-mono wb-ck-name">{ck.name}</td>
+                      <td class="wb-mono wb-break">{ck.value}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+          </div>
         </div>
 
-        <div class="wb-det-pane wb-det-scroll">
+        <div class="wb-det-pane">
           <div class="wb-det-pane-head">
-            <span>{t('col.resp')} Set-Cookie ({respCookies.length})</span>
+            <span class="wb-det-pane-title">{t('col.resp')} Set-Cookie ({respCookies.length})</span>
+            {@render respBadges()}
           </div>
-          {#if respCookies.length === 0}
-            <div class="wb-det-empty">{t('dbt.no_set_cookie')}</div>
-          {:else}
-            <table class="wb-det-table">
-              <thead>
-                <tr>
-                  <th>{t('col.name')}</th>
-                  <th>{t('bi.val_ph')}</th>
-                  <th>{t('rs.ck_attrs')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each respCookies as ck, i (`rs-ck-${i}-${ck.name}`)}
+          <div class="wb-det-pane-body wb-det-scroll">
+            {#if respCookies.length === 0}
+              <div class="wb-det-empty">{t('dbt.no_set_cookie')}</div>
+            {:else}
+              <table class="wb-det-table">
+                <thead>
                   <tr>
-                    <td class="wb-mono wb-ck-name">{ck.name}</td>
-                    <td class="wb-mono wb-break">{ck.value}</td>
-                    <td>
-                      <div class="wb-ck-attrs">
-                        {#if ck.path}<span class="wb-ck-chip wb-mono">Path={ck.path}</span>{/if}
-                        {#if ck.domain}<span class="wb-ck-chip wb-mono">Domain={ck.domain}</span>{/if}
-                        {#if ck.maxAge}<span class="wb-ck-chip wb-mono">Max-Age={ck.maxAge}</span>{/if}
-                        {#if ck.sameSite}<span class="wb-ck-chip wb-mono">SameSite={ck.sameSite}</span>{/if}
-                        {#if ck.expires}<span class="wb-ck-chip wb-mono">Expires={ck.expires}</span>{/if}
-                        {#if ck.httpOnly}<span class="wb-ck-chip wb-mono">HttpOnly</span>{/if}
-                        {#if ck.secure}<span class="wb-ck-chip wb-mono">Secure</span>{/if}
-                      </div>
-                    </td>
+                    <th>{t('col.name')}</th>
+                    <th>{t('bi.val_ph')}</th>
+                    <th>{t('rs.ck_attrs')}</th>
                   </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
+                </thead>
+                <tbody>
+                  {#each respCookies as ck, i (`rs-ck-${i}-${ck.name}`)}
+                    <tr>
+                      <td class="wb-mono wb-ck-name">{ck.name}</td>
+                      <td class="wb-mono wb-break">{ck.value}</td>
+                      <td>
+                        <div class="wb-ck-attrs">
+                          {#if ck.path}<span class="wb-ck-chip wb-mono">Path={ck.path}</span>{/if}
+                          {#if ck.domain}<span class="wb-ck-chip wb-mono">Domain={ck.domain}</span>{/if}
+                          {#if ck.maxAge}<span class="wb-ck-chip wb-mono">Max-Age={ck.maxAge}</span>{/if}
+                          {#if ck.sameSite}<span class="wb-ck-chip wb-mono">SameSite={ck.sameSite}</span>{/if}
+                          {#if ck.expires}<span class="wb-ck-chip wb-mono">Expires={ck.expires}</span>{/if}
+                          {#if ck.httpOnly}<span class="wb-ck-chip wb-mono">HttpOnly</span>{/if}
+                          {#if ck.secure}<span class="wb-ck-chip wb-mono">Secure</span>{/if}
+                        </div>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+          </div>
         </div>
       </div>
     {:else if activeTab === 'timing'}
       <div
-        class="wb-det-timing wb-det-scroll"
+        class="wb-det-timing"
         role="tabpanel"
         id="wb-det-panel-timing"
         aria-labelledby="wb-det-tab-timing"
         data-testid="wb-detail-panel-timing"
       >
-        <div class="wb-det-timing-head">
-          <span>{t('det.wf_head', { dur: formatDuration(timing.totalMs, effectiveFlow.pending) })}</span>
-          <span class="wb-mono wb-tabular">{timing.totalMs} ms</span>
+        <div class="wb-det-pane-head">
+          <span class="wb-det-pane-title">{t('det.wf_head', { dur: formatDuration(timing.totalMs, effectiveFlow.pending) })}</span>
+          <div class="wb-det-badges">
+            <span class="wb-det-badge wb-det-badge-meta wb-mono wb-tabular">{timing.totalMs} ms</span>
+          </div>
         </div>
 
-        <div class="wb-wf-rows">
-          <div class="wb-wf-row">
-            <span class="wb-wf-label">{t('det.wf_send')}</span>
-            <div class="wb-wf-track">
-              <div
-                class="wb-wf-bar wb-wf-send"
-                style:width={`${timing.sendPct.toFixed(1)}%`}
-                style:min-width={timing.sendMs > 0 ? '2px' : '0'}
-              ></div>
+        <div class="wb-det-timing-body wb-det-scroll">
+          <div class="wb-wf-rows">
+            <div class="wb-wf-row">
+              <span class="wb-wf-label">{t('det.wf_send')}</span>
+              <div class="wb-wf-track">
+                <div
+                  class="wb-wf-bar wb-wf-send"
+                  style:width={`${timing.sendPct.toFixed(1)}%`}
+                  style:min-width={timing.sendMs > 0 ? '2px' : '0'}
+                ></div>
+              </div>
+              <span class="wb-wf-val wb-mono wb-tabular">{timing.sendMs} ms</span>
+              <span class="wb-wf-pct wb-mono wb-tabular">{timing.sendPct.toFixed(0)}%</span>
             </div>
-            <span class="wb-wf-val wb-mono wb-tabular">{timing.sendMs} ms</span>
-            <span class="wb-wf-pct wb-mono wb-tabular">{timing.sendPct.toFixed(0)}%</span>
-          </div>
 
-          <div class="wb-wf-row">
-            <span class="wb-wf-label">{t('det.wf_ttfb')}</span>
-            <div class="wb-wf-track">
-              <div
-                class="wb-wf-bar wb-wf-ttfb"
-                style:width={`${timing.ttfbPct.toFixed(1)}%`}
-                style:min-width={timing.ttfbMs > 0 ? '2px' : '0'}
-              ></div>
+            <div class="wb-wf-row">
+              <span class="wb-wf-label">{t('det.wf_ttfb')}</span>
+              <div class="wb-wf-track">
+                <div
+                  class="wb-wf-bar wb-wf-ttfb"
+                  style:width={`${timing.ttfbPct.toFixed(1)}%`}
+                  style:min-width={timing.ttfbMs > 0 ? '2px' : '0'}
+                ></div>
+              </div>
+              <span class="wb-wf-val wb-mono wb-tabular">{timing.ttfbMs} ms</span>
+              <span class="wb-wf-pct wb-mono wb-tabular">{timing.ttfbPct.toFixed(0)}%</span>
             </div>
-            <span class="wb-wf-val wb-mono wb-tabular">{timing.ttfbMs} ms</span>
-            <span class="wb-wf-pct wb-mono wb-tabular">{timing.ttfbPct.toFixed(0)}%</span>
-          </div>
 
-          <div class="wb-wf-row">
-            <span class="wb-wf-label">{t('det.wf_download')}</span>
-            <div class="wb-wf-track">
-              <div
-                class="wb-wf-bar wb-wf-dl"
-                style:width={`${timing.downloadPct.toFixed(1)}%`}
-                style:min-width={timing.downloadMs > 0 ? '2px' : '0'}
-              ></div>
+            <div class="wb-wf-row">
+              <span class="wb-wf-label">{t('det.wf_download')}</span>
+              <div class="wb-wf-track">
+                <div
+                  class="wb-wf-bar wb-wf-dl"
+                  style:width={`${timing.downloadPct.toFixed(1)}%`}
+                  style:min-width={timing.downloadMs > 0 ? '2px' : '0'}
+                ></div>
+              </div>
+              <span class="wb-wf-val wb-mono wb-tabular">{timing.downloadMs} ms</span>
+              <span class="wb-wf-pct wb-mono wb-tabular">{timing.downloadPct.toFixed(0)}%</span>
             </div>
-            <span class="wb-wf-val wb-mono wb-tabular">{timing.downloadMs} ms</span>
-            <span class="wb-wf-pct wb-mono wb-tabular">{timing.downloadPct.toFixed(0)}%</span>
-          </div>
 
-          <div class="wb-wf-row wb-wf-total-row">
-            <span class="wb-wf-label">{t('det.wf_total')}</span>
-            <div class="wb-wf-track">
-              <div
-                class="wb-wf-bar wb-wf-total"
-                style:width={`${timing.totalMs > 0 ? 100 : 0}%`}
-                style:min-width={timing.totalMs > 0 ? '2px' : '0'}
-              ></div>
+            <div class="wb-wf-row wb-wf-total-row">
+              <span class="wb-wf-label">{t('det.wf_total')}</span>
+              <div class="wb-wf-track">
+                <div
+                  class="wb-wf-bar wb-wf-total"
+                  style:width={`${timing.totalMs > 0 ? 100 : 0}%`}
+                  style:min-width={timing.totalMs > 0 ? '2px' : '0'}
+                ></div>
+              </div>
+              <span class="wb-wf-val wb-mono wb-tabular">{timing.totalMs} ms</span>
+              <span class="wb-wf-pct wb-mono wb-tabular">100%</span>
             </div>
-            <span class="wb-wf-val wb-mono wb-tabular">{timing.totalMs} ms</span>
-            <span class="wb-wf-pct wb-mono wb-tabular">100%</span>
           </div>
         </div>
       </div>
@@ -709,50 +868,80 @@
     display: flex;
     flex-direction: column;
     min-height: 160px;
-    background: var(--wb-surface-container-low);
+    gap: 0;
+    background: transparent;
     color: var(--wb-on-surface);
-    overflow: hidden;
+    overflow: visible;
   }
 
   .wb-det-splitter {
-    height: 7px;
-    flex-shrink: 0;
+    position: relative;
+    height: 8px;
+    flex: 0 0 8px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: row-resize;
-    background: var(--wb-surface-container);
-    border-bottom: 1px solid var(--wb-outline-variant);
+    background: transparent;
     touch-action: none;
-    transition: background-color var(--wb-dur-state) var(--wb-ease-state);
+    z-index: 2;
   }
 
-  .wb-det-splitter:hover,
-  .wb-det-splitter-active {
-    background: var(--wb-primary-container);
+  .wb-det-splitter::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0;
+  }
+
+  .wb-det-splitter:focus-visible {
+    outline: none;
   }
 
   .wb-det-grip {
     width: 36px;
     height: 3px;
     border-radius: var(--wb-r-full);
-    background: var(--wb-outline-variant);
+    background: var(--wb-outline);
+    opacity: 0.4;
+    pointer-events: none;
+    transition:
+      opacity var(--wb-dur-state) var(--wb-ease-state),
+      background-color var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-det-splitter:hover .wb-det-grip,
-  .wb-det-splitter-active .wb-det-grip {
+  .wb-det-splitter:focus-visible .wb-det-grip {
+    opacity: 0.9;
     background: var(--wb-primary);
+  }
+
+  .wb-det-splitter-active .wb-det-grip {
+    opacity: 1;
+    background: var(--wb-primary);
+  }
+
+  .wb-det-chrome {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--wb-r-lg);
+    background: var(--wb-surface-container-lowest);
+    border: 1px solid var(--wb-outline-variant);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
+    margin-bottom: var(--wb-space-xs);
+    overflow: hidden;
   }
 
   .wb-det-head {
     flex-shrink: 0;
     height: 34px;
-    padding: 0 var(--wb-space-xs);
+    padding: 0 10px 0 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--wb-space-xs);
-    border-bottom: 1px solid var(--wb-outline-variant);
+    background: var(--wb-surface-container-lowest);
+    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
   }
 
   .wb-det-summary {
@@ -766,9 +955,13 @@
   .wb-det-method,
   .wb-det-status {
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
     font-size: var(--wb-fs-xs);
     font-weight: 600;
-    padding: 1px 6px;
+    line-height: 1;
+    padding: 0 7px;
     border-radius: var(--wb-r-xs);
   }
 
@@ -803,8 +996,12 @@
 
   .wb-det-pill {
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
     font-size: var(--wb-fs-xs);
-    padding: 1px 6px;
+    line-height: 1;
+    padding: 0 6px;
     border-radius: var(--wb-r-xs);
     background: var(--wb-surface-container);
     border: 1px solid var(--wb-outline-variant);
@@ -834,6 +1031,9 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-det-close :global(svg) {
@@ -842,19 +1042,23 @@
   }
 
   .wb-det-close:hover {
-    background: var(--wb-surface-container-high);
-    color: var(--wb-on-surface);
+    background: var(--wb-error-container);
+    color: var(--wb-on-error-container);
+  }
+
+  .wb-det-close:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
   }
 
   .wb-det-tabs {
     flex-shrink: 0;
-    height: 32px;
-    padding: 0 var(--wb-space-xs);
+    height: 30px;
+    padding: 0 6px;
     display: flex;
     align-items: center;
     gap: 2px;
     background: var(--wb-surface-container-low);
-    border-bottom: 1px solid var(--wb-outline-variant);
   }
 
   .wb-det-tab {
@@ -871,6 +1075,7 @@
     gap: 5px;
     cursor: pointer;
     white-space: nowrap;
+    transition: color var(--wb-dur-state) var(--wb-ease-state);
   }
 
   .wb-det-tab:hover {
@@ -883,7 +1088,8 @@
   }
 
   .wb-det-tab-active {
-    color: var(--wb-primary);
+    color: var(--wb-on-surface);
+    font-weight: 600;
   }
 
   .wb-det-tab-active::after {
@@ -904,13 +1110,20 @@
     border-radius: var(--wb-r-full);
     padding: 0 5px;
     line-height: 16px;
+    font-weight: 500;
+  }
+
+  .wb-det-tab-active .wb-det-tab-count {
+    color: var(--wb-primary);
+    background: var(--wb-primary-container);
   }
 
   .wb-det-body {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
-    overflow: hidden;
+    background: transparent;
+    overflow: visible;
   }
 
   .wb-det-split {
@@ -918,7 +1131,17 @@
     min-width: 0;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--wb-space-xs);
+    background: transparent;
+    overflow: visible;
+  }
+
+  .wb-det-card {
+    border-radius: var(--wb-r-lg);
+    border: 1px solid var(--wb-outline-variant);
+    background: var(--wb-surface-container-lowest);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
     overflow: hidden;
   }
 
@@ -927,13 +1150,19 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-right: 1px solid var(--wb-outline-variant);
+    border-radius: var(--wb-r-lg);
+    border: 1px solid var(--wb-outline-variant);
     background: var(--wb-surface-container-lowest);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
     overflow: hidden;
   }
 
-  .wb-det-pane:last-child {
-    border-right: 0;
+  .wb-det-pane-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .wb-det-scroll {
@@ -942,25 +1171,138 @@
 
   .wb-det-pane-head {
     flex-shrink: 0;
-    height: 26px;
-    padding: 0 var(--wb-space-xs);
+    height: 32px;
+    padding: 0 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     font-size: var(--wb-fs-xs);
     font-weight: 600;
     color: var(--wb-on-surface-variant);
-    background: var(--wb-surface-container);
+    background: var(--wb-surface-container-low);
     border-bottom: 1px solid var(--wb-outline-variant);
   }
 
+  .wb-det-pane-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--wb-on-surface);
+    font-weight: 600;
+  }
+
+  .wb-det-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .wb-det-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--wb-r-xs);
+    font-size: var(--wb-fs-xs);
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .wb-det-badge-proto {
+    background: var(--wb-tertiary-container);
+    color: var(--wb-on-tertiary-container);
+  }
+
+  .wb-det-badge-meta {
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface-variant);
+    font-weight: 500;
+  }
+
+  /* Overview boxed URL bar + hairline metadata grid */
+  .wb-det-url-wrap {
+    padding: 10px 12px 2px;
+  }
+
+  .wb-det-url-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 8px 7px 10px;
+    background: var(--wb-surface-container-low);
+    border: 1px solid var(--wb-outline-variant);
+    border-radius: var(--wb-r-sm);
+    transition: border-color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-det-url-box:hover {
+    border-color: var(--wb-outline);
+  }
+
+  .wb-det-url-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--wb-fs-sm);
+    line-height: 1.45;
+    color: var(--wb-on-surface);
+    user-select: text;
+  }
+
+  .wb-det-url-copy {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-det-url-copy :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .wb-det-url-copy:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-det-url-copy:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
+  }
+
   .wb-det-kv {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 6px 10px;
-    padding: 10px var(--wb-space-sm);
+    display: flex;
+    flex-direction: column;
+    padding: 6px 12px 10px;
     margin: 0;
     font-size: var(--wb-fs-sm);
+  }
+
+  .wb-det-kv-row {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
+    align-items: baseline;
+  }
+
+  .wb-det-kv-row:last-child {
+    border-bottom: 0;
   }
 
   .wb-det-kv dt {
@@ -977,49 +1319,64 @@
     word-break: break-all;
   }
 
-  .wb-muted {
-    color: var(--wb-on-surface-variant);
-  }
-
   .wb-error-text {
     color: var(--wb-error);
   }
 
-  .wb-det-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--wb-fs-sm);
+  /* Inline headers filter bar */
+  .wb-det-filter-bar {
+    flex-shrink: 0;
+    padding: 6px 10px;
+    background: var(--wb-surface-container-lowest);
+    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
   }
 
-  .wb-det-table th,
-  .wb-det-table td {
-    padding: 5px 8px;
-    text-align: left;
-    vertical-align: top;
-    border-bottom: 1px solid var(--wb-outline-variant);
-  }
-
-  .wb-det-table thead th {
-    font-size: var(--wb-fs-xs);
-    color: var(--wb-on-surface-variant);
+  .wb-det-filter-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 6px 0 8px;
+    border-radius: var(--wb-r-sm);
     background: var(--wb-surface-container-low);
-    font-weight: 600;
+    border: 1px solid var(--wb-outline-variant);
+    transition:
+      border-color var(--wb-dur-state) var(--wb-ease-state),
+      box-shadow var(--wb-dur-state) var(--wb-ease-state);
   }
 
-  .wb-det-table tbody th {
-    width: 34%;
+  .wb-det-filter-box:focus-within {
+    border-color: var(--wb-primary);
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
+    background: var(--wb-surface-container-lowest);
+  }
+
+  .wb-det-filter-box :global(svg) {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
     color: var(--wb-on-surface-variant);
-    font-weight: 500;
   }
 
-  .wb-det-act-cell {
-    width: 30px;
-    text-align: right;
+  .wb-det-filter-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--wb-on-surface);
+    font-size: var(--wb-fs-xs);
+    outline: none;
   }
 
-  .wb-det-mini-btn {
-    width: 20px;
-    height: 20px;
+  .wb-det-filter-input::placeholder {
+    color: var(--wb-on-surface-variant);
+  }
+
+  .wb-det-filter-clear {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    padding: 0;
     border: 0;
     border-radius: var(--wb-r-xs);
     background: transparent;
@@ -1030,6 +1387,89 @@
     cursor: pointer;
   }
 
+  .wb-det-filter-clear :global(svg) {
+    width: 12px;
+    height: 12px;
+  }
+
+  .wb-det-filter-clear:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-det-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--wb-fs-sm);
+  }
+
+  .wb-det-table th,
+  .wb-det-table td {
+    padding: 6px 12px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
+  }
+
+  .wb-det-table tbody tr:last-child th,
+  .wb-det-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .wb-det-table tbody tr {
+    transition: background-color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-det-table tbody tr:hover {
+    background: var(--wb-surface-container-low);
+  }
+
+  .wb-det-table thead th {
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-on-surface-variant);
+    background: var(--wb-surface-container-low);
+    font-weight: 600;
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-det-table tbody th {
+    width: 34%;
+    color: var(--wb-on-surface-variant);
+    font-weight: 500;
+  }
+
+  .wb-det-act-cell {
+    width: 36px;
+    padding-left: 4px;
+    padding-right: 8px;
+    text-align: right;
+    vertical-align: middle;
+  }
+
+  .wb-det-mini-btn {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.35;
+    transition:
+      opacity var(--wb-dur-state) var(--wb-ease-state),
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-det-hdr-table tbody tr:hover .wb-det-mini-btn,
+  .wb-det-hdr-table tbody tr:focus-within .wb-det-mini-btn,
+  .wb-det-mini-btn:focus-visible {
+    opacity: 1;
+  }
+
   .wb-det-mini-btn :global(svg) {
     width: 13px;
     height: 13px;
@@ -1038,6 +1478,11 @@
   .wb-det-mini-btn:hover {
     background: var(--wb-surface-container-high);
     color: var(--wb-on-surface);
+  }
+
+  .wb-det-mini-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
   }
 
   .wb-ck-name {
@@ -1064,35 +1509,40 @@
 
   .wb-det-timing {
     flex: 1 1 auto;
-    padding: var(--wb-space-sm) var(--wb-space-md);
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--wb-r-lg);
+    border: 1px solid var(--wb-outline-variant);
     background: var(--wb-surface-container-lowest);
+    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
+    overflow: hidden;
   }
 
-  .wb-det-timing-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: var(--wb-fs-sm);
-    font-weight: 600;
-    margin-bottom: var(--wb-space-sm);
+  .wb-det-timing-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: var(--wb-space-sm) var(--wb-space-md);
   }
 
   .wb-wf-rows {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
 
   .wb-wf-row {
     display: grid;
     grid-template-columns: 140px minmax(0, 1fr) 72px 46px;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     font-size: var(--wb-fs-sm);
   }
 
   .wb-wf-label {
     color: var(--wb-on-surface-variant);
+    font-weight: 500;
   }
 
   .wb-wf-track {
@@ -1114,15 +1564,23 @@
   .wb-wf-total { background: var(--wb-secondary); }
 
   .wb-wf-total-row {
-    padding-top: 6px;
-    border-top: 1px solid var(--wb-outline-variant);
+    padding-top: 8px;
+    border-top: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
     font-weight: 600;
+  }
+
+  .wb-wf-total-row .wb-wf-label {
+    color: var(--wb-on-surface);
   }
 
   .wb-wf-val,
   .wb-wf-pct {
     text-align: right;
     color: var(--wb-on-surface);
+  }
+
+  .wb-wf-pct {
+    color: var(--wb-on-surface-variant);
   }
 
   .wb-det-empty,
