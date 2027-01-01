@@ -5,6 +5,25 @@
 // (localStorage), and 7-group workbench tree selections.
 // ============================================================
 
+export interface FlowInterceptorHit {
+  kind: string;
+  id?: string;
+  name?: string;
+  count: number;
+  reqCount?: number;
+  respCount?: number;
+  reqStatus?: string;
+  respStatus?: string;
+  reqStatusNote?: string;
+  respStatusNote?: string;
+}
+
+export interface FlowScriptLogEntry {
+  ruleName?: string;
+  logs?: unknown[];
+  error?: string;
+}
+
 export interface FlowSummary {
   id: string;
   method: string;
@@ -19,6 +38,10 @@ export interface FlowSummary {
   reqSize?: number;
   respSize?: number;
   totalSize?: number;
+  reqBodySize?: number;
+  respBodySize?: number;
+  reqHeadersSize?: number;
+  respHeadersSize?: number;
   time?: string;
   reqStartMs?: number;
   reqEndMs?: number;
@@ -26,8 +49,24 @@ export interface FlowSummary {
   respEndMs?: number;
   reqContentType?: string;
   respContentType?: string;
+  reqHeaders?: Array<[string, string]>;
+  respHeaders?: Array<[string, string]>;
+  reqBody?: string;
+  respBody?: string;
+  reqBodyRaw?: string;
+  reqBodyBase64?: string;
+  reqTruncated?: boolean;
+  respTruncated?: boolean;
+  reqCookie?: string;
+  respServer?: string;
   clientAddr?: string;
   clientIP?: string;
+  clientPort?: number;
+  serverIP?: string;
+  serverPort?: number;
+  streamId?: number;
+  connId?: number;
+  proxyProto?: string;
   clientModel?: string;
   deviceName?: string;
   appName?: string;
@@ -35,6 +74,7 @@ export interface FlowSummary {
   source?: string;
   origin?: string;
   aiSession?: string;
+  aiRuleHit?: boolean;
   replay?: boolean;
   isWebSocket?: boolean;
   wsClosed?: boolean;
@@ -50,18 +90,40 @@ export interface FlowSummary {
   highlight?: string;
   read?: boolean;
   interceptors?: string[];
+  interceptorHits?: FlowInterceptorHit[];
   gatewayAction?: string;
+  directResponse?: boolean;
+  directUpstream?: string;
+  directUpstreamStatus?: number;
+  directUpstreamError?: string;
+  notes?: string[];
+  scriptLogs?: FlowScriptLogEntry[];
+  bookmark?: boolean;
+  bookmarkName?: string;
+  _urlOnly?: boolean;
 }
 
 export type FlowTab = 'debug' | 'favorites';
 
-export const PROTOCOL_FILTERS = ['HTTP/1.1', 'HTTP/2', 'WS', 'SSE', 'gRPC', 'Protobuf'] as const;
+export const PROTOCOL_FILTERS = ['HTTP', 'HTTPS', 'HTTP/1.1', 'HTTP/2', 'WS', 'SSE', 'gRPC', 'Protobuf'] as const;
 export type ProtocolFilter = (typeof PROTOCOL_FILTERS)[number];
 
-export const CONTENT_TYPE_FILTERS = ['JSON', 'HTML', 'JS', 'CSS', 'Image', 'Form', 'Other'] as const;
+export const CONTENT_TYPE_FILTERS = [
+  'JSON',
+  'XML',
+  'Text',
+  'HTML',
+  'JS',
+  'CSS',
+  'Image',
+  'Media',
+  'Binary',
+  'Form',
+  'Other',
+] as const;
 export type ContentTypeFilter = (typeof CONTENT_TYPE_FILTERS)[number];
 
-export const STATUS_FILTERS = ['2xx', '3xx', '4xx', '5xx', '429'] as const;
+export const STATUS_FILTERS = ['1xx', '2xx', '3xx', '4xx', '5xx', '429'] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 export type FlowSourceKey = 'user' | 'ai-local' | 'ai-driven' | 'replay';
@@ -164,6 +226,72 @@ export function classifyProtocol(flow: FlowSummary): ProtocolFilter {
   return 'HTTP/1.1';
 }
 
+export function matchesProtocol(flow: FlowSummary, filter: ProtocolFilter): boolean {
+  const scheme = (flow.scheme || '').toLowerCase();
+  const proto = (flow.protocol || '').toLowerCase();
+  const ct = (flow.respContentType || '').toLowerCase();
+  const reqCt = (flow.reqContentType || '').toLowerCase();
+  const appProto = (flow.appProto || '').toLowerCase();
+
+  switch (filter) {
+    case 'HTTP':
+      return scheme === 'http' || (!scheme && Boolean(flow.url?.toLowerCase().startsWith('http://')));
+    case 'HTTPS':
+      return scheme === 'https' || (!scheme && Boolean(flow.url?.toLowerCase().startsWith('https://')));
+    case 'gRPC':
+      return Boolean(
+        flow.isGrpc || ct.includes('application/grpc') || reqCt.includes('application/grpc'),
+      );
+    case 'WS':
+      return Boolean(
+        flow.isWebSocket || proto.includes('websocket') || scheme === 'ws' || scheme === 'wss',
+      );
+    case 'SSE':
+      return Boolean(flow.isSSE || ct.includes('text/event-stream'));
+    case 'Protobuf':
+      return Boolean(
+        appProto.includes('protobuf') ||
+          ct.includes('protobuf') ||
+          reqCt.includes('protobuf') ||
+          ct.includes('application/x-proto'),
+      );
+    case 'HTTP/2':
+      return proto.includes('2') || proto === 'h2' || proto === 'h2c';
+    case 'HTTP/1.1':
+      return classifyProtocol(flow) === 'HTTP/1.1';
+  }
+}
+
+export function matchesContentType(flow: FlowSummary, filter: ContentTypeFilter): boolean {
+  const respCt = (flow.respContentType || '').toLowerCase();
+  const reqCt = (flow.reqContentType || '').toLowerCase();
+  const ct = respCt || reqCt;
+  switch (filter) {
+    case 'JSON':
+      return ct.includes('json');
+    case 'XML':
+      return ct.includes('xml');
+    case 'HTML':
+      return ct.includes('text/html') || ct.includes('xhtml');
+    case 'JS':
+      return ct.includes('javascript') || ct.includes('ecmascript');
+    case 'CSS':
+      return ct.includes('text/css');
+    case 'Image':
+      return ct.startsWith('image/');
+    case 'Media':
+      return ct.startsWith('video/') || ct.startsWith('audio/');
+    case 'Binary':
+      return /octet-stream|protobuf|zip|gzip|pdf/.test(ct);
+    case 'Form':
+      return ct.includes('x-www-form-urlencoded') || ct.includes('multipart/form-data');
+    case 'Text':
+      return ct.startsWith('text/') && !ct.includes('text/html') && !ct.includes('text/css') && !ct.includes('javascript');
+    case 'Other':
+      return classifyContentType(flow) === 'Other';
+  }
+}
+
 export function classifyContentType(flow: FlowSummary): ContentTypeFilter {
   const respCt = (flow.respContentType || '').toLowerCase();
   const reqCt = (flow.reqContentType || '').toLowerCase();
@@ -173,14 +301,20 @@ export function classifyContentType(flow: FlowSummary): ContentTypeFilter {
   if (ct.includes('text/html') || ct.includes('xhtml')) return 'HTML';
   if (ct.includes('javascript') || ct.includes('ecmascript')) return 'JS';
   if (ct.includes('text/css')) return 'CSS';
+  if (ct.includes('xml')) return 'XML';
   if (ct.startsWith('image/')) return 'Image';
+  if (ct.startsWith('video/') || ct.startsWith('audio/')) return 'Media';
   if (ct.includes('x-www-form-urlencoded') || ct.includes('multipart/form-data')) return 'Form';
+  if (/octet-stream|protobuf|zip|gzip|pdf/.test(ct)) return 'Binary';
+  if (ct.startsWith('text/')) return 'Text';
   return 'Other';
 }
 
 export function matchesStatus(flow: FlowSummary, status: StatusFilter): boolean {
   const code = flow.statusCode || 0;
   switch (status) {
+    case '1xx':
+      return code >= 100 && code < 200;
     case '2xx':
       return code >= 200 && code < 300;
     case '3xx':
@@ -329,8 +463,8 @@ export function filterFlows(
     if (filter.tab === 'favorites' && !ctx.favoriteFlowIds.has(f.id)) continue;
 
     // Pill filters (OR within dimension, AND across dimensions)
-    if (filter.protocols.length > 0 && !filter.protocols.includes(classifyProtocol(f))) continue;
-    if (filter.contentTypes.length > 0 && !filter.contentTypes.includes(classifyContentType(f))) continue;
+    if (filter.protocols.length > 0 && !filter.protocols.some((p) => matchesProtocol(f, p))) continue;
+    if (filter.contentTypes.length > 0 && !filter.contentTypes.some((c) => matchesContentType(f, c))) continue;
     if (filter.statuses.length > 0 && !filter.statuses.some((s) => matchesStatus(f, s))) continue;
 
     // Keyword
@@ -493,6 +627,16 @@ export function saveSavedPresets(
   } catch {
     /* ignore quota errors */
   }
+}
+
+export function deleteSavedPreset(
+  presets: readonly SavedFilterPreset[],
+  presetId: string,
+  storage: StorageLike | null = defaultStorage(),
+): SavedFilterPreset[] {
+  const next = presets.filter((p) => p.id !== presetId);
+  saveSavedPresets(next, storage);
+  return next;
 }
 
 export function applySavedPreset(

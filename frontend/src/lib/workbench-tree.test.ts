@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   WORK_TREE_STORAGE_KEY,
+  addFlowsToFavoriteFolder,
   buildWorkbenchTree,
+  createBmFolder,
+  createFavFolder,
+  deleteBmFolder,
+  deleteFavFolder,
+  getFavoriteFolderFlows,
   loadWorkbenchTreeState,
+  renameBmFolder,
+  renameFavFolder,
   saveWorkbenchTreeState,
+  setLocalDeviceAlias,
   toggleBookmarkDomain,
   toggleFavoriteFlow,
+  togglePinItem,
   toggleStructNodeOpen,
   type WorkbenchTreePersisted,
 } from './workbench-tree';
-import type { FlowSummary } from './flow-filter';
+import { createEmptyFilter, type FlowSummary } from './flow-filter';
 
 function makeFlow(overrides: Partial<FlowSummary> = {}): FlowSummary {
   return {
@@ -152,5 +162,59 @@ describe('workbench-tree 7-group builder', () => {
     expect(raw.bm?.[0]?.items).toEqual(['a.dev']);
     expect(raw.bm?.[1]?.items).toEqual(['b.dev']);
     expect(raw.structOpen?.['https://a.dev']).toBe(true);
+  });
+
+  it('supports multi custom favorite folders with snapshots surviving clear, bookmark CRUD, pins, and intersection counts', () => {
+    const storage = makeMemoryStorage();
+    let state = loadWorkbenchTreeState(storage);
+
+    // Custom favorite folder stores flow snapshot so Clear preserves it
+    const favCreated = createFavFolder(state, 'Auth');
+    state = favCreated.state;
+    const f1 = makeFlow({ id: '10', host: 'auth.example.com', deviceName: 'Pixel 9', origin: 'ai-local' });
+    const f2 = makeFlow({ id: '11', host: 'api.example.com', deviceName: 'local', origin: '' });
+    state = addFlowsToFavoriteFolder(state, [f1], favCreated.folderId);
+    expect(getFavoriteFolderFlows(state, favCreated.folderId, [])).toHaveLength(1);
+    expect(getFavoriteFolderFlows(state, favCreated.folderId, [])[0].host).toBe('auth.example.com');
+
+    state = renameFavFolder(state, favCreated.folderId, 'Auth Flows');
+    expect(state.favFolders.find((f) => f.id === favCreated.folderId)?.name).toBe('Auth Flows');
+
+    // Custom bookmark folder CRUD
+    const bmCreated = createBmFolder(state, 'Core');
+    state = bmCreated.state;
+    state = toggleBookmarkDomain(state, 'auth.example.com', bmCreated.folderId);
+    state = renameBmFolder(state, bmCreated.folderId, 'Core APIs');
+    expect(state.bmFolders.find((f) => f.id === bmCreated.folderId)?.name).toBe('Core APIs');
+
+    // Pin & device alias survive Clear
+    state = togglePinItem(state, 'domains', 'pinned.example.com');
+    state = setLocalDeviceAlias(state, 'Pixel 9', 'Test Phone');
+
+    // Cross-group intersection excluding own group's selection
+    const filter = {
+      ...createEmptyFilter('debug'),
+      tree: { domains: ['auth.example.com'] },
+    };
+    const tree = buildWorkbenchTree([f1, f2], state, {
+      filter,
+      filterContext: {
+        favoriteFlowIds: new Set(state.favoriteIds),
+        bookmarkedDomains: new Set(state.bookmarkedDomains),
+      },
+    });
+    // Domains group excludes its own selection -> both hosts + pinned host appear!
+    expect(tree.domains.find((d) => d.host === 'pinned.example.com')?.pinned).toBe(true);
+    expect(tree.domains.find((d) => d.host === 'pinned.example.com')?.count).toBe(0);
+    expect(tree.domains.find((d) => d.host === 'auth.example.com')?.count).toBe(1);
+    expect(tree.domains.find((d) => d.host === 'api.example.com')?.count).toBe(1);
+    // Devices group INCLUDES domain filter -> only Pixel 9 matches auth.example.com
+    expect(tree.devices.map((d) => [d.label, d.count])).toEqual([['Test Phone', 1]]);
+
+    // Delete custom folders
+    state = deleteFavFolder(state, favCreated.folderId);
+    state = deleteBmFolder(state, bmCreated.folderId);
+    expect(state.favFolders).toHaveLength(1);
+    expect(state.bmFolders).toHaveLength(1);
   });
 });

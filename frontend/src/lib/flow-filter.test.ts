@@ -6,8 +6,12 @@ import {
   classifyProtocol,
   clearAllFilters,
   createEmptyFilter,
+  deleteSavedPreset,
   filterFlows,
   loadSavedPresets,
+  matchesContentType,
+  matchesProtocol,
+  matchesStatus,
   removeFilterChip,
   saveSavedPresets,
   type FlowSummary,
@@ -250,5 +254,19 @@ describe('multi-dimensional filterFlows', () => {
 
     const applied = applySavedPreset(createEmptyFilter('debug'), loaded[0]);
     expect(filterFlows(sample, applied, ctx).map((f) => f.id)).toEqual(['2']);
+
+    const afterDel = deleteSavedPreset(loaded, 'p1', storage);
+    expect(afterDel).toEqual([]);
+    expect(loadSavedPresets(storage)).toEqual([]);
+  });
+
+  it('supports extended HTTP/HTTPS, XML/Text/Media/Binary, and 1xx quick pills', () => {
+    expect(matchesProtocol(makeFlow({ scheme: 'http' }), 'HTTP')).toBe(true);
+    expect(matchesProtocol(makeFlow({ scheme: 'https' }), 'HTTPS')).toBe(true);
+    expect(matchesContentType(makeFlow({ respContentType: 'application/xml' }), 'XML')).toBe(true);
+    expect(matchesContentType(makeFlow({ respContentType: 'text/plain' }), 'Text')).toBe(true);
+    expect(matchesContentType(makeFlow({ respContentType: 'video/mp4' }), 'Media')).toBe(true);
+    expect(matchesContentType(makeFlow({ respContentType: 'application/octet-stream' }), 'Binary')).toBe(true);
+    expect(matchesStatus(makeFlow({ statusCode: 101 }), '1xx')).toBe(true);
   });
 });
