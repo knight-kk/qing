@@ -130,20 +130,39 @@ func jsonStr(s string) string {
 	return string(b)
 }
 
+// isAITitleGenRequest 识别后台异步对话标题生成请求，避免业务断言被标题协程竞态污染。
+func isAITitleGenRequest(raw []byte) bool {
+	var m struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil || len(m.Messages) == 0 {
+		return false
+	}
+	return m.Messages[0].Role == "system" && m.Messages[0].Content == aiTitleSystemPrompt
+}
+
 // captureModel 起一个「记录收到的 messages」的假模型端点。
 func captureModel(t *testing.T, got *string) *httptest.Server {
 	t.Helper()
+	var mu sync.Mutex
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		var m map[string]any
-		_ = json.Unmarshal(raw, &m)
-		if msgs, ok := m["messages"].([]any); ok {
-			for _, mm := range msgs {
-				if mp, ok := mm.(map[string]any); ok {
-					if c, ok := mp["content"].(string); ok {
-						*got += c + "\n"
+		if !isAITitleGenRequest(raw) {
+			var m map[string]any
+			_ = json.Unmarshal(raw, &m)
+			if msgs, ok := m["messages"].([]any); ok {
+				mu.Lock()
+				for _, mm := range msgs {
+					if mp, ok := mm.(map[string]any); ok {
+						if c, ok := mp["content"].(string); ok {
+							*got += c + "\n"
+						}
 					}
 				}
+				mu.Unlock()
 			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -159,6 +178,7 @@ func TestAIChatInlinesFlows(t *testing.T) {
 	var got string
 	model := captureModel(t, &got)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 
 	rec := httptest.NewRecorder()
 	s.handleAIConfig(rec, httptest.NewRequest(http.MethodPost, "/api/ai/config",
@@ -189,6 +209,7 @@ func TestAIChatUnknownFlowIDsGivesNoContext(t *testing.T) {
 	var got string
 	model := captureModel(t, &got)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 
 	rec := httptest.NewRecorder()
 	s.handleAIConfig(rec, httptest.NewRequest(http.MethodPost, "/api/ai/config",
@@ -303,12 +324,14 @@ func TestAISystemPrompt_DynamicSnapshotAndMultiTurnRefresh(t *testing.T) {
 			} `json:"messages"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		for _, msg := range m.Messages {
-			if msg.Role == "system" {
-				mu.Lock()
-				sysPrompts = append(sysPrompts, msg.Content)
-				mu.Unlock()
-				break
+		if !isAITitleGenRequest(raw) {
+			for _, msg := range m.Messages {
+				if msg.Role == "system" {
+					mu.Lock()
+					sysPrompts = append(sysPrompts, msg.Content)
+					mu.Unlock()
+					break
+				}
 			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -316,6 +339,7 @@ func TestAISystemPrompt_DynamicSnapshotAndMultiTurnRefresh(t *testing.T) {
 		_, _ = io.WriteString(w, "data: "+string(frame)+"\n\ndata: [DONE]\n\n")
 	}))
 	defer model.Close()
+	defer s.waitAITitleTasks()
 
 	rec := httptest.NewRecorder()
 	s.handleAIConfig(rec, httptest.NewRequest(http.MethodPost, "/api/ai/config",

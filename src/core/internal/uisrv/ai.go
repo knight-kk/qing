@@ -750,7 +750,8 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		},
 		Persist: cfg.HistoryEnabled,
 	})
-	if savedMeta.Kind == aiConvKindChat && savedMeta.TurnCount == 1 && !savedMeta.TitleLocked && len(blocks) > 0 {
+	if savedMeta.Kind == aiConvKindChat && !savedMeta.TitleLocked && !savedMeta.TitleAuto && pendingQ == nil && len(blocks) > 0 {
+		// ask_user 挂起态尚未形成实质答复，延后到用户回复完成轮再触发自动标题生成，避免无谓消耗模型调用。
 		a.triggerAutoConvTitle(in.ConversationID, prof, key)
 	}
 

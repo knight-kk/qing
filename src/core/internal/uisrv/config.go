@@ -1200,7 +1200,7 @@ func (a *Server) saveConfig() {
 	data, _ := json.MarshalIndent(a.cfg, "", "  ")
 	a.cfgMu.Unlock()
 	if err := atomicfile.WriteFileAsync(a.configPath, data, 0o644); err != nil {
-		log.Printf("配置写入失败(%s): %v", a.configPath, err)
+		log.Printf("配置写入失败(%s): %v", a.configPath, err) // i18n-ignore
 	}
 }
 
@@ -1213,7 +1213,7 @@ func (a *Server) saveConfigSync() {
 	data, _ := json.MarshalIndent(a.cfg, "", "  ")
 	a.cfgMu.Unlock()
 	if err := atomicWriteFile(a.configPath, data, 0o644); err != nil {
-		log.Printf("配置同步写入失败(%s): %v", a.configPath, err)
+		log.Printf("配置同步写入失败(%s): %v", a.configPath, err) // i18n-ignore
 	}
 }
 

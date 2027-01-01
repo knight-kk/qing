@@ -175,12 +175,21 @@
     --hover:#3a3a3a; --hb:#4a4a4a; --tabsel:#3c3c3c;
     --btn-press:#454545; --bar-hover:rgba(255,255,255,.08); --bar-active:rgba(255,255,255,.15);
     --sel:#2e5160;
-    --list-sel:#2e4854; --list-sel-press:#2e4e5c; --list-sel-solid-press:#34b1e8; --list-sel-ink:#f0f0f2; --list-sel-ink-muted:rgba(240,240,242,.60);
-    --list-sel-dim:#424245; --list-sel-line:rgba(255,255,255,.07);
-    /* 全站可选数据表格四态语义令牌（默认对应聚焦选中，tbody.sel-dimmed 切失焦淡化） */
-    --tbl-sel-bg:var(--accent); --tbl-sel-press:var(--list-sel-solid-press);
-    --tbl-sel-ink:var(--accent-ink); --tbl-sel-ink-muted:color-mix(in srgb, var(--accent-ink) 68%, transparent);
-    --tbl-sel-line:color-mix(in srgb, var(--accent-ink) 14%, transparent); --tbl-sel-bar:none;
+    --list-sel:#2e4854; --list-sel-press:#2e4e5c; --list-sel-solid:#36aadd; --list-sel-solid-press:#37b4ec; --list-sel-solid-ink:#ffffff; --list-sel-solid-ink-muted:rgba(255,255,255,.68); --list-sel-ink:#f0f0f2; --list-sel-ink-muted:rgba(240,240,242,.60);
+    --list-sel-dim:#305e73; --list-sel-dim-press:#306881; --list-sel-dim-ink:#ffffff; --list-sel-dim-ink-muted:rgba(255,255,255,.68); --list-sel-line:rgba(255,255,255,.07);
+    /* 全站可选数据表格四态语义令牌（聚焦 87% / 失焦 35% 主题叠底 + APCA 自动字色，无左侧 3px 条，不加粗） */
+    --tbl-sel-bg:var(--list-sel-solid); --tbl-sel-press:var(--list-sel-solid-press);
+    --tbl-sel-ink:var(--list-sel-solid-ink); --tbl-sel-ink-muted:var(--list-sel-solid-ink-muted);
+    --tbl-sel-line:var(--list-sel-line); --tbl-sel-bar:none; --tbl-sel-fw:350;
+    /* 全站文本选区与搜索命中语义令牌（对齐调试列表聚焦选中态；保留 --sel / --hitbg 供气泡、页签及主列表命中行使用） */
+    --text-sel-bg:var(--list-sel-solid); --text-sel-ink:var(--list-sel-solid-ink);
+    --text-sel-soft-bg:color-mix(in srgb, var(--list-sel-solid) 42%, transparent);
+    --find-hit-bg:var(--list-sel-solid); --find-hit-ink:var(--list-sel-solid-ink);
+    --find-hit-cur-bg:var(--list-sel-solid-ink); --find-hit-cur-ink:var(--list-sel-solid);
+    --find-hit-sel-bg:var(--list-sel-solid-ink); --find-hit-sel-ink:var(--list-sel-solid);
+    --sel-match-bg:color-mix(in srgb, var(--accent) 18%, transparent);
+    --sel-match-bd:color-mix(in srgb, var(--accent) 52%, transparent);
+    --re-hl-bg:color-mix(in srgb, var(--list-sel-solid) 32%, transparent);
     /* 全站唯一拖拽排序视觉令牌（手柄 / 拖拽态 / 落点指示线，后续拖拽列表统一复用） */
     --qdrag-grip-fg:var(--fg3); --qdrag-grip-fg-hover:var(--fg); --qdrag-grip-fg-active:var(--accent-text);
     --qdrag-grip-bg-hover:rgba(255,255,255,.07); --qdrag-grip-bg-active:var(--accent-a15);
@@ -303,8 +312,11 @@
     --btn-press:#e4e6e9; --bar-hover:rgba(0,0,0,.06); --bar-active:rgba(0,0,0,.11);
     --fg-dis:#8a8f96; --bg-dis:#f7f8f8;
     --sel:#d3f0fd;
-    --list-sel:#e5f6fe; --list-sel-press:#dff4fe; --list-sel-solid-press:#34b1e8; --list-sel-ink:#24272c; --list-sel-ink-muted:rgba(36,39,44,.58);
-    --list-sel-dim:#e3e5e8; --list-sel-line:rgba(15,23,42,.06);
+    --list-sel:#e5f6fe; --list-sel-press:#dff4fe; --list-sel-solid:#52c6f9; --list-sel-solid-press:#44c1f8; --list-sel-solid-ink:#1c1c1c; --list-sel-solid-ink-muted:rgba(28,28,28,.58); --list-sel-ink:#24272c; --list-sel-ink-muted:rgba(36,39,44,.58);
+    --list-sel-dim:#b9e8fd; --list-sel-dim-press:#abe3fc; --list-sel-dim-ink:#1c1c1c; --list-sel-dim-ink-muted:rgba(28,28,28,.58); --list-sel-line:rgba(15,23,42,.06);
+    --tbl-sel-bg:var(--list-sel-solid); --tbl-sel-press:var(--list-sel-solid-press);
+    --tbl-sel-ink:var(--list-sel-solid-ink); --tbl-sel-ink-muted:var(--list-sel-solid-ink-muted);
+    --tbl-sel-line:var(--list-sel-line); --tbl-sel-bar:none; --tbl-sel-fw:350;
     --ql-glow-gray:#334155; --ql-press-alpha:0.11;
     --ql-eco-press-bg:color-mix(in srgb, var(--ql-glow-gray) 10%, var(--bg));
     /* 见 SPEC/ref §10 */

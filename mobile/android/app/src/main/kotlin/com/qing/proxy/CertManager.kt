@@ -546,7 +546,7 @@ object CertManager {
             """
             SU_V=$(su -v 2>/dev/null || true)
             detect_ksu_fork() {
-              # FinaSU 的 su -v 上报为 *:KernelSU，需先按专属目录/状态标记区分再归入通用 ksu
+              # FinaSU reports su -v as *:KernelSU; check its markers before falling back to ksu
               if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
                 echo "finasu"; return 0
               fi
@@ -2082,7 +2082,7 @@ object CertManager {
                   exit 20
                 fi
                 if [ ! -d "${'$'}MODS_ROOT" ]; then
-                  # 旧版 KernelSU 若使用 modules.img 且未挂载，不得盲目创建空目录覆盖挂载点
+                  # Legacy KernelSU uses modules.img; if unmounted, do not create an empty dir over it
                   if [ -f /data/adb/ksu/modules.img ]; then
                     echo "FALLBACK_ERR: legacy modules.img not mounted"
                     exit 21
@@ -2137,7 +2137,7 @@ object CertManager {
                 chown -R 0:0 "${'$'}DATA_DIR" 2>/dev/null || true
                 chcon -R u:object_r:system_file:s0 "${'$'}DATA_DIR" 2>/dev/null || true
 
-                # 清理可能残留的待更新目录，避免重启后旧更新覆盖本次直写结果
+                # Clean up any pending update dir so a stale update cannot overwrite this direct install
                 rm -rf "${'$'}UPDATE_DIR" 2>/dev/null || true
 
                 if [ -e "${'$'}TARGET" ]; then

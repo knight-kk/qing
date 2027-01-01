@@ -260,7 +260,7 @@ func (c *Coalescer) drainSlot(s *fileSlot, expectedGen uint64) {
 }
 
 func (c *Coalescer) reportError(path string, err error) {
-	log.Printf("异步持久化落盘失败(%s): %v", path, err)
+	log.Printf("异步持久化落盘失败(%s): %v", path, err) // i18n-ignore
 	if h := c.errHandler.Load(); h != nil && *h != nil {
 		(*h)(path, err)
 	}

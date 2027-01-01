@@ -138,6 +138,12 @@ func TestAIAskUserSuspendsRunnerAndResumes(t *testing.T) {
 	var lastReqBody string
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		if isAITitleGenRequest(b) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			frame, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "环境确认"}}}})
+			_, _ = io.WriteString(w, "data: "+string(frame)+"\n\ndata: [DONE]\n\n")
+			return
+		}
 		lastReqBody = string(b)
 		n := reqCount.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -185,6 +191,7 @@ func TestAIAskUserSuspendsRunnerAndResumes(t *testing.T) {
 
 	// 模拟重启并校验持久化状态与 tool_call_id 完整性
 	s2 := newAIServerIn(t, cfgDir)
+	defer s2.waitAITitleTasks()
 	rec, ok := s2.getAIConvStore().getConv("conv-suspend")
 	if !ok || rec == nil || rec.PendingQuestion == nil || !rec.Meta.PendingQuestion {
 		t.Fatalf("重启后应保留 PendingQuestion: ok=%v rec=%+v", ok, rec)

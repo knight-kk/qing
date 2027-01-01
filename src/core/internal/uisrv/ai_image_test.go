@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -17,12 +18,17 @@ import (
 // 1x1 PNG（与 ai 包测试用的是同一张）
 const tinyPNG64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
-// captureRawModel 记录每次请求的**原始 body**（带图时 content 是数组，按字符串抓不到）。
+// captureRawModel 记录每次主对话请求的**原始 body**（忽略异步标题生成请求，带图时 content 是数组，按字符串抓不到）。
 func captureRawModel(t *testing.T, got *[]string) *httptest.Server {
 	t.Helper()
+	var mu sync.Mutex
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		*got = append(*got, string(raw))
+		if !isAITitleGenRequest(raw) {
+			mu.Lock()
+			*got = append(*got, string(raw))
+			mu.Unlock()
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		frame, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "ok"}}}})
 		_, _ = io.WriteString(w, "data: "+string(frame)+"\n\ndata: [DONE]\n\n")
@@ -35,6 +41,7 @@ func TestAIChatWithImagesAndHistory(t *testing.T) {
 	var raws []string
 	model := captureRawModel(t, &raws)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 
 	rec := httptest.NewRecorder()
 	s.handleAIConfig(rec, httptest.NewRequest(http.MethodPost, "/api/ai/config",

@@ -131,6 +131,7 @@ func TestAIChatModelOverride(t *testing.T) {
 	var raws []string
 	model := captureRawModel(t, &raws)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 	aiTestConfigJSON(t, s, `{"profiles":[{"id":"p1","name":"t","baseUrl":`+jsonStr(model.URL)+`,"model":"m1","apiKey":"k"}],"activeProfile":"p1"}`)
 
 	rec := httptest.NewRecorder()
@@ -163,6 +164,7 @@ func TestAIChatModelOverrideWithEmptyDefault(t *testing.T) {
 	var raws []string
 	model := captureRawModel(t, &raws)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 	aiTestConfigJSON(t, s, `{"profiles":[{"id":"p1","name":"t","baseUrl":`+jsonStr(model.URL)+`,"models":["mx"],"apiKey":"k"}],"activeProfile":"p1"}`)
 
 	// 没有默认模型时，不带 model 应明确报错（而不是发出空模型名）。
@@ -209,6 +211,7 @@ func TestAITaskModelOverride(t *testing.T) {
 	var raws []string
 	model := captureRawModel(t, &raws)
 	defer model.Close()
+	defer s.waitAITitleTasks()
 	aiTestConfigJSON(t, s, `{"profiles":[{"id":"p1","name":"t","baseUrl":`+jsonStr(model.URL)+`,"model":"m1","apiKey":"k"}],"activeProfile":"p1"}`)
 	aiTestConfigJSON(t, s, `{"tasks":[{"id":"t1","name":"n","prompt":"p","profileId":"p1","model":"m2","dailyAt":"23:59","enabled":true}]}`)
 

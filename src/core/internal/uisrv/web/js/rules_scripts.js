@@ -1923,7 +1923,7 @@
       return '<option' + (E.sample.method === m ? ' selected' : '') + '>' + m + '</option>';
     }).join('');
     return '<div class="qs-resizer" id="qsResizer"></div>' +
-      '<div class="qs-console" id="qsConsolePanel" style="width:' + savedConsoleWidth() + 'px">' +
+      '<div class="qs-console" id="qsConsolePanel">' +
         '<div class="qs-con-hd">' +
           '<span class="qs-sse-dot" id="qsSseDot"></span>' +
           '<h4>' + qesc(QI18N.t('sc.console_title')) + '</h4>' +
@@ -1938,7 +1938,7 @@
               '<button type="button" data-drsrc="sample" class="' + (E.dryRunSrc === 'sample' ? 'on' : '') + '">' + qesc(QI18N.t('sc.dr_src_sample')) + '</button>' +
               '<button type="button" data-drsrc="recent" class="' + (E.dryRunSrc === 'recent' ? 'on' : '') + '">' + qesc(QI18N.t('sc.dr_src_recent')) + '</button>' +
             '</div>' +
-            '<select class="qs-in" id="qsDrPhase" style="margin-left:auto">' + drPhaseOpts + '</select>' +
+            '<select class="qs-in qs-dr-phase" id="qsDrPhase">' + drPhaseOpts + '</select>' +
             '<button type="button" class="btn primary sm qs-dr-runbtn" id="qsDryRunExec">' +
               qSvg('ui_play', 'qs-ico') + '<span>' + qesc(QI18N.t('sc.dr_run')) + '</span>' +
             '</button>' +
@@ -1947,13 +1947,13 @@
             '<div class="qs-dr-row">' +
               '<select class="qs-in" id="qsDrMethod">' + mOpts + '</select>' +
               '<input class="qs-in grow" id="qsDrUrl" value="' + qesc(E.sample.url) + '" placeholder="https://example.com/api">' +
-              '<input class="qs-in" id="qsDrStatus" type="number" min="100" max="599" value="' + qesc(E.sample.statusCode) + '" style="width:58px" data-tip="' + qesc(QI18N.t('sc.dr_status')) + '">' +
+              '<input class="qs-in qs-dr-status" id="qsDrStatus" type="number" min="100" max="599" value="' + qesc(E.sample.statusCode) + '" data-tip="' + qesc(QI18N.t('sc.dr_status')) + '">' +
             '</div>' +
-            '<div style="margin-top:4px">' +
+            '<div class="qs-dr-field">' +
               '<label class="qs-dr-lbl">' + qesc(QI18N.t('sc.dr_req_body')) + '</label>' +
               '<textarea class="qs-dr-ta" id="qsDrReqBody" spellcheck="false">' + qesc(E.sample.reqBody) + '</textarea>' +
             '</div>' +
-            '<div style="margin-top:4px" id="qsDrRespBodyWrap">' +
+            '<div class="qs-dr-field" id="qsDrRespBodyWrap">' +
               '<label class="qs-dr-lbl">' + qesc(QI18N.t('sc.dr_resp_body')) + '</label>' +
               '<textarea class="qs-dr-ta" id="qsDrRespBody" spellcheck="false">' + qesc(E.sample.respBody) + '</textarea>' +
             '</div>' +
@@ -2111,7 +2111,7 @@
       drLogsHtml +
       (errTxt ? '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_error')) + '</div><pre class="qs-dr-err" data-qkv-title="' + qesc(drErrTitle) + '">' + qesc(errTxt) + '</pre></div>' : '') +
       reqDiff + respDiff + metaHtml +
-      (!reqDiff && !respDiff && !errTxt ? '<div class="u-fg3" style="font-size:11px">' + qesc(QI18N.t('sc.dr_no_changes')) + '</div>' : '') +
+      (!reqDiff && !respDiff && !errTxt ? '<div class="u-fg3 qs-dr-empty">' + qesc(QI18N.t('sc.dr_no_changes')) + '</div>' : '') +
     '</div>';
     var cls = document.getElementById('qsDrResClose');
     if(cls) cls.onclick = function(){ E.dryRunResult = null; paintDryRunResult(); };
@@ -2201,6 +2201,7 @@
   function bindConsoleEvents(){
     var resizer = document.getElementById('qsResizer');
     var panel = document.getElementById('qsConsolePanel');
+    if(panel) panel.style.width = savedConsoleWidth() + 'px';
     if(resizer && panel){
       resizer.onmousedown = function(ev){
         ev.preventDefault();
@@ -2300,11 +2301,11 @@
             '<button type="button" data-mm="url" class="' + (isFlt ? '' : 'on') + '">' + qesc(QI18N.t('sc.match_mode_url')) + '</button>' +
             '<button type="button" data-mm="filter" class="' + (isFlt ? 'on' : '') + '">' + qesc(QI18N.t('sc.match_mode_filter')) + '</button>' +
           '</div>' +
-          '<span class="qs-field" id="qsUrlWrap" style="flex:1;margin:0' + (isFlt ? ';display:none' : '') + '">' +
+          '<span class="qs-field qs-url-wrap" id="qsUrlWrap"' + (isFlt ? ' hidden' : '') + '>' +
             '<select data-qsel data-qsel-method class="qs-in qs-method" id="qsMethod">' + opts + '</select>' +
             '<input class="qs-in grow" id="qsUrl" value="' + qesc(E.urlDraft) + '" placeholder="https://example.com/*">' +
           '</span>' +
-          '<input class="qs-in grow" id="qsFilter" value="' + qesc(E.filterDraft) + '" placeholder="' + qesc(QI18N.t('sc.filter_ph')) + '"' + (isFlt ? '' : ' style="display:none"') + '>' +
+          '<input class="qs-in grow" id="qsFilter" value="' + qesc(E.filterDraft) + '" placeholder="' + qesc(QI18N.t('sc.filter_ph')) + '"' + (isFlt ? '' : ' hidden') + '>' +
           '<span class="qs-wild" id="qsUrlHint">' + qesc(QI18N.t('sc.wildcard_on')) + '</span>' +
         '</div>' +
         '<div class="qs-filter-err" id="qsFilterErr" hidden></div>' +
@@ -2432,8 +2433,8 @@
         });
         var uw = document.getElementById('qsUrlWrap');
         var fi = document.getElementById('qsFilter');
-        if(uw) uw.style.display = isF ? 'none' : '';
-        if(fi) fi.style.display = isF ? '' : 'none';
+        if(uw) uw.hidden = isF;
+        if(fi) fi.hidden = !isF;
         if(isF){
           runFilterValidation(E.filterDraft);
         } else {
