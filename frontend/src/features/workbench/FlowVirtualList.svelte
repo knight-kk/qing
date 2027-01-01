@@ -203,6 +203,12 @@
     user-select: none;
   }
 
+  .wb-fl-head .wb-col {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .wb-fl-viewport {
     flex: 1 1 auto;
     min-height: 0;
@@ -287,7 +293,7 @@
   }
 
   .wb-col-status {
-    width: 56px;
+    width: 84px;
     justify-content: flex-end;
   }
 

@@ -32,6 +32,7 @@
     type ToolLayoutMode,
     type ToolStates,
   } from '../../lib/tool-registry';
+  import { bindCaptionGestures } from '../../lib/ui/caption';
   import Icon from '../../lib/ui/Icon.svelte';
   import { toast, toastError } from '../../lib/ui/toast';
   import {
@@ -92,7 +93,14 @@
   let captureFlows = $state<FlowSummary[]>([]);
   let captureBusy = $state(false);
   let selectedFlow = $state<FlowSummary | null>(null);
+  let topbarEl: HTMLElement | null = $state(null);
   const captureCtrl = createFlowCaptureController();
+
+  $effect(() => {
+    const bar = topbarEl;
+    if (!bar) return;
+    return bindCaptionGestures(bar, null, () => {});
+  });
 
   let status = $state<WorkbenchStatus>({
     listening: false,
@@ -415,7 +423,7 @@
 
 <div class="wb-shell" data-testid="wb-root" data-active-view={activeView}>
   <!-- Compact Top Bar -->
-  <header class="wb-topbar" data-testid="wb-topbar">
+  <header class="wb-topbar" data-testid="wb-topbar" bind:this={topbarEl}>
     <div class="wb-topbar-left">
       <div class="wb-brand">
         <span class="wb-brand-mark" aria-hidden="true"></span>
@@ -653,6 +661,11 @@
     padding: 0 var(--wb-space-sm);
     background: var(--wb-surface-container-low);
     border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  /* macOS 一体标题栏：为左上角红黄绿交通灯按钮预留安全区（与旧版 base_layout.css 及 ChildTitleBar 一致） */
+  :global(html.mac-shell) .wb-topbar {
+    padding-left: 78px;
   }
 
   .wb-topbar-left {

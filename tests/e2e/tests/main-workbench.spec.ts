@@ -328,3 +328,49 @@ test.describe('新主工作台跨窗口主题 / 强调色同步', () => {
     await context.close();
   });
 });
+
+test.describe('macOS 一体标题栏避让与手势', () => {
+  test('html.mac-shell 下顶栏预留红黄绿按钮安全区且双击空白调用 zoom', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await gotoBooted(page, '/');
+    const zoomCalls = await page.evaluate(() => {
+      let zooms = 0;
+      document.documentElement.classList.add('mac-shell');
+      (window as unknown as Record<string, unknown>).__qingMacShell = {
+        drag: () => true,
+        zoom: () => {
+          zooms += 1;
+          return true;
+        },
+        syncMenuState: () => {},
+      };
+      (window as unknown as Record<string, unknown>).__getZooms = () => zooms;
+      return zooms;
+    });
+    expect(zoomCalls).toBe(0);
+
+    const topbar = page.getByTestId('wb-topbar');
+    const metrics = await topbar.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const firstChild = el.firstElementChild as HTMLElement | null;
+      return {
+        paddingLeft: parseFloat(style.paddingLeft),
+        leftContentX: firstChild ? firstChild.getBoundingClientRect().left : 0,
+      };
+    });
+    expect(metrics.paddingLeft).toBeGreaterThanOrEqual(78);
+    expect(metrics.leftContentX).toBeGreaterThanOrEqual(78);
+
+    const box = await topbar.boundingBox();
+    expect(box).not.toBeNull();
+    // Double-click blank area near the middle of the topbar
+    await page.mouse.dblclick(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    const afterZooms = await page.evaluate(() =>
+      (window as unknown as { __getZooms: () => number }).__getZooms(),
+    );
+    expect(afterZooms).toBe(1);
+    expect(errors).toEqual([]);
+  });
+});
