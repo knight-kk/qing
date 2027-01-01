@@ -48,6 +48,55 @@ export interface ToolBadgeState {
   tone: ToolBadgeTone;
 }
 
+/** Rich live status metadata for the 6 real-time badges (M1-Parity #19) */
+export interface ToolRichBadgeMeta {
+  /** Numeric count pill (e.g. #bpPause pending count, SSL auto-bypass count, MCP online clients) */
+  count?: number;
+  /** Optional warning/error highlight (e.g. untrusted CA, sysproxy drift/external takeover) */
+  alert?: 'warning' | 'error';
+  /** Upstream 4-state indicator */
+  upstreamState?: 'disabled' | 'ok' | 'degraded' | 'failed';
+  /** Dynamic tooltip overriding default */
+  tip?: string;
+}
+
+export interface QuickBarConfig {
+  order: ToolId[];
+  hidden: ToolId[];
+}
+
+export const QUICKBAR_STORAGE_KEY = 'qing.quickbar';
+
+const LEGACY_QB_ID_TO_TOOL: Record<string, ToolId> = {
+  tbAI: 'ai',
+  tbThrottle: 'throttle',
+  tbQr: 'qr',
+  tbGateway: 'gateway',
+  tbRewrite: 'rewrite',
+  tbBreakpoint: 'breakpoint',
+  tbMirror: 'mirror',
+  tbScript: 'script',
+  tbMcp: 'mcp',
+  tbUpstream: 'upstream',
+  tbSysproxy: 'sysproxy',
+  tbSsl: 'ssl',
+};
+
+const TOOL_TO_LEGACY_QB_ID: Record<ToolId, string> = {
+  ai: 'tbAI',
+  throttle: 'tbThrottle',
+  qr: 'tbQr',
+  gateway: 'tbGateway',
+  rewrite: 'tbRewrite',
+  breakpoint: 'tbBreakpoint',
+  mirror: 'tbMirror',
+  script: 'tbScript',
+  mcp: 'tbMcp',
+  upstream: 'tbUpstream',
+  sysproxy: 'tbSysproxy',
+  ssl: 'tbSsl',
+};
+
 export interface ToolEntry {
   readonly id: ToolId;
   readonly group: ToolGroup;
@@ -313,7 +362,30 @@ export const LOW_FREQ_TOOLS: readonly LowFreqToolEntry[] = [
     windowFn: 'openDiffWindow',
     testId: 'wb-lowfreq-diff',
   },
+  {
+    id: 'hosts',
+    labelKey: 'rule.label.hosts',
+    icon: 'ic_state_network_on',
+    windowFn: 'openHostsWindow',
+    testId: 'wb-lowfreq-hosts',
+  },
+  {
+    id: 'ssl-autobypass',
+    labelKey: 'menu.debug.ssl_autobypass',
+    icon: 'ic_capture_ssl_proxying',
+    windowFn: 'openSSLAutoBypassWindow',
+    testId: 'wb-lowfreq-ssl-autobypass',
+  },
+  {
+    id: 'detail',
+    labelKey: 'win.title.detwin',
+    icon: 'ic_tab_history',
+    windowFn: 'openDetailWindow',
+    testId: 'wb-lowfreq-detail',
+  },
 ] as const;
+
+export const QUICK_TOOL_PAGE_IDS = ['base64', 'url', 'hex', 'jwt', 'hash', 'timestamp', 'uuid', 'regex'] as const;
 
 export function getToolById(id: ToolId): ToolEntry {
   const hit = TOOL_REGISTRY.find((item) => item.id === id);
@@ -321,6 +393,104 @@ export function getToolById(id: ToolId): ToolEntry {
     throw new Error(`Unknown tool id: ${id}`);
   }
   return hit;
+}
+
+const VALID_TOOL_IDS = new Set<string>(TOOL_REGISTRY.map((t) => t.id));
+const DEFAULT_TOOL_ORDER: ToolId[] = TOOL_REGISTRY.map((t) => t.id);
+
+function normalizeOneQbId(raw: string): ToolId | null {
+  if (VALID_TOOL_IDS.has(raw)) return raw as ToolId;
+  return LEGACY_QB_ID_TO_TOOL[raw] ?? null;
+}
+
+export function createDefaultQuickBarConfig(): QuickBarConfig {
+  return { order: [...DEFAULT_TOOL_ORDER], hidden: [] };
+}
+
+export function normalizeQuickBarConfig(
+  raw: { order?: readonly string[]; hidden?: readonly string[] } | null | undefined,
+): QuickBarConfig {
+  const rawOrder = Array.isArray(raw?.order) ? raw.order : [];
+  const rawHidden = Array.isArray(raw?.hidden) ? raw.hidden : [];
+  const seen = new Set<ToolId>();
+  const order: ToolId[] = [];
+  for (const r of rawOrder) {
+    const id = normalizeOneQbId(String(r));
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  }
+  for (const id of DEFAULT_TOOL_ORDER) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  }
+  const hiddenSet = new Set<ToolId>();
+  for (const r of rawHidden) {
+    const id = normalizeOneQbId(String(r));
+    if (id) hiddenSet.add(id);
+  }
+  return { order, hidden: [...hiddenSet] };
+}
+
+export function toLegacyQuickBarDoc(cfg: QuickBarConfig): { order: string[]; hidden: string[] } {
+  return {
+    order: cfg.order.map((id) => TOOL_TO_LEGACY_QB_ID[id]),
+    hidden: cfg.hidden.map((id) => TOOL_TO_LEGACY_QB_ID[id]),
+  };
+}
+
+export function readQuickBarConfig(storage: StorageLike | null = defaultStorage()): QuickBarConfig {
+  if (!storage) return createDefaultQuickBarConfig();
+  try {
+    const raw = storage.getItem(QUICKBAR_STORAGE_KEY);
+    if (!raw) return createDefaultQuickBarConfig();
+    return normalizeQuickBarConfig(JSON.parse(raw) as { order?: string[]; hidden?: string[] });
+  } catch {
+    return createDefaultQuickBarConfig();
+  }
+}
+
+export function writeQuickBarConfig(
+  cfg: QuickBarConfig,
+  storage: StorageLike | null = defaultStorage(),
+): QuickBarConfig {
+  const norm = normalizeQuickBarConfig(cfg);
+  if (storage) {
+    try {
+      storage.setItem(QUICKBAR_STORAGE_KEY, JSON.stringify(toLegacyQuickBarDoc(norm)));
+    } catch {
+      /* ignore unavailable storage */
+    }
+  }
+  return norm;
+}
+
+export function applyQuickBarToTools(
+  tools: readonly ToolEntry[],
+  order?: readonly ToolId[],
+  hiddenIds?: ReadonlySet<ToolId>,
+): ToolEntry[] {
+  const allowed = new Map<ToolId, ToolEntry>(tools.map((it) => [it.id, it]));
+  const result: ToolEntry[] = [];
+  const used = new Set<ToolId>();
+  if (order && order.length > 0) {
+    for (const id of order) {
+      const entry = allowed.get(id);
+      if (entry && !used.has(id)) {
+        used.add(id);
+        if (!hiddenIds?.has(id)) result.push(entry);
+      }
+    }
+  }
+  for (const entry of tools) {
+    if (!used.has(entry.id) && !hiddenIds?.has(entry.id)) {
+      result.push(entry);
+    }
+  }
+  return result;
 }
 
 export function normalizeToolLayout(raw: string | null | undefined): ToolLayoutMode {

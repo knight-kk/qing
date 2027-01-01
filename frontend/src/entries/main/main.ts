@@ -44,9 +44,12 @@ async function boot(): Promise<void> {
   if (bootText) bootText.textContent = t('boot.loading');
   bindLocaleSync();
   await bootTheme();
+  markBoot('themeLoaded');
   bindThemeSync();
   bindWorkbenchAccentSync();
+  markBoot('mainReady');
   hideBootMask();
+  markBoot('bootMaskHidden');
 }
 
 void boot();

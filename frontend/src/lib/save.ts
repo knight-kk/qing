@@ -116,3 +116,58 @@ export async function downloadFile(name: string, blob: Blob): Promise<QSaveStatu
   if (st === 'unsupported') toast(t('common.desktop_only_export'));
   return st;
 }
+
+// ============================================================
+// QSAVE: Unified Ctrl/Cmd+S Region Save Dispatcher (M1-Parity #19)
+// ============================================================
+export interface SaveRegionHandler {
+  id: string;
+  priority?: number;
+  canHandle: () => boolean;
+  save: () => void | boolean | Promise<void | boolean>;
+}
+
+const saveHandlers: SaveRegionHandler[] = [];
+
+export function registerSaveHandler(handler: SaveRegionHandler): () => void {
+  saveHandlers.push(handler);
+  saveHandlers.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  return () => {
+    const idx = saveHandlers.indexOf(handler);
+    if (idx >= 0) saveHandlers.splice(idx, 1);
+  };
+}
+
+export async function dispatchRegionSave(): Promise<boolean> {
+  for (const h of [...saveHandlers]) {
+    if (!h.canHandle()) continue;
+    const res = await Promise.resolve(h.save());
+    if (res !== false) return true;
+  }
+  return false;
+}
+
+export function bindGlobalSaveShortcut(onFallback?: () => void | Promise<void>): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: KeyboardEvent): void => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (String(e.key || '').toLowerCase() !== 's') return;
+    e.preventDefault();
+    void dispatchRegionSave().then((handled) => {
+      if (!handled && onFallback) void onFallback();
+    });
+  };
+  window.addEventListener('keydown', handler);
+  return () => {
+    window.removeEventListener('keydown', handler);
+  };
+}
+
+export const QSAVE = {
+  register: registerSaveHandler,
+  dispatch: dispatchRegionSave,
+  bindShortcut: bindGlobalSaveShortcut,
+  saveFile,
+  downloadFile,
+  revealPath,
+};

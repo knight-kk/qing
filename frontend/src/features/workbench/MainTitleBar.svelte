@@ -6,11 +6,18 @@
   // - On Windows / non-mac shells: probes window-control bridge functions at call time
   // - Binds `bindCaptionGestures` + `installSnapHover` for drag, double-click zoom/maximize,
   //   and system menu on blank titlebar area
+  import type { Snippet } from 'svelte';
   import { t } from '../../lib/i18n.svelte';
   import { hasMacShell, hasShellFn, shellWindow } from '../../lib/shell';
   import { bindCaptionGestures, installSnapHover } from '../../lib/ui/caption';
 
-  let { title = 'qing' }: { title?: string } = $props();
+  let {
+    title = 'qing',
+    menuBar,
+  }: {
+    title?: string;
+    menuBar?: Snippet;
+  } = $props();
 
   let barEl: HTMLElement | null = $state(null);
   let maxEl: HTMLElement | null = $state(null);
@@ -54,6 +61,22 @@
   });
 
   $effect(() => {
+    const win = window as unknown as { __qingOnMaxState?: (isMax: boolean) => void };
+    const prev = win.__qingOnMaxState;
+    const onMaxPush = (isMax: boolean): void => {
+      maximized = Boolean(isMax);
+    };
+    win.__qingOnMaxState = onMaxPush;
+    const onResize = (): void => {
+      void syncMaxState();
+    };
+    const onVis = (): void => {
+      if (!document.hidden) void syncMaxState();
+    };
+    window.addEventListener('resize', onResize);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('qing:win-vis', onVis);
+
     let tries = 0;
     const probe = (): void => {
       showMin = hasShellFn('winMinimize');
@@ -67,12 +90,15 @@
     const probeTimer = setInterval(probe, 200);
     probe();
     void syncMaxState();
-    const pollTimer = setInterval(() => {
-      if (!document.hidden) void syncMaxState();
-    }, 600);
     return () => {
       clearInterval(probeTimer);
-      clearInterval(pollTimer);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('qing:win-vis', onVis);
+      if (win.__qingOnMaxState === onMaxPush) {
+        if (prev) win.__qingOnMaxState = prev;
+        else delete win.__qingOnMaxState;
+      }
     };
   });
 
@@ -93,10 +119,14 @@
   bind:this={barEl}
 >
   <img class="wb-tb-ico" src="/favicon.ico" alt="" draggable="false" />
+  {#if !isMacShell && menuBar}
+    {@render menuBar()}
+  {/if}
   <span class="wb-tb-title" data-testid="wb-titlebar-title">{title}</span>
   <div class="wb-tb-win">
     {#if showMin}
       <button
+        id="winMin"
         class="wb-tb-btn"
         type="button"
         tabindex="-1"
@@ -112,6 +142,7 @@
     {/if}
     {#if showMax}
       <button
+        id="winMax"
         class="wb-tb-btn"
         type="button"
         tabindex="-1"
@@ -148,6 +179,7 @@
     {/if}
     {#if showClose}
       <button
+        id="winClose"
         class="wb-tb-btn wb-tb-close"
         type="button"
         tabindex="-1"
