@@ -3,7 +3,12 @@ import {
   applyClear,
   createBatchFlushQueue,
   createFlowBatchState,
+  isFlowAfterClear,
+  parseFlowNumId,
+  prependFlowBatch,
   removeFlowById,
+  sortFlowsNewestFirst,
+  trimFlowBatch,
   upsertFlowBatch,
 } from './flow-store';
 import type { FlowSummary } from './flow-filter';
@@ -104,5 +109,40 @@ describe('flow-store pure batching & dedup state', () => {
     queue.clear();
     queue.flush();
     expect(flushed).toEqual([]);
+  });
+
+  it('enforces clearedSeq filter, preserves local meta on SSE completion, trims maxFlows, and sorts newest first', () => {
+    expect(parseFlowNumId('f-42')).toBe(42);
+    expect(isFlowAfterClear(makeFlow('f-5'), 5)).toBe(false);
+    expect(isFlowAfterClear(makeFlow('f-6'), 5)).toBe(true);
+
+    let state = createFlowBatchState(5);
+    const readSeen = new Set(['f-7']);
+    state = upsertFlowBatch(
+      state,
+      [
+        makeFlow('f-4'),
+        makeFlow('f-6', { pending: true }),
+        makeFlow('f-7', { pending: true, highlight: 'red', remark: 'important' }),
+      ],
+      { enforceClearedSeq: true, readSeen },
+    );
+    expect(state.flows.map((f) => f.id)).toEqual(['f-6', 'f-7']);
+    expect(state.flows[1].read).toBe(true);
+
+    // Completion frame omits highlight/remark/read -> preserved
+    state = upsertFlowBatch(state, [makeFlow('f-7', { pending: false, statusCode: 200 })], { readSeen });
+    expect(state.flows[1].highlight).toBe('red');
+    expect(state.flows[1].remark).toBe('important');
+    expect(state.flows[1].read).toBe(true);
+
+    // Trim cap=1 drops oldest, cap=0 means unlimited
+    expect(trimFlowBatch(state, 0).flows).toHaveLength(2);
+    expect(trimFlowBatch(state, 1).flows.map((f) => f.id)).toEqual(['f-7']);
+
+    // Prepend older batch deduplicating
+    state = prependFlowBatch(state, [makeFlow('f-2'), makeFlow('f-6')]);
+    expect(state.flows.map((f) => f.id)).toEqual(['f-2', 'f-6', 'f-7']);
+    expect(sortFlowsNewestFirst(state.flows).map((f) => f.id)).toEqual(['f-7', 'f-6', 'f-2']);
   });
 });
