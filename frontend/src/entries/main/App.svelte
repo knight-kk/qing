@@ -10,6 +10,7 @@
   import CaptureWorkspace, {
     type CaptureCounts,
   } from '../../features/workbench/CaptureWorkspace.svelte';
+  import MainTitleBar from '../../features/workbench/MainTitleBar.svelte';
   import { getJSON } from '../../lib/api/http';
   import { createFlowCaptureController } from '../../lib/flow-capture';
   import type { FlowSummary } from '../../lib/flow-filter';
@@ -32,7 +33,6 @@
     type ToolLayoutMode,
     type ToolStates,
   } from '../../lib/tool-registry';
-  import { bindCaptionGestures } from '../../lib/ui/caption';
   import Icon from '../../lib/ui/Icon.svelte';
   import { toast, toastError } from '../../lib/ui/toast';
   import {
@@ -93,14 +93,7 @@
   let captureFlows = $state<FlowSummary[]>([]);
   let captureBusy = $state(false);
   let selectedFlow = $state<FlowSummary | null>(null);
-  let topbarEl: HTMLElement | null = $state(null);
   const captureCtrl = createFlowCaptureController();
-
-  $effect(() => {
-    const bar = topbarEl;
-    if (!bar) return;
-    return bindCaptionGestures(bar, null, () => {});
-  });
 
   let status = $state<WorkbenchStatus>({
     listening: false,
@@ -422,62 +415,10 @@
 </script>
 
 <div class="wb-shell" data-testid="wb-root" data-active-view={activeView}>
-  <!-- Compact Top Bar -->
-  <header class="wb-topbar" data-testid="wb-topbar" bind:this={topbarEl}>
-    <div class="wb-topbar-left">
-      <div class="wb-brand">
-        <span class="wb-brand-mark" aria-hidden="true"></span>
-        <span class="wb-brand-name">qing</span>
-        {#if status.version}
-          <span class="wb-version wb-mono">{status.version}</span>
-        {/if}
-      </div>
+  <!-- Dedicated 36px Window Title Bar (matches legacy .menubar) -->
+  <MainTitleBar title="qing" />
 
-      <div
-        class="wb-listen-pill"
-        data-testid="wb-listen-pill"
-        data-listening={status.listening ? '1' : '0'}
-        role="status"
-      >
-        <span
-          class="wb-dot"
-          class:wb-dot-live={status.listening}
-          class:wb-dot-paused={!status.listening && status.capturing}
-          aria-hidden="true"
-        ></span>
-        <span class="wb-listen-label">{listenStateText}</span>
-        {#if status.listenAddr}
-          <span class="wb-listen-addr wb-mono">{status.listenAddr}</span>
-        {/if}
-      </div>
-    </div>
-
-    <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
-      {#if topbarSlot}
-        {@render topbarSlot()}
-      {:else}
-        <CaptureControls
-          capturing={status.capturing}
-          busy={captureBusy}
-          onToggleCapture={handleToggleCapture}
-          onClearFlows={handleClearFlows}
-        />
-        <span class="wb-divider" aria-hidden="true"></span>
-        {#if toolLayout === 'topbar'}
-          <TopToolbarGrouped
-            badges={toolBadges}
-            {openDrawer}
-            onToolClick={(tool) => void handleToolClick(tool)}
-            onToolToggle={(tool) => void handleToolToggle(tool)}
-          />
-          <span class="wb-divider" aria-hidden="true"></span>
-        {/if}
-        <ToolLayoutSwitch layout={toolLayout} onChange={handleLayoutChange} />
-      {/if}
-    </div>
-  </header>
-
-  <!-- Main Spatial Body -->
+  <!-- Main Spatial Body: Left Rail + (Toolbar + Content) -->
   <div class="wb-body">
     <!-- Left 5-View Compact Icon Rail (+ bottom settings) -->
     <aside class="wb-rail" data-testid="wb-nav-rail">
@@ -515,71 +456,123 @@
       </div>
     </aside>
 
-    <!-- Central Workspace Container (extension slot for #4 / #5) -->
-    <main class="wb-workspace" data-testid="wb-workspace">
-      {#if workspaceSlot}
-        {@render workspaceSlot(activeView)}
-      {:else if activeView === 'workbench'}
-        {#snippet defaultDetailSlot(flow: FlowSummary)}
-          <FlowDetailInspector {flow} onClose={() => (selectedFlow = null)} />
-        {/snippet}
-        <CaptureWorkspace
-          flows={captureFlows}
-          capturing={status.capturing}
-          bind:selectedFlow
-          onCountsChange={handleCaptureCounts}
-          detailSlot={detailSlot ?? defaultDetailSlot}
-        />
-      {:else}
-        {@const viewMeta = currentNavItem()}
-        <section class="wb-stage" data-testid="wb-stage-placeholder">
-          <div class="wb-stage-card">
-            <div class="wb-stage-icon" aria-hidden="true">
-              <Icon name={viewMeta.icon} />
-            </div>
-            <h1 class="wb-stage-title">{t(viewMeta.labelKey)}</h1>
-            <div class="wb-stage-meta wb-mono">
-              <span>{listenStateText}</span>
-              {#if status.listenAddr}
-                <span class="wb-sep" aria-hidden="true">/</span>
-                <span>{status.listenAddr}</span>
-              {/if}
-            </div>
+    <!-- Right Main Column: Action Toolbar + Workspace / Right Rail -->
+    <div class="wb-main-col">
+      <!-- Compact Action Toolbar (sits below titlebar, right of left rail) -->
+      <header class="wb-topbar" data-testid="wb-topbar">
+        <div class="wb-topbar-left">
+          <div
+            class="wb-listen-pill"
+            data-testid="wb-listen-pill"
+            data-listening={status.listening ? '1' : '0'}
+            role="status"
+          >
+            <span
+              class="wb-dot"
+              class:wb-dot-live={status.listening}
+              class:wb-dot-paused={!status.listening && status.capturing}
+              aria-hidden="true"
+            ></span>
+            <span class="wb-listen-label">{listenStateText}</span>
+            {#if status.listenAddr}
+              <span class="wb-listen-addr wb-mono">{status.listenAddr}</span>
+            {/if}
           </div>
-        </section>
-      {/if}
-    </main>
+        </div>
 
-    <!-- Optional Right Rail / Docked Drawer Slot (Ticket #3) -->
-    {#if rightRailSlot}
-      <div class="wb-right-slot" data-testid="wb-right-rail-slot">
-        {@render rightRailSlot()}
-      </div>
-    {:else}
-      <div class="wb-right-slot" data-testid="wb-right-rail-slot">
-        {#if openDrawer === 'sysproxy'}
-          <SysproxyDrawer
-            width={drawerWidth}
-            config={sysproxyConfig}
-            sysproxyActive={toolStates.sysproxy}
-            sslEnabled={status.sslEnabled}
-            listenAddr={status.listenAddr}
-            onResize={handleDrawerResize}
-            onClose={() => (openDrawer = null)}
-            onToggleSysproxy={() => handleToolToggle(getToolById('sysproxy'))}
-            onConfigChange={handleSysproxyConfigChange}
-          />
+        <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
+          {#if topbarSlot}
+            {@render topbarSlot()}
+          {:else}
+            <CaptureControls
+              capturing={status.capturing}
+              busy={captureBusy}
+              onToggleCapture={handleToggleCapture}
+              onClearFlows={handleClearFlows}
+            />
+            <span class="wb-divider" aria-hidden="true"></span>
+            {#if toolLayout === 'topbar'}
+              <TopToolbarGrouped
+                badges={toolBadges}
+                {openDrawer}
+                onToolClick={(tool) => void handleToolClick(tool)}
+                onToolToggle={(tool) => void handleToolToggle(tool)}
+              />
+              <span class="wb-divider" aria-hidden="true"></span>
+            {/if}
+            <ToolLayoutSwitch layout={toolLayout} onChange={handleLayoutChange} />
+          {/if}
+        </div>
+      </header>
+
+      <div class="wb-content-row">
+        <!-- Central Workspace Container (extension slot for #4 / #5) -->
+        <main class="wb-workspace" data-testid="wb-workspace">
+          {#if workspaceSlot}
+            {@render workspaceSlot(activeView)}
+          {:else if activeView === 'workbench'}
+            {#snippet defaultDetailSlot(flow: FlowSummary)}
+              <FlowDetailInspector {flow} onClose={() => (selectedFlow = null)} />
+            {/snippet}
+            <CaptureWorkspace
+              flows={captureFlows}
+              capturing={status.capturing}
+              bind:selectedFlow
+              onCountsChange={handleCaptureCounts}
+              detailSlot={detailSlot ?? defaultDetailSlot}
+            />
+          {:else}
+            {@const viewMeta = currentNavItem()}
+            <section class="wb-stage" data-testid="wb-stage-placeholder">
+              <div class="wb-stage-card">
+                <div class="wb-stage-icon" aria-hidden="true">
+                  <Icon name={viewMeta.icon} />
+                </div>
+                <h1 class="wb-stage-title">{t(viewMeta.labelKey)}</h1>
+                <div class="wb-stage-meta wb-mono">
+                  <span>{listenStateText}</span>
+                  {#if status.listenAddr}
+                    <span class="wb-sep" aria-hidden="true">/</span>
+                    <span>{status.listenAddr}</span>
+                  {/if}
+                </div>
+              </div>
+            </section>
+          {/if}
+        </main>
+
+        <!-- Optional Right Rail / Docked Drawer Slot (Ticket #3) -->
+        {#if rightRailSlot}
+          <div class="wb-right-slot" data-testid="wb-right-rail-slot">
+            {@render rightRailSlot()}
+          </div>
+        {:else}
+          <div class="wb-right-slot" data-testid="wb-right-rail-slot">
+            {#if openDrawer === 'sysproxy'}
+              <SysproxyDrawer
+                width={drawerWidth}
+                config={sysproxyConfig}
+                sysproxyActive={toolStates.sysproxy}
+                sslEnabled={status.sslEnabled}
+                listenAddr={status.listenAddr}
+                onResize={handleDrawerResize}
+                onClose={() => (openDrawer = null)}
+                onToggleSysproxy={() => handleToolToggle(getToolById('sysproxy'))}
+                onConfigChange={handleSysproxyConfigChange}
+              />
+            {/if}
+            {#if toolLayout === 'rail'}
+              <RightRail
+                badges={toolBadges}
+                {openDrawer}
+                onToolClick={(tool) => void handleToolClick(tool)}
+                onToolToggle={(tool) => void handleToolToggle(tool)}
+              />
+            {/if}
+          </div>
         {/if}
-        {#if toolLayout === 'rail'}
-          <RightRail
-            badges={toolBadges}
-            {openDrawer}
-            onToolClick={(tool) => void handleToolClick(tool)}
-            onToolToggle={(tool) => void handleToolToggle(tool)}
-          />
-        {/if}
       </div>
-    {/if}
+    </div>
   </div>
 
   <!-- Compact Bottom Status Bar -->
@@ -650,7 +643,7 @@
     overflow: hidden;
   }
 
-  /* ---- Top Bar ---- */
+  /* ---- Action Toolbar (inside main column, right of left rail) ---- */
   .wb-topbar {
     height: var(--wb-toolbar-height);
     flex-shrink: 0;
@@ -663,43 +656,11 @@
     border-bottom: 1px solid var(--wb-outline-variant);
   }
 
-  /* macOS 一体标题栏：为左上角红黄绿交通灯按钮预留安全区（与旧版 base_layout.css 及 ChildTitleBar 一致） */
-  :global(html.mac-shell) .wb-topbar {
-    padding-left: 78px;
-  }
-
   .wb-topbar-left {
     display: flex;
     align-items: center;
     gap: var(--wb-space-sm);
     min-width: 0;
-  }
-
-  .wb-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-  }
-
-  .wb-brand-mark {
-    width: 10px;
-    height: 10px;
-    border-radius: var(--wb-r-xs);
-    background: var(--wb-primary);
-  }
-
-  .wb-brand-name {
-    font-size: var(--wb-fs-title);
-    font-weight: 600;
-    line-height: var(--wb-lh-title);
-    color: var(--wb-on-surface);
-    letter-spacing: -0.01em;
-  }
-
-  .wb-version {
-    font-size: var(--wb-fs-xs);
-    color: var(--wb-on-surface-variant);
   }
 
   .wb-listen-pill {
@@ -759,8 +720,24 @@
     background: var(--wb-warning);
   }
 
-  /* ---- Body / Rail / Workspace ---- */
+  /* ---- Body / Rail / Main Column / Workspace ---- */
   .wb-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .wb-main-col {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .wb-content-row {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;

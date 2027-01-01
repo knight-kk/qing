@@ -330,12 +330,14 @@ test.describe('新主工作台跨窗口主题 / 强调色同步', () => {
 });
 
 test.describe('macOS 一体标题栏避让与手势', () => {
-  test('html.mac-shell 下顶栏预留红黄绿按钮安全区且双击空白调用 zoom', async ({ page }) => {
+  test('html.mac-shell 下独立 36px 标题栏居中显示 qing、预留红黄绿安全区且工具栏位于左轨右侧', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
     await gotoBooted(page, '/');
-    const zoomCalls = await page.evaluate(() => {
+    await page.evaluate(() => {
       let zooms = 0;
       document.documentElement.classList.add('mac-shell');
       (window as unknown as Record<string, unknown>).__qingMacShell = {
@@ -347,26 +349,34 @@ test.describe('macOS 一体标题栏避让与手势', () => {
         syncMenuState: () => {},
       };
       (window as unknown as Record<string, unknown>).__getZooms = () => zooms;
-      return zooms;
     });
-    expect(zoomCalls).toBe(0);
 
-    const topbar = page.getByTestId('wb-topbar');
-    const metrics = await topbar.evaluate((el) => {
+    const titlebar = page.getByTestId('wb-titlebar');
+    await expect(titlebar).toBeVisible();
+    await expect(page.getByTestId('wb-titlebar-title')).toHaveText('qing');
+
+    const metrics = await titlebar.evaluate((el) => {
       const style = getComputedStyle(el);
-      const firstChild = el.firstElementChild as HTMLElement | null;
+      const rect = el.getBoundingClientRect();
       return {
+        height: Math.round(rect.height),
+        bottom: rect.bottom,
         paddingLeft: parseFloat(style.paddingLeft),
-        leftContentX: firstChild ? firstChild.getBoundingClientRect().left : 0,
       };
     });
+    expect(metrics.height).toBe(36);
     expect(metrics.paddingLeft).toBeGreaterThanOrEqual(78);
-    expect(metrics.leftContentX).toBeGreaterThanOrEqual(78);
 
-    const box = await topbar.boundingBox();
+    const railBox = await page.getByTestId('wb-nav-rail').boundingBox();
+    const topbarBox = await page.getByTestId('wb-topbar').boundingBox();
+    expect(railBox).not.toBeNull();
+    expect(topbarBox).not.toBeNull();
+    expect(topbarBox!.y).toBeGreaterThanOrEqual(metrics.bottom - 1);
+    expect(topbarBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
+
+    const box = await titlebar.boundingBox();
     expect(box).not.toBeNull();
-    // Double-click blank area near the middle of the topbar
-    await page.mouse.dblclick(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.dblclick(box!.x + box!.width * 0.25, box!.y + box!.height / 2);
     const afterZooms = await page.evaluate(() =>
       (window as unknown as { __getZooms: () => number }).__getZooms(),
     );

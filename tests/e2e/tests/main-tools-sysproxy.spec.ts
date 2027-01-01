@@ -230,7 +230,7 @@ test.describe('双布局工具注册表与系统代理停靠抽屉 (#3)', () => 
     await page.locator('[data-testid="wb-lowfreq-grpc"]').click();
 
     const calls = await fakeShellCalls(page);
-    expect(calls.map((c) => c.name)).toEqual([
+    expect(calls.map((c) => c.name).filter((n) => n.startsWith('open'))).toEqual([
       'openTerminalWindow',
       'openCodecWindow',
       'openGrpcWindow',
