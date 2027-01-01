@@ -5,19 +5,25 @@ import {
   DRAWER_MIN_WIDTH,
   DRAWER_WIDTH_STORAGE_KEY,
   LOW_FREQ_TOOLS,
+  QUICKBAR_STORAGE_KEY,
   TOOL_GROUPS,
   TOOL_LAYOUT_STORAGE_KEY,
   TOOL_REGISTRY,
   addBypassDomain,
+  applyQuickBarToTools,
   clampDrawerWidth,
   createDefaultToolStates,
   createToolRegistryState,
   dispatchToolShortcut,
   formatBypassList,
+  normalizeQuickBarConfig,
   normalizeToolLayout,
   parseBypassList,
+  readQuickBarConfig,
   removeBypassDomain,
   resolveToolBadges,
+  toLegacyQuickBarDoc,
+  writeQuickBarConfig,
   type ToolId,
 } from './tool-registry';
 
@@ -57,7 +63,7 @@ describe('TOOL_REGISTRY completeness', () => {
     expect(TOOL_GROUPS.map((g) => g.id)).toEqual(['assistant', 'intercept', 'proxy']);
   });
 
-  it('registers all 11 low-frequency native windows with distinct open functions', () => {
+  it('registers all 14 low-frequency native windows with distinct open functions', () => {
     expect(LOW_FREQ_TOOLS.map((t) => t.windowFn)).toEqual([
       'openTerminalWindow',
       'openCodecWindow',
@@ -70,6 +76,9 @@ describe('TOOL_REGISTRY completeness', () => {
       'openGrpcWindow',
       'openProtobufWindow',
       'openDiffWindow',
+      'openHostsWindow',
+      'openSSLAutoBypassWindow',
+      'openDetailWindow',
     ]);
   });
 });
@@ -180,5 +189,32 @@ describe('bypass domain list helpers', () => {
     const removed = removeBypassDomain(added, 'corp.example.com');
     expect(removed).toEqual(['*.internal', '10.0.0.0/8', 'api.local']);
     expect(formatBypassList(removed)).toBe('*.internal;10.0.0.0/8;api.local');
+  });
+});
+
+describe('quickbar customize config', () => {
+  it('normalizes legacy tb* IDs, persists to qing.quickbar, and reorders/hides tools', () => {
+    const storage = createMemoryStorage();
+    const norm = normalizeQuickBarConfig({
+      order: ['tbSsl', 'tbRewrite', 'invalidId'],
+      hidden: ['tbAI'],
+    });
+    expect(norm.order.slice(0, 2)).toEqual(['ssl', 'rewrite']);
+    expect(norm.order).toHaveLength(12);
+    expect(norm.hidden).toEqual(['ai']);
+
+    writeQuickBarConfig(norm, storage);
+    expect(JSON.parse(storage.getItem(QUICKBAR_STORAGE_KEY) || '{}').hidden).toEqual(['tbAI']);
+    expect(readQuickBarConfig(storage)).toEqual(norm);
+
+    const legacy = toLegacyQuickBarDoc(norm);
+    expect(legacy.order.slice(0, 2)).toEqual(['tbSsl', 'tbRewrite']);
+
+    const ordered = applyQuickBarToTools(
+      TOOL_GROUPS[0].items,
+      ['qr', 'ai', 'throttle'],
+      new Set<ToolId>(['ai']),
+    );
+    expect(ordered.map((t) => t.id)).toEqual(['qr', 'throttle']);
   });
 });

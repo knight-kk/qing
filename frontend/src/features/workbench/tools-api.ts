@@ -26,7 +26,66 @@ export interface SysproxyConfig {
   listenError?: string;
   upstreamProxy?: string;
   upstreamProxyEnabled?: boolean;
-  upstreamStatus?: { enabled?: boolean; url?: string };
+  upstreamStatus?: {
+    enabled?: boolean;
+    url?: string;
+    activeId?: string;
+    status?: 'disabled' | 'ok' | 'degraded' | 'failed';
+    lastError?: string;
+    fallbackCount?: number;
+  };
+  proxyAuthEnabled?: boolean;
+  dnsCacheEnabled?: boolean;
+  incognito?: boolean;
+  autoDebug?: boolean;
+}
+
+export interface NetworkLocalIP {
+  ip: string;
+  iface: string;
+  isLoopback?: boolean;
+  isPrivate?: boolean;
+}
+
+export interface NetworkInfoResponse {
+  ips: NetworkLocalIP[];
+  config?: RawProxyConfig;
+  systemProxyActual?: boolean;
+  systemProxyDrift?: boolean;
+  systemProxyExternal?: boolean;
+  systemProxyServer?: string;
+  systemProxyPac?: string;
+  liveRunning?: boolean;
+  listenError?: string;
+  pairToken?: string;
+}
+
+export interface UpstreamPreset {
+  id: string;
+  name?: string;
+  url: string;
+}
+
+export interface RuleEngineFolder {
+  id?: string;
+  name?: string;
+}
+
+export interface RuleEngineItem {
+  id?: string;
+  name?: string;
+  host?: string;
+  urlPattern?: string;
+  pattern?: string;
+  url?: string;
+  folderId?: string;
+  enabled?: boolean;
+}
+
+export interface RuleEngineData {
+  enabled: boolean;
+  folders: RuleEngineFolder[];
+  rules: RuleEngineItem[];
 }
 
 export interface ToolStatesSyncResult {
@@ -75,6 +134,10 @@ function normalizeSysproxyConfig(raw: RawProxyConfig): SysproxyConfig {
         ? raw.upstreamProxyEnabled
         : Boolean(raw.upstreamStatus?.enabled),
     upstreamStatus: raw.upstreamStatus,
+    proxyAuthEnabled: Boolean(raw.proxyAuthEnabled),
+    dnsCacheEnabled: raw.dnsCacheEnabled !== false,
+    incognito: Boolean(raw.incognito),
+    autoDebug: Boolean(raw.autoDebug),
   };
 }
 
@@ -277,4 +340,117 @@ export async function toggleToolMaster(
   }
 
   return { ok: false, active: currentStates[id], needWindow: true };
+}
+
+export async function fetchNetworkInterfaces(): Promise<NetworkInfoResponse> {
+  return getJSON<NetworkInfoResponse>('/api/network', { cache: 'no-store' });
+}
+
+export async function clearDnsCache(): Promise<{ ok?: boolean; error?: string }> {
+  return postJSON<{ ok?: boolean; error?: string }>('/api/proxy/dns-cache/clear', {});
+}
+
+export async function fetchCertStatus(refresh = false): Promise<{
+  installed?: boolean;
+  verified?: boolean;
+  store?: string;
+}> {
+  return getJSON(refresh ? '/api/cert?refresh=1' : '/api/cert', { cache: 'no-store' });
+}
+
+export async function fetchPendingBreakpointsLite(): Promise<{
+  count?: number;
+  pending?: Array<{ id?: string; phase?: string }>;
+}> {
+  return getJSON('/api/breakpoints/pending?lite=1', { cache: 'no-store' });
+}
+
+export async function fetchSslAutoBypass(): Promise<{
+  enabled?: boolean;
+  items?: Array<{ host?: string; deviceId?: string; expiresAt?: number }>;
+}> {
+  return getJSON('/api/sslproxying/autobypass', { cache: 'no-store' });
+}
+
+export async function fetchMcpStatus(): Promise<{
+  available?: boolean;
+  clients?: number;
+  endpoint?: string;
+}> {
+  return getJSON('/api/mcp', { cache: 'no-store' });
+}
+
+export async function fetchRuleEngineData(kind: ToolId): Promise<RuleEngineData | null> {
+  if (kind === 'gateway') {
+    const j = await getJSON<{
+      enabled?: boolean;
+      folders?: RuleEngineFolder[];
+      gateways?: RuleEngineItem[];
+    }>('/api/gateway', { cache: 'no-store' });
+    return {
+      enabled: Boolean(j?.enabled),
+      folders: Array.isArray(j?.folders) ? j.folders : [],
+      rules: Array.isArray(j?.gateways) ? j.gateways : [],
+    };
+  }
+  if (kind === 'rewrite') {
+    const [cfg, list] = await Promise.all([
+      getJSON<{ enabled?: boolean }>('/api/rewrite/config', { cache: 'no-store' }),
+      getJSON<{ folders?: RuleEngineFolder[]; rules?: RuleEngineItem[] }>('/api/rewrite', {
+        cache: 'no-store',
+      }),
+    ]);
+    return {
+      enabled: Boolean(cfg?.enabled),
+      folders: Array.isArray(list?.folders) ? list.folders : [],
+      rules: Array.isArray(list?.rules) ? list.rules : [],
+    };
+  }
+  if (kind === 'breakpoint') {
+    const j = await getJSON<{
+      enabled?: boolean;
+      folders?: RuleEngineFolder[];
+      rules?: RuleEngineItem[];
+      breakpoints?: RuleEngineItem[];
+    }>('/api/breakpoints', { cache: 'no-store' });
+    return {
+      enabled: Boolean(j?.enabled),
+      folders: Array.isArray(j?.folders) ? j.folders : [],
+      rules: Array.isArray(j?.rules) ? j.rules : Array.isArray(j?.breakpoints) ? j.breakpoints : [],
+    };
+  }
+  if (kind === 'throttle') {
+    const j = await getJSON<{
+      enabled?: boolean;
+      folders?: RuleEngineFolder[];
+      rules?: RuleEngineItem[];
+      profiles?: RuleEngineItem[];
+    }>('/api/throttle', { cache: 'no-store' });
+    return {
+      enabled: Boolean(j?.enabled),
+      folders: Array.isArray(j?.folders) ? j.folders : [],
+      rules: Array.isArray(j?.rules) ? j.rules : Array.isArray(j?.profiles) ? j.profiles : [],
+    };
+  }
+  if (kind === 'mirror' || kind === 'script') {
+    const j = await getJSON<{
+      config?: {
+        mirrorEnabled?: boolean;
+        scriptEnabled?: boolean;
+        mirrorFolders?: RuleEngineFolder[];
+        scriptFolders?: RuleEngineFolder[];
+      };
+      mirrorRules?: RuleEngineItem[];
+      scriptRules?: RuleEngineItem[];
+      rules?: RuleEngineItem[];
+    }>('/api/interceptors', { cache: 'no-store' });
+    const cfg = j?.config ?? {};
+    const isMirror = kind === 'mirror';
+    return {
+      enabled: Boolean(isMirror ? cfg.mirrorEnabled : cfg.scriptEnabled),
+      folders: isMirror ? (cfg.mirrorFolders ?? []) : (cfg.scriptFolders ?? []),
+      rules: isMirror ? (j?.mirrorRules ?? []) : (j?.scriptRules ?? j?.rules ?? []),
+    };
+  }
+  return null;
 }

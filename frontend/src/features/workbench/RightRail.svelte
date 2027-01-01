@@ -5,10 +5,12 @@
   import { t } from '../../lib/i18n.svelte';
   import {
     TOOL_GROUPS,
+    applyQuickBarToTools,
     type ToolBadgeState,
     type ToolDrawerId,
     type ToolEntry,
     type ToolId,
+    type ToolRichBadgeMeta,
   } from '../../lib/tool-registry';
   import Icon from '../../lib/ui/Icon.svelte';
   import LowFreqToolsMenu from './LowFreqToolsMenu.svelte';
@@ -18,17 +20,35 @@
     openDrawer: ToolDrawerId | null;
     onToolClick: (tool: ToolEntry) => void;
     onToolToggle: (tool: ToolEntry) => void;
+    /** Optional QuickBar order & hidden set (M1-Parity #19) */
+    order?: readonly ToolId[];
+    hiddenIds?: ReadonlySet<ToolId>;
+    /** Optional live rich badge metadata for the 6 real-time indicators */
+    badgeMeta?: Partial<Record<ToolId, ToolRichBadgeMeta>>;
+    /** Optional cascading context menu handler; defaults to onToolToggle for backward compat */
+    onToolContextMenu?: (e: MouseEvent, tool: ToolEntry) => void;
   }
 
-  let { badges, openDrawer, onToolClick, onToolToggle }: Props = $props();
+  let {
+    badges,
+    openDrawer,
+    onToolClick,
+    onToolToggle,
+    order,
+    hiddenIds,
+    badgeMeta,
+    onToolContextMenu,
+  }: Props = $props();
 
-  const assistantGroup = TOOL_GROUPS[0].items;
-  const interceptGroup = TOOL_GROUPS[1].items;
-  const proxyGroup = TOOL_GROUPS[2].items;
+  const assistantGroup = $derived(applyQuickBarToTools(TOOL_GROUPS[0].items, order, hiddenIds));
+  const interceptGroup = $derived(applyQuickBarToTools(TOOL_GROUPS[1].items, order, hiddenIds));
+  const proxyGroup = $derived(applyQuickBarToTools(TOOL_GROUPS[2].items, order, hiddenIds));
 
   type RailTone = 'success' | 'warning' | 'error' | 'primary';
 
-  function resolveTone(tool: ToolEntry, badge?: ToolBadgeState): RailTone {
+  function resolveTone(tool: ToolEntry, badge?: ToolBadgeState, meta?: ToolRichBadgeMeta): RailTone {
+    if (meta?.alert === 'error' || meta?.upstreamState === 'failed') return 'error';
+    if (meta?.alert === 'warning' || meta?.upstreamState === 'degraded') return 'warning';
     const rawTone: string | undefined = badge?.tone;
     if (tool.id === 'breakpoint' || rawTone === 'error') return 'error';
     if (tool.id === 'throttle' || rawTone === 'warning') return 'warning';
@@ -36,7 +56,8 @@
     return 'primary';
   }
 
-  function toolTip(tool: ToolEntry, active: boolean): string {
+  function toolTip(tool: ToolEntry, active: boolean, meta?: ToolRichBadgeMeta): string {
+    if (meta?.tip) return meta.tip;
     const label = t(tool.labelKey);
     if (!tool.toggleable) return label;
     return t(active ? 'rule.state_enabled' : 'rule.state_disabled', { label });
@@ -44,6 +65,10 @@
 
   function handleContextMenu(e: MouseEvent, tool: ToolEntry): void {
     e.preventDefault();
+    if (onToolContextMenu) {
+      onToolContextMenu(e, tool);
+      return;
+    }
     if (tool.toggleable) {
       onToolToggle(tool);
     }
@@ -54,8 +79,9 @@
   <div class="wb-rr-section">
     {#each assistantGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
+      {@const meta = badgeMeta?.[tool.id]}
       {@const active = badge?.active ?? false}
-      {@const tone = resolveTone(tool, badge)}
+      {@const tone = resolveTone(tool, badge, meta)}
       {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
@@ -63,21 +89,26 @@
         class="wb-rr-btn"
         class:wb-rr-btn-drawer={drawerOpen}
         class:wb-rr-btn-on-success={active && tone === 'success'}
-        class:wb-rr-btn-on-warn={active && tone === 'warning'}
-        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-warn={(active && tone === 'warning') || meta?.alert === 'warning'}
+        class:wb-rr-btn-on-err={(active && tone === 'error') || meta?.alert === 'error'}
         class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
         data-active={active ? '1' : '0'}
-        data-tip={toolTip(tool, active)}
+        data-alert={meta?.alert ?? ''}
+        data-tip={toolTip(tool, active, meta)}
         aria-label={t(tool.labelKey)}
         aria-pressed={tool.toggleable ? active : drawerOpen}
         onclick={() => onToolClick(tool)}
         oncontextmenu={(e) => handleContextMenu(e, tool)}
       >
         <Icon name={iconName} />
-        {#if active}
+        {#if meta?.count && meta.count > 0}
+          <span class="wb-rr-count" data-testid="wb-badge-count-{tool.id}">
+            {meta.count > 99 ? '99+' : meta.count}
+          </span>
+        {:else if active || meta?.alert}
           <span
             class="wb-rr-dot"
             class:wb-rr-dot-success={tone === 'success'}
@@ -94,28 +125,38 @@
 
     {#each interceptGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
+      {@const meta = badgeMeta?.[tool.id]}
       {@const active = badge?.active ?? false}
-      {@const tone = resolveTone(tool, badge)}
+      {@const tone = resolveTone(tool, badge, meta)}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
         type="button"
         class="wb-rr-btn"
         class:wb-rr-btn-on-success={active && tone === 'success'}
-        class:wb-rr-btn-on-warn={active && tone === 'warning'}
-        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-warn={(active && tone === 'warning') || meta?.alert === 'warning'}
+        class:wb-rr-btn-on-err={(active && tone === 'error') || meta?.alert === 'error'}
         class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
         data-active={active ? '1' : '0'}
-        data-tip={toolTip(tool, active)}
+        data-alert={meta?.alert ?? ''}
+        data-tip={toolTip(tool, active, meta)}
         aria-label={t(tool.labelKey)}
         aria-pressed={active}
         onclick={() => onToolClick(tool)}
         oncontextmenu={(e) => handleContextMenu(e, tool)}
       >
         <Icon name={iconName} />
-        {#if active}
+        {#if tool.id === 'breakpoint' && meta?.count && meta.count > 0}
+          <span id="bpPause" class="wb-rr-count wb-rr-count-err show" data-testid="wb-bp-pause">
+            <span class="n">{meta.count > 99 ? '99+' : meta.count}</span>
+          </span>
+        {:else if meta?.count && meta.count > 0}
+          <span class="wb-rr-count" data-testid="wb-badge-count-{tool.id}">
+            {meta.count > 99 ? '99+' : meta.count}
+          </span>
+        {:else if active || meta?.alert}
           <span
             class="wb-rr-dot"
             class:wb-rr-dot-success={tone === 'success'}
@@ -132,8 +173,9 @@
   <div class="wb-rr-section">
     {#each proxyGroup as tool (tool.id)}
       {@const badge = badges[tool.id]}
+      {@const meta = badgeMeta?.[tool.id]}
       {@const active = badge?.active ?? false}
-      {@const tone = resolveTone(tool, badge)}
+      {@const tone = resolveTone(tool, badge, meta)}
       {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
       {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
       <button
@@ -141,21 +183,32 @@
         class="wb-rr-btn"
         class:wb-rr-btn-drawer={drawerOpen}
         class:wb-rr-btn-on-success={active && tone === 'success'}
-        class:wb-rr-btn-on-warn={active && tone === 'warning'}
-        class:wb-rr-btn-on-err={active && tone === 'error'}
+        class:wb-rr-btn-on-warn={(active && tone === 'warning') || meta?.alert === 'warning'}
+        class:wb-rr-btn-on-err={(active && tone === 'error') || meta?.alert === 'error'}
         class:wb-rr-btn-on-primary={active && tone === 'primary'}
         data-testid="wb-tool-{tool.id}"
         data-tool-id={tool.id}
         data-tool-layout="rail"
         data-active={active ? '1' : '0'}
-        data-tip={toolTip(tool, active)}
+        data-alert={meta?.alert ?? ''}
+        data-upstream-state={meta?.upstreamState ?? ''}
+        data-tip={toolTip(tool, active, meta)}
         aria-label={t(tool.labelKey)}
         aria-pressed={tool.toggleable ? active : drawerOpen}
         onclick={() => onToolClick(tool)}
         oncontextmenu={(e) => handleContextMenu(e, tool)}
       >
         <Icon name={iconName} />
-        {#if active}
+        {#if meta?.count && meta.count > 0}
+          <span
+            class="wb-rr-count"
+            class:wb-rr-count-warn={tone === 'warning'}
+            class:wb-rr-count-err={tone === 'error'}
+            data-testid="wb-badge-count-{tool.id}"
+          >
+            {meta.count > 99 ? '99+' : meta.count}
+          </span>
+        {:else if active || meta?.alert}
           <span
             class="wb-rr-dot"
             class:wb-rr-dot-success={tone === 'success'}
@@ -310,5 +363,33 @@
 
   .wb-rr-dot-primary {
     background: var(--wb-primary);
+  }
+
+  .wb-rr-count {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: var(--wb-r-full);
+    background: var(--wb-primary);
+    color: var(--wb-on-primary);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    box-shadow: 0 0 0 1.5px var(--wb-rail-bg, var(--wb-surface-container-low));
+    pointer-events: none;
+  }
+
+  .wb-rr-count-warn {
+    background: var(--wb-warning);
+    color: var(--wb-on-warning);
+  }
+
+  .wb-rr-count-err {
+    background: var(--wb-error);
+    color: var(--wb-on-error);
   }
 </style>
