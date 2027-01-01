@@ -329,3 +329,88 @@ export const patchJSON = <T>(path: string, body?: unknown, opts: RequestOptions 
 
 export const deleteJSON = <T>(path: string, opts: RequestOptions = {}): Promise<T> =>
   request<T>('DELETE', path, opts);
+
+export interface TextWithHeadersResponse {
+  text: string;
+  headers: Headers;
+  status: number;
+}
+
+/**
+ * Fetch raw text response together with response headers (used by decoded body previews
+ * that expose X-Qing-Body-Preview / X-Qing-Body-Total). Keeps fetch centralized in http.ts.
+ */
+export async function getTextWithHeaders(
+  path: string,
+  opts: Omit<RequestOptions, 'body'> = {},
+): Promise<TextWithHeadersResponse> {
+  let signal = opts.signal;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+  if (opts.timeoutMs && opts.timeoutMs > 0 && !signal) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      signal = AbortSignal.timeout(opts.timeoutMs);
+    } else if (typeof AbortController !== 'undefined') {
+      const ctrl = new AbortController();
+      signal = ctrl.signal;
+      timer = setTimeout(() => {
+        timedOut = true;
+        ctrl.abort();
+      }, opts.timeoutMs);
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), {
+      method: 'GET',
+      keepalive: opts.keepalive,
+      signal,
+      cache: opts.cache,
+    });
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    const errName = err instanceof Error ? err.name : '';
+    const errMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    if (timedOut || errName === 'TimeoutError') {
+      throw new ApiError({
+        category: 'timeout',
+        status: 0,
+        method: 'GET',
+        path,
+        timeoutMs: opts.timeoutMs,
+        detail: `GET ${sanitizePath(path)}`,
+        rawDetail: errMsg,
+        cause: err,
+      });
+    }
+    if (errName === 'AbortError') throw err;
+    throw new ApiError({
+      category: 'transport',
+      status: 0,
+      method: 'GET',
+      path,
+      detail: `${errMsg} [GET ${sanitizePath(path)}]`,
+      rawDetail: `${errMsg} [GET ${sanitizePath(path)}]`,
+      cause: err,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const { detail, rawDetail } = await readResponseError(res);
+    throw new ApiError({
+      category: 'http',
+      status: res.status,
+      method: 'GET',
+      path,
+      detail,
+      rawDetail,
+    });
+  }
+  return {
+    text: await res.text(),
+    headers: res.headers,
+    status: res.status,
+  };
+}

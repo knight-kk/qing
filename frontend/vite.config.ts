@@ -98,6 +98,25 @@ export default defineConfig({
         main: fileURLToPath(new URL('./src/entries/main/main.html', import.meta.url)),
         qr: fileURLToPath(new URL('./src/entries/qr/qr.html', import.meta.url)),
       },
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const langMatch = id.match(/node_modules\/@codemirror\/lang-([a-z0-9-]+)\//);
+          if (langMatch) return `cm-lang-${langMatch[1]}`;
+          const lezerLangMatch = id.match(/node_modules\/@lezer\/(json|html|xml|javascript|css|yaml)\//);
+          if (lezerLangMatch) return `cm-lang-${lezerLangMatch[1]}`;
+          if (
+            id.includes('node_modules/@codemirror/') ||
+            id.includes('node_modules/@lezer/') ||
+            id.includes('node_modules/style-mod/') ||
+            id.includes('node_modules/w3c-keyname/') ||
+            id.includes('node_modules/crelt/')
+          ) {
+            return 'codemirror-core';
+          }
+          return undefined;
+        },
+      },
     },
   },
 } satisfies UserConfig);

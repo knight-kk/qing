@@ -1,0 +1,456 @@
+<script lang="ts">
+  // Read-only lazy-loaded CodeMirror 6 viewer (Spec #1 / Ticket #5).
+  // All @codemirror/* modules are dynamically imported inside code-viewer-loader.ts
+  // so main.html's first-screen bundle excludes CM6 and every language mode.
+  import {
+    formatJsonSafe,
+    languageExtension,
+    minifyJsonSafe,
+    sanitizeDownloadFilename,
+    type CodeLanguage,
+  } from '../../lib/flow-detail';
+  import { t } from '../../lib/i18n.svelte';
+  import { downloadFile } from '../../lib/save';
+  import { copyText } from '../../lib/ui/clipboard';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import { toast } from '../../lib/ui/toast';
+  import {
+    createCodeViewer,
+    hasGiantLine,
+    type CodeViewerController,
+  } from './code-viewer-loader';
+
+  interface Props {
+    side: 'req' | 'resp';
+    content: string;
+    lang: CodeLanguage;
+    filename?: string;
+    emptyText?: string;
+    loading?: boolean;
+    truncated?: boolean;
+    totalBytes?: number;
+  }
+
+  let {
+    side,
+    content,
+    lang,
+    filename = 'payload',
+    emptyText = '',
+    loading = false,
+    truncated = false,
+    totalBytes = 0,
+  }: Props = $props();
+
+  let hostEl = $state<HTMLDivElement | null>(null);
+  let controller = $state<CodeViewerController | null>(null);
+  let cmLoading = $state(false);
+  let cmError = $state('');
+  let wordWrap = $state(true);
+  let transformedText = $state<string | null>(null);
+  let transformMode = $state<'raw' | 'pretty' | 'minified'>('raw');
+  let lastSourceContent = '';
+
+  let displayText = $derived(transformedText !== null ? transformedText : content);
+  let giantLine = $derived(hasGiantLine(displayText));
+  let isJson = $derived(lang === 'json');
+  let shownKb = $derived(Math.max(1, Math.round(content.length / 1024)));
+
+  $effect(() => {
+    // Reset local pretty/minify override when upstream flow content changes.
+    if (content !== lastSourceContent) {
+      lastSourceContent = content;
+      transformedText = null;
+      transformMode = 'raw';
+    }
+  });
+
+  $effect(() => {
+    const el = hostEl;
+    if (!el || !displayText || loading) {
+      if (controller) {
+        controller.destroy();
+        controller = null;
+      }
+      return;
+    }
+
+    if (controller) {
+      controller.setDoc(displayText);
+      void controller.setLanguage(lang, displayText);
+      return;
+    }
+
+    let cancelled = false;
+    cmLoading = true;
+    cmError = '';
+    void createCodeViewer({
+      parent: el,
+      doc: displayText,
+      lang,
+      wordWrap,
+    })
+      .then((ctrl) => {
+        if (cancelled) {
+          ctrl.destroy();
+          return;
+        }
+        controller = ctrl;
+        cmLoading = false;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        cmError = err instanceof Error ? err.message : String(err);
+        cmLoading = false;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  $effect(() => {
+    return () => {
+      if (controller) {
+        controller.destroy();
+        controller = null;
+      }
+    };
+  });
+
+  function toggleWrap(): void {
+    wordWrap = !wordWrap;
+    controller?.setWordWrap(wordWrap);
+  }
+
+  function handleFormat(): void {
+    const res = formatJsonSafe(content);
+    if (!res.ok) {
+      toast(t('be.json_err_no_fmt'));
+      return;
+    }
+    transformedText = res.text;
+    transformMode = 'pretty';
+  }
+
+  function handleMinify(): void {
+    const res = minifyJsonSafe(content);
+    if (!res.ok) {
+      toast(t('be.json_err_no_min'));
+      return;
+    }
+    transformedText = res.text;
+    transformMode = 'minified';
+  }
+
+  function handleReset(): void {
+    transformedText = null;
+    transformMode = 'raw';
+  }
+
+  function handleFind(): void {
+    controller?.openFind();
+  }
+
+  function handleCopy(): void {
+    copyText(displayText);
+  }
+
+  async function handleSave(): Promise<void> {
+    if (!displayText) {
+      toast(t('common.nothing_to_copy'));
+      return;
+    }
+    const safeName = sanitizeDownloadFilename(filename, languageExtension(lang));
+    const blob = new Blob([displayText], { type: 'text/plain;charset=utf-8' });
+    await downloadFile(safeName, blob);
+  }
+</script>
+
+<div class="wb-cv" data-testid={`wb-code-viewer-${side}`} data-lang={lang} data-wrap={wordWrap ? '1' : '0'}>
+  <div class="wb-cv-bar">
+    <div class="wb-cv-meta">
+      <span class="wb-cv-lang wb-mono">{lang.toUpperCase()}</span>
+      {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
+        <span class="wb-cv-badge" data-testid={`wb-cv-truncated-${side}`}>
+          {t('di.truncated_tag')}
+        </span>
+      {/if}
+    </div>
+
+    <div class="wb-cv-actions">
+      {#if isJson && displayText}
+        <button
+          type="button"
+          class="wb-cv-btn"
+          class:wb-cv-btn-active={transformMode === 'pretty'}
+          data-testid={`wb-cv-format-${side}`}
+          data-tip={t('df.kv_fmt_toggle')}
+          aria-label={t('df.kv_fmt_toggle')}
+          onclick={handleFormat}
+        >
+          <span>{t('df.kv_fmt_toggle')}</span>
+        </button>
+        <button
+          type="button"
+          class="wb-cv-btn"
+          class:wb-cv-btn-active={transformMode === 'minified'}
+          data-testid={`wb-cv-minify-${side}`}
+          data-tip={t('tp.minify')}
+          aria-label={t('tp.minify')}
+          onclick={handleMinify}
+        >
+          <span>{t('tp.minify')}</span>
+        </button>
+        {#if transformMode !== 'raw'}
+          <button
+            type="button"
+            class="wb-cv-btn"
+            data-testid={`wb-cv-reset-${side}`}
+            data-tip={t('df.kv_reset_raw')}
+            aria-label={t('df.kv_reset_raw')}
+            onclick={handleReset}
+          >
+            <span>{t('fa.restore')}</span>
+          </button>
+        {/if}
+      {/if}
+
+      <button
+        type="button"
+        class="wb-cv-btn"
+        class:wb-cv-btn-active={wordWrap}
+        data-testid={`wb-cv-wrap-${side}`}
+        data-tip={t('df.kv_auto_wrap')}
+        aria-label={t('df.kv_auto_wrap')}
+        aria-pressed={wordWrap}
+        onclick={toggleWrap}
+      >
+        <Icon name="ic_action_word_wrap" />
+      </button>
+
+      <button
+        type="button"
+        class="wb-cv-btn"
+        data-testid={`wb-cv-find-${side}`}
+        data-tip={t('detail.find_tip')}
+        aria-label={t('detail.find_tip')}
+        disabled={!displayText || loading}
+        onclick={handleFind}
+      >
+        <Icon name="ui_search" />
+      </button>
+
+      <button
+        type="button"
+        class="wb-cv-btn"
+        data-testid={`wb-cv-copy-${side}`}
+        data-tip={t('common.copy')}
+        aria-label={t('common.copy')}
+        disabled={!displayText}
+        onclick={handleCopy}
+      >
+        <Icon name="ic_action_copy" />
+      </button>
+
+      <button
+        type="button"
+        class="wb-cv-btn"
+        data-testid={`wb-cv-save-${side}`}
+        data-tip={t('be.download')}
+        aria-label={t('be.download')}
+        disabled={!displayText}
+        onclick={() => void handleSave()}
+      >
+        <Icon name="ic_action_download" />
+      </button>
+    </div>
+  </div>
+
+  {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
+    <div class="wb-cv-banner" data-testid={`wb-cv-banner-${side}`}>
+      <span>{t('df.kv_large_clip', { shown: shownKb })}</span>
+    </div>
+  {/if}
+
+  {#if giantLine}
+    <div class="wb-cv-banner wb-cv-banner-muted">
+      <span>{t('diff.large_line_only')}</span>
+    </div>
+  {/if}
+
+  <div class="wb-cv-stage">
+    {#if loading || (cmLoading && !controller)}
+      <div class="wb-cv-empty" data-testid={`wb-cv-loading-${side}`}>{t('fl.loading')}</div>
+    {:else if cmError}
+      <pre class="wb-cv-fallback wb-mono">{displayText}</pre>
+    {:else if !displayText}
+      <div class="wb-cv-empty" data-testid={`wb-cv-empty-${side}`}>
+        {emptyText || t('df.kv_empty')}
+      </div>
+    {/if}
+
+    <div
+      class="wb-cv-host"
+      class:wb-cv-host-hidden={!displayText || loading || !!cmError}
+      bind:this={hostEl}
+    ></div>
+  </div>
+</div>
+
+<style>
+  .wb-cv {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--wb-surface-container-lowest);
+  }
+
+  .wb-cv-bar {
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0 var(--wb-space-xs);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--wb-space-xs);
+    background: var(--wb-surface-container-low);
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-cv-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .wb-cv-lang {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--wb-on-surface-variant);
+    padding: 1px 6px;
+    border-radius: var(--wb-r-xs);
+    background: var(--wb-surface-container);
+    border: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-cv-badge {
+    font-size: 11px;
+    color: var(--wb-warning);
+    white-space: nowrap;
+  }
+
+  .wb-cv-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .wb-cv-btn {
+    height: 22px;
+    min-width: 24px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state),
+      border-color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-cv-btn :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .wb-cv-btn:hover:not(:disabled) {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-cv-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .wb-cv-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
+  }
+
+  .wb-cv-btn-active {
+    background: var(--wb-primary-container);
+    color: var(--wb-on-primary-container);
+    border-color: var(--wb-outline-variant);
+  }
+
+  .wb-cv-banner {
+    flex-shrink: 0;
+    padding: 4px var(--wb-space-xs);
+    font-size: 11px;
+    color: var(--wb-warning);
+    background: var(--wb-warning-container);
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-cv-banner-muted {
+    color: var(--wb-on-surface-variant);
+    background: var(--wb-surface-container);
+  }
+
+  .wb-cv-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .wb-cv-host {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .wb-cv-host-hidden {
+    display: none;
+  }
+
+  .wb-cv-empty {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--wb-space-md);
+    font-size: var(--wb-fs-sm);
+    color: var(--wb-on-surface-variant);
+  }
+
+  .wb-cv-fallback {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: var(--wb-space-xs);
+    overflow: auto;
+    font-size: var(--wb-fs-sm);
+    color: var(--wb-on-surface);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+</style>

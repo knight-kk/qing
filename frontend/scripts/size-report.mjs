@@ -84,6 +84,32 @@ function main() {
   console.log(
     `  合计           JS ${fmt(totalJs)} (gzip ${fmt(totalJsGz)}) + CSS ${fmt(totalCss)} (gzip ${fmt(totalCssGz)})\n`,
   );
+
+  // Lazy chunk verification: ensure CodeMirror 6 / Lezer chunks stay out of first-screen HTML tags.
+  const assetsDir = path.join(DIST_APP, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    const lazyCm = fs
+      .readdirSync(assetsDir)
+      .filter((f) => /^(codemirror|cm-lang-)/.test(f) && f.endsWith('.js'))
+      .sort();
+    if (lazyCm.length > 0) {
+      const mainHtmlPath = path.join(DIST_APP, 'main.html');
+      const mainRefs = fs.existsSync(mainHtmlPath)
+        ? firstScreenAssets(fs.readFileSync(mainHtmlPath, 'utf8')).map((r) => path.basename(r))
+        : [];
+      const leaked = lazyCm.filter((f) => mainRefs.includes(f));
+      if (leaked.length > 0) {
+        console.error(`[size] ERROR: CodeMirror chunk leaked into main.html first screen: ${leaked.join(', ')}`);
+        process.exit(1);
+      }
+      console.log(`按需懒加载分片（未进入 main.html 首屏，共 ${lazyCm.length} 个）：`);
+      for (const f of lazyCm) {
+        const buf = fs.readFileSync(path.join(assetsDir, f));
+        console.log(`  ${f.padEnd(32)} ${fmt(buf.length)} (gzip ${fmt(gzipSize(buf))})`);
+      }
+      console.log('');
+    }
+  }
 }
 
 main();

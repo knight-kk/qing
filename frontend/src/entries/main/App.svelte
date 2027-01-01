@@ -42,6 +42,7 @@
     type WorkbenchView,
   } from '../../lib/workbench-types';
   import RightRail from '../../features/workbench/RightRail.svelte';
+  import FlowDetailInspector from '../../features/workbench/FlowDetailInspector.svelte';
   import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
   import ToolLayoutSwitch from '../../features/workbench/ToolLayoutSwitch.svelte';
   import TopToolbarGrouped from '../../features/workbench/TopToolbarGrouped.svelte';
@@ -506,12 +507,15 @@
       {#if workspaceSlot}
         {@render workspaceSlot(activeView)}
       {:else if activeView === 'workbench'}
+        {#snippet defaultDetailSlot(flow: FlowSummary)}
+          <FlowDetailInspector {flow} onClose={() => (selectedFlow = null)} />
+        {/snippet}
         <CaptureWorkspace
           flows={captureFlows}
           capturing={status.capturing}
           bind:selectedFlow
           onCountsChange={handleCaptureCounts}
-          {detailSlot}
+          detailSlot={detailSlot ?? defaultDetailSlot}
         />
       {:else}
         {@const viewMeta = currentNavItem()}

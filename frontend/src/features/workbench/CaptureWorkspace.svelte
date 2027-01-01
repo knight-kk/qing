@@ -86,7 +86,7 @@
   let treePersisted = $state<WorkbenchTreePersisted>(loadWorkbenchTreeState());
   let filter = $state<FlowFilterState>(createEmptyFilter('debug'));
   let presets = $state<SavedFilterPreset[]>(loadSavedPresets());
-  let selectedId = $state('');
+  let selectedId = $derived(selectedFlow?.id ?? '');
 
   function persistTree(next: WorkbenchTreePersisted): void {
     treePersisted = next;
@@ -202,7 +202,6 @@
   }
 
   function handleSelectFlow(flow: FlowSummary): void {
-    selectedId = flow.id;
     selectedFlow = flow;
     onSelectFlow?.(flow);
   }
@@ -220,16 +219,10 @@
 
   $effect(() => {
     // Keep selection coherent when flows are cleared or updated
-    if (!selectedId) {
-      if (selectedFlow !== null) {
-        selectedFlow = null;
-        onSelectFlow?.(null);
-      }
-      return;
-    }
-    const found = flows.find((f) => f.id === selectedId) ?? null;
+    if (!selectedFlow) return;
+    const curId = selectedFlow.id;
+    const found = flows.find((f) => f.id === curId) ?? null;
     if (!found) {
-      selectedId = '';
       selectedFlow = null;
       onSelectFlow?.(null);
     } else if (found !== selectedFlow) {
