@@ -8,7 +8,7 @@
 import { postJSON } from '../../lib/api/http';
 import { getFlowHost, type FlowSummary } from '../../lib/flow-filter';
 import { t } from '../../lib/i18n.svelte';
-import { openNativeWindow } from '../../lib/shell';
+import { openNativeWindow, type OpenWindowName } from '../../lib/shell';
 import { copyText } from '../../lib/ui/clipboard';
 import { showContextMenu, type ContextMenuItem } from '../../lib/ui/context-menu-types';
 import { nameDialog } from '../../lib/ui/dialog-service';
@@ -175,7 +175,7 @@ export function replayFlowsQuick(flows: readonly FlowSummary[], count: number): 
   })();
 }
 
-function sendPrefill(kind: string, value: string | Record<string, unknown>, winFn: string): void {
+function sendPrefill(kind: string, value: string | Record<string, unknown>, winFn: OpenWindowName): void {
   const payload =
     typeof value === 'object'
       ? { kind, ts: Date.now(), ...value }
@@ -449,17 +449,17 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     { kind: 'separator' },
     {
       label: t('fx.api_collection'),
-      action: () =>
-        sendPrefill(
-          'rest-coll',
-          {
-            method: primary.method,
-            url: flowURL(primary),
-            headers: primary.reqHeaders || [],
-            body: primary.reqBody || '',
-          },
-          'openRestWindow',
-        ),
+      action: () => {
+        prefillSignal.set({
+          kind: 'rest-coll',
+          ts: Date.now(),
+          method: primary.method,
+          url: flowURL(primary),
+          headers: primary.reqHeaders || [],
+          body: primary.reqBody || '',
+        });
+        deps.onOpenEditResend(primary);
+      },
     },
   ];
 
@@ -559,7 +559,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
       submenu: [
         {
           label: isMulti ? t('fx.bypass_hosts') : t('fx.bypass_host'),
-          action: () => sendPrefill('sslskip', { values: hosts }, 'openSSLProxyWindow'),
+          action: () => sendPrefill('sslskip', { values: hosts }, 'openSSLWindow'),
         },
       ],
     },

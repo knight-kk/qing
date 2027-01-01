@@ -75,7 +75,7 @@ describe('protocol and content-type classification', () => {
         makeFlow({ respContentType: '', reqContentType: 'application/x-www-form-urlencoded' }),
       ),
     ).toBe('Form');
-    expect(classifyContentType(makeFlow({ respContentType: 'application/octet-stream' }))).toBe('Other');
+    expect(classifyContentType(makeFlow({ respContentType: 'application/octet-stream' }))).toBe('Binary');
   });
 });
 

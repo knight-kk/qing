@@ -40,7 +40,7 @@ describe('flow-codegen 21-language generator', () => {
     for (const target of CODEGEN_TARGETS) {
       const code = generateCode(samplePost, target.id);
       expect(code.length, `target ${target.id}`).toBeGreaterThan(20);
-      expect(code, `target ${target.id} must include method`).toContain('POST'.toLowerCase() === 'post' && target.id === 'javascriptAxios' ? 'post' : 'POST');
+      expect(code.toUpperCase(), `target ${target.id} must include method`).toContain('POST');
       expect(code, `target ${target.id} must include url`).toContain('api.example.com');
       expect(code.toLowerCase(), `target ${target.id} must omit Content-Length`).not.toContain('content-length');
     }

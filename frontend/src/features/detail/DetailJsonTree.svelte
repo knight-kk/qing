@@ -4,6 +4,7 @@
   // Supports: key/value/regex search with match stepping, expand depth (1/2/3/all/0),
   // copy JSONPath/value, inline smart decode badges (JWT/Unix ts/URL/Base64),
   // #qdJsonMenu right-click menu, and double-click opening KvOverlay.
+  import { SvelteSet } from 'svelte/reactivity';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -191,7 +192,7 @@
   $effect(() => {
     void content;
     if (rootValue !== null) {
-      const next = new Set<string>(['$']);
+      const next = new SvelteSet<string>(['$']);
       const seed = (v: QJsonValue, path: string, depth: number): void => {
         if (depth >= 2 || !isContainerVal(v)) return;
         next.add(path);
@@ -207,7 +208,7 @@
   });
 
   function togglePath(path: string): void {
-    const next = new Set(expandedPaths);
+    const next = new SvelteSet(expandedPaths);
     if (next.has(path)) next.delete(path);
     else next.add(path);
     expandedPaths = next;
@@ -215,7 +216,7 @@
 
   function expandToDepth(maxDepth: number): void {
     if (rootValue === null) return;
-    const next = new Set<string>();
+    const next = new SvelteSet<string>();
     const walk = (v: QJsonValue, path: string, d: number): void => {
       if (!isContainerVal(v) || d >= maxDepth || next.size > 10_000) return;
       next.add(path);
@@ -230,7 +231,7 @@
   }
 
   function expandBranch(node: FlatNode, expand: boolean): void {
-    const next = new Set(expandedPaths);
+    const next = new SvelteSet(expandedPaths);
     const walk = (v: QJsonValue, path: string, guard: { n: number }): void => {
       if (!isContainerVal(v) || guard.n++ > 4000) return;
       if (expand) next.add(path);

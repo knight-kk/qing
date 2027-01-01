@@ -49,8 +49,8 @@ export interface FlowSummary {
   respEndMs?: number;
   reqContentType?: string;
   respContentType?: string;
-  reqHeaders?: Array<[string, string]>;
-  respHeaders?: Array<[string, string]>;
+  reqHeaders?: Array<readonly [string, string]>;
+  respHeaders?: Array<readonly [string, string]>;
   reqBody?: string;
   respBody?: string;
   reqBodyRaw?: string;

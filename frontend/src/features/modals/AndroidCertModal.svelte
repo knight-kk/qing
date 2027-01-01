@@ -5,6 +5,7 @@
   // direct system cert install, Magisk/KSU/APatch module flash/list/remove,
   // and reboot prompt.
   // ============================================================
+  import { SvelteSet } from 'svelte/reactivity';
   import './modals.css';
   import { t } from '../../lib/i18n.svelte';
   import { confirmDialog } from '../../lib/ui/dialog-service';
@@ -132,7 +133,7 @@
 
   function pruneDelSet(next: AndroidCertStatus | null): void {
     const valid = new Set((next?.moduleCerts ?? []).map((c) => c.fileName));
-    const pruned = new Set<string>();
+    const pruned = new SvelteSet<string>();
     for (const name of delSet) {
       if (valid.has(name)) pruned.add(name);
     }
@@ -326,7 +327,7 @@
   }
 
   function toggleCert(name: string, checked: boolean): void {
-    const next = new Set(delSet);
+    const next = new SvelteSet(delSet);
     if (checked) next.add(name);
     else next.delete(name);
     delSet = next;

@@ -85,10 +85,10 @@ describe('workbench-tree 7-group builder', () => {
 
     const tree = buildWorkbenchTree(flows, persisted);
     expect(tree.favorites.count).toBe(1);
-    expect(tree.bookmarks.domains).toEqual([{ domain: 'api.example.com', count: 2 }]);
+    expect(tree.bookmarks.domains).toEqual([{ domain: 'api.example.com', count: 2, folderId: 'bm:my' }]);
     expect(tree.devices).toEqual([
-      { key: 'local', label: 'local', count: 2 },
-      { key: 'Pixel 9', label: 'Pixel 9', count: 1 },
+      { key: 'local', label: 'local', count: 2, pinned: false },
+      { key: 'Pixel 9', label: 'Pixel 9', count: 1, pinned: false },
     ]);
     expect(tree.sources.map((s) => [s.key, s.count])).toEqual([
       ['user', 1],
@@ -100,8 +100,8 @@ describe('workbench-tree 7-group builder', () => {
       ['com.demo.app', 1],
     ]);
     expect(tree.domains).toEqual([
-      { host: 'api.example.com', count: 2 },
-      { host: 'cdn.example.com', count: 1 },
+      { host: 'api.example.com', count: 2, pinned: false },
+      { host: 'cdn.example.com', count: 1, pinned: false },
     ]);
 
     const apiNode = tree.struct.find((n) => n.path === 'https://api.example.com');
@@ -157,7 +157,7 @@ describe('workbench-tree 7-group builder', () => {
       bm?: Array<{ id: string; items: string[] }>;
       structOpen?: Record<string, boolean>;
     };
-    expect(raw.fav?.[0]?.items).toEqual(['1', '3']);
+    expect(raw.fav?.[0]?.items).toEqual(['3', '1']);
     expect(raw.fav?.[1]?.items).toEqual(['2']);
     expect(raw.bm?.[0]?.items).toEqual(['a.dev']);
     expect(raw.bm?.[1]?.items).toEqual(['b.dev']);

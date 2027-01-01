@@ -220,7 +220,7 @@ function bodyValues(f: FlowSummary, side: 'req' | 'resp', deep: boolean): string
   return out;
 }
 
-function headerValues(list: ReadonlyArray<[string, string]> | undefined): string[] {
+function headerValues(list: ReadonlyArray<readonly [string, string]> | undefined): string[] {
   if (!list || list.length === 0) return [''];
   const arr: string[] = [];
   for (const h of list) {

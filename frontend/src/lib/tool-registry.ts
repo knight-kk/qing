@@ -378,7 +378,7 @@ export const LOW_FREQ_TOOLS: readonly LowFreqToolEntry[] = [
   },
   {
     id: 'detail',
-    labelKey: 'win.title.detwin',
+    labelKey: 'win.title.detailwin',
     icon: 'ic_tab_history',
     windowFn: 'openDetailWindow',
     testId: 'wb-lowfreq-detail',

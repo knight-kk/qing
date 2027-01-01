@@ -87,7 +87,7 @@ export interface RespSnapshot {
   hasBodyFile?: boolean;
 }
 
-export interface FlowDetail extends FlowSummary {
+export interface FlowDetail extends Omit<FlowSummary, 'interceptorHits'> {
   reqHeaders?: HeaderPair[];
   respHeaders?: HeaderPair[];
   reqTrailers?: HeaderPair[];

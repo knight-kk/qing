@@ -367,7 +367,7 @@ export function parseSafeMarkdown(src: string): MdBlock[] {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,6}\s|[ \t]*```|[ \t]*>|[ \t]*[-*+]\s|[ \t]*\d+\.\s|\s*([-*_])(?:\s*\1){2,}\s*$)/.test(lines[i])
+      !/^(?:#{1,6}\s|[ \t]*```|[ \t]*>|[ \t]*[-*+]\s|[ \t]*\d+\.\s|\s*([-*_])(?:\s*\1){2,}\s*$)/.test(lines[i])
     ) {
       pLines.push(lines[i]);
       i += 1;

@@ -56,7 +56,7 @@ export interface ColumnState {
 }
 
 export function getHeaderValue(
-  headers: ReadonlyArray<[string, string]> | undefined,
+  headers: ReadonlyArray<readonly [string, string]> | undefined,
   name: string,
 ): string {
   if (!headers || headers.length === 0) return '';

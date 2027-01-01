@@ -46,7 +46,7 @@
   let omittedReason = $derived(side === 'req' ? flow.reqBodyOmitted : flow.respBodyOmitted);
   let truncated = $derived(Boolean(side === 'req' ? flow.reqTruncated : flow.respTruncated));
   let bodyFileSize = $derived(side === 'req' ? flow.reqBodyFileSize : flow.respBodyFileSize);
-  let hasIntegrityIssue = $derived(Boolean(truncated || omittedReason || (keptBytes !== undefined && totalBodyBytes > 0 && keptBytes < totalBodyBytes && !bodyFileSize)));
+  let hasIntegrityIssue = $derived(Boolean(truncated || omittedReason || (keptBytes !== undefined && (totalBodyBytes ?? 0) > 0 && keptBytes < (totalBodyBytes ?? 0) && !bodyFileSize)));
 
   // SSL auto-bypass detection (from notes/gateway/tls)
   let sslBypassState = $derived.by<'auto' | 'cert' | null>(() => {
@@ -473,8 +473,8 @@
     </div>
     <p class="dp-pop-desc">
       {sslBypassState === 'cert'
-        ? t('det.ab_summary_failed', { host: flow.host })
-        : t('det.ab_summary_bypassed', { host: flow.host })}
+        ? t('det.ab_summary_failed', { host: flow.host || '' })
+        : t('det.ab_summary_bypassed', { host: flow.host || '' })}
     </p>
     <div class="dp-pop-col">
       <button type="button" class="dp-pop-act" disabled={sslBusy} onclick={() => void handlePromoteBypass()}>

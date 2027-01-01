@@ -9,6 +9,7 @@
   // - SSE export/import progress streams + cancel
   // - Conflict resolution sub-modal (#dtConflictDlg)
   // ============================================================
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import './modals.css';
   import { ApiError } from '../../lib/api/http';
   import { t } from '../../lib/i18n.svelte';
@@ -325,7 +326,7 @@
       if (!open || mode !== 'export' || exportView !== 'edit' || !overview) return;
       try {
         const fresh = await fetchDataTransferOverview();
-        const sizeById = new Map<string, number>();
+        const sizeById = new SvelteMap<string, number>();
         for (const fb of fresh.historyBatches ?? []) {
           if (fb.id && fb.sizeBytes > 0) sizeById.set(fb.id, fb.sizeBytes);
         }
@@ -433,7 +434,7 @@
   }
 
   function toggleExpand(isExport: boolean, grpKey: string): void {
-    const next = new Set(isExport ? exportExpandedGroups : importExpandedGroups);
+    const next = new SvelteSet(isExport ? exportExpandedGroups : importExpandedGroups);
     if (next.has(grpKey)) next.delete(grpKey);
     else next.add(grpKey);
     if (isExport) exportExpandedGroups = next;

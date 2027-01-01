@@ -50,7 +50,7 @@ describe('flow-highlights', () => {
     cfg.colors.green.type = ['json'];
     cfg.colors.blue.interceptor = ['rewrite'];
 
-    expect(countAutoHighlightConditions(cfg)).toBe(6);
+    expect(countAutoHighlightConditions(cfg)).toBe(7);
 
     // Priority: red wins over green even though response is JSON
     expect(evaluateAutoHighlight(makeFlow('1', { statusCode: 502 }), cfg)).toBe('red');

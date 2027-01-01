@@ -14,52 +14,81 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function withWindowStub<T>(fn: (win: EventTarget & Record<string, unknown>) => T): T {
+  const prevWin = (globalThis as { window?: unknown }).window;
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const win = new EventTarget() as EventTarget & Record<string, unknown>;
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  (globalThis as { window?: unknown }).window = win;
+  (globalThis as { document?: unknown }).document = doc;
+  const cleanup = () => {
+    if (prevWin === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = prevWin;
+    if (prevDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = prevDoc;
+  };
+  try {
+    const res = fn(win);
+    if (res instanceof Promise) {
+      return res.finally(cleanup) as T;
+    }
+    cleanup();
+    return res;
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
+
 describe('desktop-lifecycle', () => {
   it('installs __qingOnWinVis and updates __qingWinHidden + dispatches event', () => {
-    const dispose = installVisibilityHook();
-    const received: boolean[] = [];
-    const listener = (e: Event) => {
-      received.push((e as CustomEvent<{ visible: boolean }>).detail.visible);
-    };
-    window.addEventListener('qing:win-vis', listener);
-    const w = window as unknown as {
-      __qingWinHidden?: boolean;
-      __qingOnWinVis?: (v: boolean) => void;
-    };
-    w.__qingOnWinVis?.(false);
-    expect(w.__qingWinHidden).toBe(true);
-    w.__qingOnWinVis?.(false); // duplicate no-op
-    w.__qingOnWinVis?.(true);
-    expect(w.__qingWinHidden).toBe(false);
-    expect(received).toEqual([false, true]);
-    window.removeEventListener('qing:win-vis', listener);
-    dispose();
+    withWindowStub((win) => {
+      const dispose = installVisibilityHook();
+      const received: boolean[] = [];
+      const listener = (e: Event) => {
+        received.push((e as CustomEvent<{ visible: boolean }>).detail.visible);
+      };
+      win.addEventListener('qing:win-vis', listener);
+      const w = win as {
+        __qingWinHidden?: boolean;
+        __qingOnWinVis?: (v: boolean) => void;
+      };
+      w.__qingOnWinVis?.(false);
+      expect(w.__qingWinHidden).toBe(true);
+      w.__qingOnWinVis?.(false); // duplicate no-op
+      w.__qingOnWinVis?.(true);
+      expect(w.__qingWinHidden).toBe(false);
+      expect(received).toEqual([false, true]);
+      win.removeEventListener('qing:win-vis', listener);
+      dispose();
+    });
   });
 
   it('runs __qingFlushHistory -> flushes workspace & capture -> calls winFinishClose()', async () => {
-    const order: string[] = [];
-    const winFinishClose = vi.fn(() => order.push('finish'));
-    (window as unknown as { winFinishClose?: () => void }).winFinishClose = winFinishClose;
-    const dispose = installExitFlushHook({
-      flushWorkspace: () => {
-        order.push('workspace');
-      },
-      flushCapture: async () => {
-        order.push('capture');
-      },
-      logPerf: () => {},
+    await withWindowStub(async (win) => {
+      const order: string[] = [];
+      const winFinishClose = vi.fn(() => order.push('finish'));
+      win.winFinishClose = winFinishClose;
+      const dispose = installExitFlushHook({
+        flushWorkspace: () => {
+          order.push('workspace');
+        },
+        flushCapture: async () => {
+          order.push('capture');
+        },
+        logPerf: () => {},
+      });
+      const w = win as { __qingFlushHistory?: () => Promise<void> };
+      await w.__qingFlushHistory?.();
+      expect(order).toEqual(['workspace', 'capture', 'finish']);
+      expect(winFinishClose).toHaveBeenCalledTimes(1);
+      dispose();
     });
-    const w = window as unknown as { __qingFlushHistory?: () => Promise<void> };
-    await w.__qingFlushHistory?.();
-    expect(order).toEqual(['workspace', 'capture', 'finish']);
-    expect(winFinishClose).toHaveBeenCalledTimes(1);
-    dispose();
-    delete (window as unknown as { winFinishClose?: () => void }).winFinishClose;
   });
 
   it('allows native contextmenu only inside editable controls or non-empty selections', () => {
-    const input = document.createElement('input');
-    const div = document.createElement('div');
+    const input = { tagName: 'INPUT', closest: (sel: string) => (sel.includes('input') ? {} : null) } as unknown as Element;
+    const div = { tagName: 'DIV', closest: () => null } as unknown as Element;
     expect(shouldAllowNativeContextMenu(input)).toBe(true);
     expect(shouldAllowNativeContextMenu(div)).toBe(false);
   });

@@ -112,7 +112,8 @@ export function installMacMenuBridge(opts: MacMenuBridgeOptions): MacMenuBridgeH
             const msg = t('menu.action_fail', {
               msg: err instanceof Error ? err.message : String(err),
             });
-            opts.onError ? opts.onError(msg, err) : opts.dispatcher.notify?.(msg);
+            if (opts.onError) opts.onError(msg, err);
+            else opts.dispatcher.notify?.(msg);
           })
           .finally(() => {
             scheduleSync();
@@ -124,7 +125,8 @@ export function installMacMenuBridge(opts: MacMenuBridgeOptions): MacMenuBridgeH
       const msg = t('menu.action_fail', {
         msg: err instanceof Error ? err.message : String(err),
       });
-      opts.onError ? opts.onError(msg, err) : opts.dispatcher.notify?.(msg);
+      if (opts.onError) opts.onError(msg, err);
+      else opts.dispatcher.notify?.(msg);
       scheduleSync();
       return undefined;
     }

@@ -79,6 +79,7 @@ let hubBound = false;
 /** 全页共享一个 storage 监听 + 一组复活监听（同键多订阅者也只派发一次） */
 function ensureHub(): void {
   if (hubBound) return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
   hubBound = true;
   window.addEventListener('storage', (e) => {
     // 只认 qing. 前缀（与旧 bindCrossWindowSync 同款守卫）；clear() 的 e.key=null 不分发

@@ -64,7 +64,7 @@
     for (const part of multipartParts) {
       if (part.isImage && part.bytes.byteLength > 0) {
         urls[part.index] = URL.createObjectURL(
-          new Blob([part.bytes as unknown as BlobPart], { type: part.contentType }),
+          new Blob([new Uint8Array(part.bytes)], { type: part.contentType }),
         );
       }
     }
@@ -76,7 +76,7 @@
 
   async function savePart(part: MultipartPart): Promise<void> {
     const name = sanitizeDownloadFilename(part.filename || `${part.name}.bin`, 'bin', false);
-    const blob = new Blob([part.bytes as unknown as BlobPart], { type: part.contentType || 'application/octet-stream' });
+    const blob = new Blob([new Uint8Array(part.bytes)], { type: part.contentType || 'application/octet-stream' });
     await downloadFile(name, blob);
   }
 </script>
