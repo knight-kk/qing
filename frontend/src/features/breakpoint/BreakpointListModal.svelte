@@ -46,6 +46,8 @@
     type BreakpointStore,
   } from './breakpoint-utils';
   import BreakpointEditorModal from './BreakpointEditorModal.svelte';
+  import '../rules/rules.css';
+  import './breakpoint.css';
 
   const BP_NEW_KEY = 'qing.bp.new';
   const PREFILL_KEY = 'qing.prefill';

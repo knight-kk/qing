@@ -11,6 +11,8 @@
   import Qsel, { type QselOption } from '../../lib/ui/Qsel.svelte';
   import { toast, toastError } from '../../lib/ui/toast';
   import { RuleCodeEditor, RuleStatusPill } from '../rules';
+  import '../rules/rules.css';
+  import './breakpoint.css';
   import {
     clearPendingBody,
     extendPendingBreakpoint,

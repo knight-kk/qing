@@ -17,6 +17,8 @@
     parseBreakpointPrefill,
     type BreakpointItem,
   } from './breakpoint-utils';
+  import '../rules/rules.css';
+  import './breakpoint.css';
 
   const BP_PRESET_FOLDER_KEY = 'qing.bp.presetFolder';
   const PREFILL_KEY = 'qing.prefill';
