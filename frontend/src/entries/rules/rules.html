@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="stale-hover">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>qing</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/favicon.ico">
+</head>
+<body class="booting">
+<div id="bootMask" data-testid="boot-mask">
+  <div class="boot-spin"></div>
+  <div class="boot-text" id="bootText"></div>
+</div>
+<script>
+(function(){
+  try{
+    var m = localStorage.getItem('qing.motion');
+    if(m === 'eco' || m === 'reduced') document.body.classList.add('motion-' + m);
+  }catch(e){}
+})();
+</script>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
