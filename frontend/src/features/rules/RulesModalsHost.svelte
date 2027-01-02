@@ -758,6 +758,7 @@
   <ScriptListComp
     bind:open={scListOpen}
     mode="modal"
+    refreshKey={bus.scriptList.refreshKey}
     onClose={() => closeScriptList()}
     onPopout={() => {
       void shellOpen.script({ onUnavailable: () => popoutWarn(t('rule.label.script')) });

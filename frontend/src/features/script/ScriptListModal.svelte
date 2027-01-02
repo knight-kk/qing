@@ -66,6 +66,7 @@
   interface Props {
     open?: boolean;
     mode?: 'modal' | 'window';
+    refreshKey?: number;
     testId?: string;
     onClose?: () => void;
     onPopout?: () => void;
@@ -77,6 +78,7 @@
   let {
     open = $bindable(false),
     mode = 'modal',
+    refreshKey = 0,
     testId = 'script-list-modal',
     onClose,
     onPopout,
@@ -158,6 +160,7 @@
 
   $effect(() => {
     const active = mode === 'window' || open;
+    void refreshKey;
     if (!active) return;
     untrack(() => {
       void reloadList();
