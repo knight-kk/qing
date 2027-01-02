@@ -127,7 +127,9 @@
 
   async function submit(closeAfter: boolean): Promise<void> {
     if (saving) return;
-    filterError = '';
+    if (filterValid) {
+      filterError = '';
+    }
     targetError = '';
 
     const check = validateMirrorDraft({ filter, target });

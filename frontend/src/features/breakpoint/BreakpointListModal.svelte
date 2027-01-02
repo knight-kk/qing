@@ -263,14 +263,15 @@
   async function handleTogglePhase(
     rule: BreakpointItem,
     side: BreakpointPhase,
-    checked: boolean,
+    el: HTMLInputElement,
   ): Promise<void> {
     const res = togglePhaseKeepingOne(
       { onRequest: rule.onRequest, onResponse: rule.onResponse },
       side,
-      checked,
+      el.checked,
     );
     if (!res.ok) {
+      el.checked = side === 'request' ? rule.onRequest : rule.onResponse;
       toast(t('bi.keep_one_side'));
       return;
     }
@@ -706,7 +707,7 @@
               void handleTogglePhase(
                 rule,
                 'request',
-                (e.currentTarget as HTMLInputElement).checked,
+                e.currentTarget as HTMLInputElement,
               )}
           />
         </td>
@@ -721,7 +722,7 @@
               void handleTogglePhase(
                 rule,
                 'response',
-                (e.currentTarget as HTMLInputElement).checked,
+                e.currentTarget as HTMLInputElement,
               )}
           />
         </td>
