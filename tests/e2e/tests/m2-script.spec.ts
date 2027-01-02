@@ -71,7 +71,7 @@ test.describe('M2 Python Script Manager & Editor (#10)', () => {
       await expect(page.getByTestId('qs-rule-sc-ext-1')).toBeVisible();
       await expect(page.getByTestId('qs-rule-sc-ext-1')).toContainText(/external|外部/i);
 
-      // Templates modal: switch to Built-in Templates tab and verify 6 built-in Python templates exist
+      // Templates modal: switch to Built-in Templates tab, verify 6 built-ins, and test Insert into Editor
       await page.getByTestId('qs-templates-btn').click();
       await expect(page.getByTestId('script-templates-modal')).toBeVisible();
       await page.getByTestId('script-templates-modal-tab-builtin').click();
@@ -79,7 +79,22 @@ test.describe('M2 Python Script Manager & Editor (#10)', () => {
         .getByTestId('script-templates-modal-list')
         .locator('[data-testid^="script-templates-modal-builtin-"]');
       await expect(builtinButtons).toHaveCount(6);
-      await page.getByTestId('script-templates-modal-close').click();
+      await builtinButtons.first().click();
+      await page.getByTestId('script-templates-modal-insert-btn').click();
+      await expect(page.getByTestId('script-editor-modal')).toBeVisible({ timeout: 7_000 });
+      await expect(
+        page.getByTestId('script-editor-modal-shell').locator('[data-lang="python"]'),
+      ).toHaveAttribute('data-ready', '1', { timeout: 10_000 });
+      await expect(page.getByTestId('script-editor-modal-shell')).not.toContainText('{"code":');
+      await page.getByTestId('script-editor-modal-close').click();
+      const cfmOk = page.getByTestId('confirm-ok');
+      if ((await cfmOk.count()) > 0 && (await cfmOk.isVisible())) {
+        await cfmOk.click();
+      }
+      const tplClose = page.getByTestId('script-templates-modal-close');
+      if ((await tplClose.count()) > 0 && (await tplClose.isVisible())) {
+        await tplClose.click();
+      }
 
       // Env modal: Python-only interpreter input (zero Node/JS selector)
       await page.getByTestId('qs-env-btn').click();
@@ -193,7 +208,10 @@ test.describe('M2 Python Script Manager & Editor (#10)', () => {
 
         await page.getByTestId('qs-templates-btn').click();
         await page.getByTestId('script-templates-modal-popout').click();
-        await page.getByTestId('script-templates-modal-close').click();
+        const tplClose = page.getByTestId('script-templates-modal-close');
+      if ((await tplClose.count()) > 0 && (await tplClose.isVisible())) {
+        await tplClose.click();
+      }
 
         await page.getByTestId('qs-rule-sc-notice-1').dblclick();
         await expect(page.getByTestId('script-editor-modal')).toBeVisible();

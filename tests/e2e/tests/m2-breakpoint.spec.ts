@@ -154,6 +154,23 @@ test.describe('M2 Breakpoint Manager & Dual-Entry Executor (#9)', () => {
       await expect(page.getByTestId('bp-editor-modal')).toBeVisible();
       await expect(page.locator('#bpDlgFilter')).toHaveCount(0);
       await page.getByTestId('bp-editor-cancel').click();
+
+      // Verify qing.prefill opens BreakpointEditorModal in modal mode
+      await page.evaluate(() => {
+        const prefillUrl = 'https://prefill-bp.example/test';
+        const payload = JSON.stringify({
+          kind: 'breakpoint',
+          value: prefillUrl,
+          ts: Date.now(),
+        });
+        localStorage.setItem('qing.prefill', payload);
+        window.dispatchEvent(new StorageEvent('storage', { key: 'qing.prefill', newValue: payload }));
+      });
+      await expect(page.getByTestId('bp-editor-modal')).toBeVisible({ timeout: 7_000 });
+      await expect(page.getByTestId('bp-editor-url').locator('input')).toHaveValue(
+        'https://prefill-bp.example/test',
+      );
+      await page.getByTestId('bp-editor-cancel').click();
     } finally {
       await putBreakpoints(base, orig);
     }

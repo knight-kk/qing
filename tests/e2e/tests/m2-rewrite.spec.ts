@@ -204,7 +204,8 @@ test.describe('M2 Rewrite Core & Assists (#6 + #7)', () => {
       await page.getByTestId('rw-ed-url-pattern').locator('input').fill(respUrlPattern);
       await page.getByTestId('rw-ed-direct-response').check();
       await expect(page.getByTestId('rw-ed-direct-upstream')).toBeVisible();
-      await page.getByTestId('rw-ed-delay-ms').fill('250');
+      await expect(page.getByTestId('rw-ed-delay-ms')).toHaveCount(0);
+      await expect(page.getByTestId('rw-ed-pass-through')).toHaveCount(0);
 
       // Switch to Body tab, enable Body part, select dynamic body type, and test DynamicAssist
       await page.getByTestId('rw-ed-tab-body').click();
@@ -218,6 +219,7 @@ test.describe('M2 Rewrite Core & Assists (#6 + #7)', () => {
       const catalogTerm = 'req.query';
       await page.getByTestId('da-catalog-search').fill(catalogTerm);
       await expect(page.getByTestId('da-catalog-req-query')).toBeVisible();
+      await expect(page.getByTestId('da-catalog-insert-req-query')).toBeVisible();
       await page.getByTestId('da-catalog-search').fill('');
       // Switch to tree view, paste sample JSON, pick a field, and insert {{...}} expr
       await page.getByTestId('da-left-tab-tree').click();
@@ -373,6 +375,13 @@ test.describe('M2 Rewrite Core & Assists (#6 + #7)', () => {
       await expect(dynWin.getByTestId('rules-standalone-shell')).toHaveAttribute('data-route', '/dynassist');
       await expect(dynWin.getByTestId('dynamic-assist-root')).toBeVisible();
       await dynWin.close();
+
+      // Verify standalone /rewriteedit route mounts and exposes ModifyAssist hook
+      const rwEditWin = await context.newPage();
+      await rwEditWin.goto(`${base}/rewriteedit`, { waitUntil: 'load' });
+      await expect(rwEditWin.getByTestId('rules-standalone-shell')).toHaveAttribute('data-route', '/rewriteedit');
+      await expect(rwEditWin.getByTestId('rw-editor-window')).toBeVisible();
+      await rwEditWin.close();
     } finally {
       await context.close();
       await saveRules(base, origRules);
