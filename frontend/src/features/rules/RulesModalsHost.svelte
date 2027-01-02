@@ -13,6 +13,8 @@
   import { toast } from '../../lib/ui/toast';
   import type { AssistModifyOpPayload, AssistMsg } from '../rewrite/assist-channel';
   import { generateAssistSessionId, getSharedAssistChannel } from '../rewrite/assist-channel';
+  import { formatSmartInsertExpr } from '../rewrite/dynamic-assist-api';
+  import { writeEditTarget } from '../script/script-api';
   import type {
     DynamicAssistContext,
     ModifyAssistContext,
@@ -60,6 +62,18 @@
     pushModifyOp?: (op: ModifyOp) => void;
     insertDynamicVar?: (expr: string) => void;
     replaceBodyText?: (nextBody: string) => void;
+    getAssistSnapshot?: () => {
+      ruleName: string;
+      ruleUrl: string;
+      ruleMethod: string;
+      wildcard: boolean;
+      mods: ModifyOp[];
+      body: string;
+    };
+  }
+
+  interface ScriptEditorHandle {
+    insertCode?: (code: string) => boolean;
   }
 
   let bus = $state<RulesModalBusSnapshot>(getRulesModalBusSnapshot());
@@ -103,12 +117,15 @@
   let scEnvOpen = $state(false);
 
   let rwEditorRef = $state<unknown>(null);
+  let scEditorRef = $state<unknown>(null);
   function rwEditorHandle(): RewriteEditorHandle | null {
     return rwEditorRef as RewriteEditorHandle | null;
   }
+  function scEditorHandle(): ScriptEditorHandle | null {
+    return scEditorRef as ScriptEditorHandle | null;
+  }
   let maSessionId = $state('');
   let daSessionId = $state('');
-  let scriptInsertFallback = $state<string | null>(null);
 
   function loadRewriteStyles(): void {
     void import('./rules.css');
@@ -293,14 +310,30 @@
   function handleOpenModifyAssist(ctx: ModifyAssistContext): void {
     const sid = generateAssistSessionId('ma');
     maSessionId = sid;
+    const snap = rwEditorHandle()?.getAssistSnapshot?.();
+    const ruleName = ctx.ruleName ?? snap?.ruleName ?? '';
+    const ruleUrl = ctx.ruleUrl ?? snap?.ruleUrl ?? '';
+    const ruleMethod = ctx.ruleMethod ?? snap?.ruleMethod ?? '';
+    const wildcard = ctx.wildcard ?? snap?.wildcard ?? true;
+    const ops = snap?.mods ?? ctx.ops;
     const ch = getSharedAssistChannel();
     ch.pushModifyCtx({
       sid,
       reType: ctx.target === 'req' ? 'modifyRequest' : 'modifyResponse',
-      mods: ctx.ops.map(mapModifyOpToAssistOp),
+      ruleName,
+      ruleUrl,
+      ruleMethod,
+      wildcard,
+      preferredFlowId: ctx.preferredFlowId,
+      mods: ops.map(mapModifyOpToAssistOp),
     });
     openModifyAssist({
       ...ctx,
+      ruleName,
+      ruleUrl,
+      ruleMethod,
+      wildcard,
+      ops,
       sessionId: sid,
     });
   }
@@ -308,14 +341,30 @@
   function handleOpenDynamicAssist(ctx: DynamicAssistContext): void {
     const sid = generateAssistSessionId('da');
     daSessionId = sid;
+    const snap = rwEditorHandle()?.getAssistSnapshot?.();
+    const ruleName = ctx.ruleName ?? snap?.ruleName ?? '';
+    const ruleUrl = ctx.ruleUrl ?? snap?.ruleUrl ?? '';
+    const ruleMethod = ctx.ruleMethod ?? snap?.ruleMethod ?? '';
+    const wildcard = ctx.wildcard ?? snap?.wildcard ?? true;
+    const bodyText = snap?.body ?? ctx.bodyText;
     const ch = getSharedAssistChannel();
     ch.pushDynamicCtx({
       sid,
       reType: ctx.target === 'req' ? 'replaceRequest' : 'replaceResponse',
-      body: ctx.bodyText,
+      ruleName,
+      ruleUrl,
+      ruleMethod,
+      wildcard,
+      preferredFlowId: ctx.preferredFlowId,
+      body: bodyText,
     });
     openDynamicAssist({
       ...ctx,
+      ruleName,
+      ruleUrl,
+      ruleMethod,
+      wildcard,
+      bodyText,
       sessionId: sid,
     });
   }
@@ -323,15 +372,16 @@
   function handlePopoutModifyAssist(): void {
     const sid = maSessionId || generateAssistSessionId('ma');
     maSessionId = sid;
+    const snap = rwEditorHandle()?.getAssistSnapshot?.();
     const ch = getSharedAssistChannel();
     ch.pushModifyCtx({
       sid,
       reType: bus.modifyAssist.target === 'req' ? 'modifyRequest' : 'modifyResponse',
-      ruleName: bus.modifyAssist.ruleName,
-      ruleUrl: bus.modifyAssist.ruleUrl,
-      ruleMethod: bus.modifyAssist.ruleMethod,
-      wildcard: bus.modifyAssist.wildcard,
-      mods: bus.modifyAssist.initialOps.map(mapModifyOpToAssistOp),
+      ruleName: snap?.ruleName ?? bus.modifyAssist.ruleName,
+      ruleUrl: snap?.ruleUrl ?? bus.modifyAssist.ruleUrl,
+      ruleMethod: snap?.ruleMethod ?? bus.modifyAssist.ruleMethod,
+      wildcard: snap?.wildcard ?? bus.modifyAssist.wildcard,
+      mods: (snap?.mods ?? bus.modifyAssist.initialOps).map(mapModifyOpToAssistOp),
     });
     void shellOpen.modifyAssist({ onUnavailable: () => popoutWarn('modassist') });
   }
@@ -339,15 +389,16 @@
   function handlePopoutDynamicAssist(): void {
     const sid = daSessionId || generateAssistSessionId('da');
     daSessionId = sid;
+    const snap = rwEditorHandle()?.getAssistSnapshot?.();
     const ch = getSharedAssistChannel();
     ch.pushDynamicCtx({
       sid,
       reType: bus.dynamicAssist.reType,
-      ruleName: bus.dynamicAssist.ruleName,
-      ruleUrl: bus.dynamicAssist.ruleUrl,
-      ruleMethod: bus.dynamicAssist.ruleMethod,
-      wildcard: bus.dynamicAssist.wildcard,
-      body: bus.dynamicAssist.bodyText,
+      ruleName: snap?.ruleName ?? bus.dynamicAssist.ruleName,
+      ruleUrl: snap?.ruleUrl ?? bus.dynamicAssist.ruleUrl,
+      ruleMethod: snap?.ruleMethod ?? bus.dynamicAssist.ruleMethod,
+      wildcard: snap?.wildcard ?? bus.dynamicAssist.wildcard,
+      body: snap?.body ?? bus.dynamicAssist.bodyText,
     });
     void shellOpen.dynamicAssist({ onUnavailable: () => popoutWarn('dynassist') });
   }
@@ -464,32 +515,70 @@
     const ch = getSharedAssistChannel();
     const unsubAssist = ch.subscribe((msg: AssistMsg) => {
       if (msg.type !== 'cmd') return;
+      const handle = rwEditorHandle();
       if (msg.kind === 'modify') {
         if (maSessionId && msg.sid !== maSessionId) return;
         if (msg.action === 'ping') {
-          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: Boolean(rwEditorOpen) });
+          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: Boolean(rwEditorOpen && handle) });
           return;
         }
         if (msg.action === 'addOp' && msg.op) {
-          rwEditorHandle()?.pushModifyOp?.(mapAssistOpToModifyOp(msg.op));
-          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: true });
+          if (!rwEditorOpen || !handle?.pushModifyOp) {
+            ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: false });
+            return;
+          }
+          handle.pushModifyOp(mapAssistOpToModifyOp(msg.op));
+          const updatedMods = handle.getAssistSnapshot?.().mods.map(mapModifyOpToAssistOp);
+          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: true, mods: updatedMods });
         }
         return;
       }
       if (msg.kind === 'dynamic') {
         if (daSessionId && msg.sid !== daSessionId) return;
         if (msg.action === 'ping') {
-          ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: Boolean(rwEditorOpen) });
+          ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: Boolean(rwEditorOpen && handle) });
           return;
         }
         if (msg.action === 'insert' && msg.expr) {
-          rwEditorHandle()?.insertDynamicVar?.(msg.expr);
-          ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: true });
+          if (!rwEditorOpen || !handle?.insertDynamicVar) {
+            ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: false });
+            return;
+          }
+          const curBody = handle.getAssistSnapshot?.().body ?? '';
+          const { inserted } = formatSmartInsertExpr(
+            curBody,
+            curBody.length,
+            msg.expr,
+            msg.valueType ?? 'string',
+            Boolean(msg.useList),
+          );
+          handle.insertDynamicVar(inserted);
+          const updatedBody = handle.getAssistSnapshot?.().body;
+          ch.postAck({
+            kind: 'dynamic',
+            sid: msg.sid,
+            reqId: msg.reqId,
+            ok: true,
+            body: updatedBody,
+            count: 1,
+          });
           return;
         }
         if (msg.action === 'replace' && typeof msg.nextText === 'string') {
-          rwEditorHandle()?.replaceBodyText?.(msg.nextText);
-          ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: true });
+          if (!rwEditorOpen || !handle?.replaceBodyText) {
+            ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: false });
+            return;
+          }
+          handle.replaceBodyText(msg.nextText);
+          const updatedBody = handle.getAssistSnapshot?.().body;
+          ch.postAck({
+            kind: 'dynamic',
+            sid: msg.sid,
+            reqId: msg.reqId,
+            ok: true,
+            body: updatedBody,
+            count: msg.count ?? 1,
+          });
         }
       }
     });
@@ -501,20 +590,14 @@
   });
 
   function handleScriptInsertCode(code: string): void {
-    // Signal open script editor via existing cross-window template-insert key
-    try {
-      localStorage.setItem(
-        'qing.script.tpl.insert',
-        JSON.stringify({ code, ts: Date.now() }),
-      );
-    } catch {
-      /* ignore */
+    const handle = scEditorHandle();
+    if (bus.scriptEditor.open && handle?.insertCode) {
+      handle.insertCode(code);
+      closeScriptTemplates();
+      return;
     }
-    scriptInsertFallback = code;
-    if (!bus.scriptEditor.open) {
-      openScriptEditor('');
-    }
-    void scriptInsertFallback;
+    closeScriptTemplates();
+    openScriptEditor('', code);
   }
 
   function mapRuleTypeToEditorType(raw?: string): RewriteType {
@@ -648,6 +731,7 @@
   <MirrorListComp
     bind:open={mrListOpen}
     mode="modal"
+    prefill={bus.mirrorList.prefill}
     onClose={() => closeMirrorList()}
   />
 {/if}
@@ -670,6 +754,7 @@
   <GatewayListComp
     bind:open={gwListOpen}
     mode="modal"
+    prefill={bus.gatewayList.prefill}
     onClose={() => closeGatewayList()}
   />
 {/if}
@@ -704,6 +789,7 @@
   <BreakpointListComp
     bind:open={bpListOpen}
     mode="modal"
+    prefill={bus.breakpointList.prefill}
     onClose={() => closeBreakpointList()}
     onPopout={() => {
       void shellOpen.breakpoint({
@@ -759,6 +845,7 @@
     bind:open={scListOpen}
     mode="modal"
     refreshKey={bus.scriptList.refreshKey}
+    prefill={bus.scriptList.prefill}
     onClose={() => closeScriptList()}
     onPopout={() => {
       void shellOpen.script({ onUnavailable: () => popoutWarn(t('rule.label.script')) });
@@ -777,11 +864,16 @@
 
 {#if ScriptEditorComp}
   <ScriptEditorComp
+    bind:this={scEditorRef}
     bind:open={scEditorOpen}
     mode="modal"
     ruleId={bus.scriptEditor.ruleId}
+    initialCode={bus.scriptEditor.initialCode}
     onClose={() => closeScriptEditor()}
     onPopout={() => {
+      if (bus.scriptEditor.ruleId) {
+        writeEditTarget(bus.scriptEditor.ruleId);
+      }
       void shellOpen.scriptEdit({ onUnavailable: () => popoutWarn(t('rule.label.script')) });
     }}
     onSaved={() => {

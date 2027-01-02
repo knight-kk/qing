@@ -24,6 +24,7 @@
     debounceMs?: number;
     testId?: string;
     addLabel?: string;
+    hideErrorText?: boolean;
     onValueChange?: (next: string) => void;
     onItemsChange?: (next: RepeaterItem[]) => void;
     onValidationChange?: (valid: boolean, error: string) => void;
@@ -40,6 +41,7 @@
     debounceMs = 280,
     testId = 'rm-match-field',
     addLabel,
+    hideErrorText = false,
     onValueChange,
     onItemsChange,
     onValidationChange,
@@ -211,7 +213,9 @@
     {#if variant === 'filter-expr' || hint}
       <div class="rm-match-status-slot" data-testid={`${testId}-status`} aria-live="polite">
         {#if variant === 'filter-expr' && validState === 'err'}
-          <span class="rm-match-error">{errorMsg}</span>
+          {#if !hideErrorText}
+            <span class="rm-match-error">{errorMsg}</span>
+          {/if}
         {:else if variant === 'filter-expr' && validState === 'checking'}
           <span class="rm-match-hint">{t('fl.searching')}</span>
         {:else if variant === 'filter-expr' && validState === 'ok'}

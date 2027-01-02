@@ -723,9 +723,13 @@
     });
   }
 
+  let cleanupDragX: (() => void) | null = null;
+  let cleanupDragY: (() => void) | null = null;
+
   function startSplitX(ev: PointerEvent): void {
     if (ev.button !== 0 || !mainEl) return;
     ev.preventDefault();
+    cleanupDragX?.();
     draggingX = true;
     const rect = mainEl.getBoundingClientRect();
     const onMove = (e: PointerEvent) => {
@@ -737,6 +741,12 @@
       draggingX = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      cleanupDragX = null;
+    };
+    cleanupDragX = () => {
+      draggingX = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -745,6 +755,7 @@
   function startSplitY(ev: PointerEvent): void {
     if (ev.button !== 0 || !rightPaneEl) return;
     ev.preventDefault();
+    cleanupDragY?.();
     draggingY = true;
     const rect = rightPaneEl.getBoundingClientRect();
     const onMove = (e: PointerEvent) => {
@@ -755,9 +766,53 @@
       draggingY = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      cleanupDragY = null;
+    };
+    cleanupDragY = () => {
+      draggingY = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  }
+
+  $effect(() => {
+    return () => {
+      cleanupDragX?.();
+      cleanupDragX = null;
+      cleanupDragY?.();
+      cleanupDragY = null;
+    };
+  });
+
+  function handleFormJsonTreeClick(formKey: string, formRaw: string, ev: MouseEvent): void {
+    const targetEl = ev.target as HTMLElement | null;
+    if (!targetEl || targetEl.closest('button')) return;
+    const row = targetEl.closest<HTMLElement>('.djt-row[data-path]');
+    if (!row) return;
+    const djtPath = row.dataset.path ?? '';
+    const modPath = djtPathToModPath(djtPath);
+    if (!modPath) return;
+    const parsed = parseQJson(formRaw);
+    const hit = parsed.ok ? lookupQJsonByDjtPath(parsed.value, djtPath) : null;
+    const vt: SelectedField['valueType'] =
+      hit?.valueType === 'object' || hit?.valueType === 'array'
+        ? 'json'
+        : hit?.valueType ?? 'string';
+    selectField({
+      scope: 'body',
+      key: formKey,
+      field: formKey,
+      path: modPath,
+      wildPath: toWildcardPath(modPath),
+      useWild: false,
+      value: hit?.rawValue ?? '',
+      valueType: vt,
+      isJSON: true,
+      isForm: true,
+      isFormJSON: true,
+    });
   }
 </script>
 
@@ -1105,6 +1160,20 @@
                       <Icon name="ic_action_copy" size={11} />
                     </button>
                   </div>
+                  {#if f.isJSON && f.jsonTree}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <div
+                      class="assist-form-json"
+                      data-testid={`ma-form-json-${f.key}`}
+                      onclick={(e) => handleFormJsonTreeClick(f.key, f.value, e)}
+                    >
+                      <DetailJsonTree
+                        content={f.value}
+                        side={effSide === 'response' ? 'resp' : 'req'}
+                      />
+                    </div>
+                  {/if}
                 </div>
               {/each}
             {/if}

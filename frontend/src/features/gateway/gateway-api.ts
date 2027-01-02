@@ -40,6 +40,8 @@ export interface GatewayConfig {
   mutexFolders: string[];
   collapsed: Record<string, boolean>;
   gateways: GatewayEntry[];
+  suspendSec?: number;
+  migratedLegacy?: boolean;
 }
 
 export interface KnownAppItem {
@@ -189,13 +191,20 @@ export function normalizeGatewayConfig(raw: Partial<GatewayConfig> | null | unde
   const gateways = Array.isArray(raw?.gateways)
     ? raw.gateways.map(normalizeGatewayEntry)
     : [];
-  return {
+  const out: GatewayConfig = {
     enabled: raw?.enabled === true,
     folders,
     mutexFolders,
     collapsed,
     gateways,
   };
+  if (typeof raw?.suspendSec === 'number' && Number.isFinite(raw.suspendSec) && raw.suspendSec > 0) {
+    out.suspendSec = Math.round(raw.suspendSec);
+  }
+  if (raw?.migratedLegacy === true) {
+    out.migratedLegacy = true;
+  }
+  return out;
 }
 
 export function gatewayFolderOf(entry: GatewayEntry, folders: readonly string[]): string {
@@ -421,6 +430,10 @@ export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ enabled: 
     folders: ensureAncestors(cfg.folders),
     mutexFolders: normalizeMutexFolders(cfg.mutexFolders, ensureAncestors(cfg.folders)),
     gateways: flattenGatewayEntriesForSave(cfg),
+    ...(typeof cfg.suspendSec === 'number' && cfg.suspendSec > 0
+      ? { suspendSec: Math.round(cfg.suspendSec) }
+      : {}),
+    ...(cfg.migratedLegacy ? { migratedLegacy: true } : {}),
   };
   return putJSON<{ enabled: boolean; gateways: number }>('/api/gateway', payload);
 }

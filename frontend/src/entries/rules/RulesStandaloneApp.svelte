@@ -12,7 +12,15 @@
   import { shellOpen, shellWindow } from '../../lib/shell';
   import ChildTitleBar from '../../lib/ui/ChildTitleBar.svelte';
   import DialogHost from '../../lib/ui/DialogHost.svelte';
-  import { getSharedAssistChannel } from '../../features/rewrite/assist-channel';
+  import {
+    generateAssistSessionId,
+    getSharedAssistChannel,
+  } from '../../features/rewrite/assist-channel';
+  import type {
+    DynamicAssistContext,
+    ModifyAssistContext,
+  } from '../../features/rewrite/rewrite-types';
+  import { SCRIPT_EDIT_TS_KEY, writeTemplateInsert } from '../../features/script/script-api';
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type AnyComp = Component<any>;
@@ -68,6 +76,62 @@
   let assistWildcard = $state(true);
   let assistOps = $state<unknown[]>([]);
   let assistBody = $state('');
+  let scriptEditId = $state(readStoredId('qing.script.edit'));
+
+  function handleStandaloneModifyAssist(ctx: ModifyAssistContext): void {
+    const sid = generateAssistSessionId('ma');
+    getSharedAssistChannel().pushModifyCtx({
+      sid,
+      reType: ctx.target === 'req' ? 'modifyRequest' : 'modifyResponse',
+      ruleName: ctx.ruleName,
+      ruleUrl: ctx.ruleUrl,
+      ruleMethod: ctx.ruleMethod,
+      wildcard: ctx.wildcard,
+      preferredFlowId: ctx.preferredFlowId,
+      mods: ctx.ops.map((op) => ({
+        scope: op.scope,
+        action: op.action,
+        field: op.field,
+        key: op.key,
+        value: op.value,
+        valueType: op.valueType || undefined,
+        createMissing: op.createMissing,
+        pattern: op.pattern,
+        replace: op.replace,
+        regex: op.regex,
+        caseSensitive: op.caseSensitive,
+        enabled: op.enabled !== false,
+        remark: op.remark,
+      })),
+    });
+    void shellOpen.modifyAssist();
+  }
+
+  function handleStandaloneDynamicAssist(ctx: DynamicAssistContext): void {
+    const sid = generateAssistSessionId('da');
+    getSharedAssistChannel().pushDynamicCtx({
+      sid,
+      reType: ctx.target === 'req' ? 'replaceRequest' : 'replaceResponse',
+      ruleName: ctx.ruleName,
+      ruleUrl: ctx.ruleUrl,
+      ruleMethod: ctx.ruleMethod,
+      wildcard: ctx.wildcard,
+      preferredFlowId: ctx.preferredFlowId,
+      body: ctx.bodyText,
+    });
+    void shellOpen.dynamicAssist();
+  }
+
+  $effect(() => {
+    if (pathname !== '/scriptedit') return;
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === SCRIPT_EDIT_TS_KEY || ev.key === 'qing.script.edit') {
+        scriptEditId = readStoredId('qing.script.edit');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  });
 
   $effect(() => {
     document.title = `${titleText} — qing`;
@@ -189,6 +253,8 @@
           open={true}
           ruleId={readStoredId('qing.rw.edit') || null}
           onClose={closeWindow}
+          onOpenModifyAssist={handleStandaloneModifyAssist}
+          onOpenDynamicAssist={handleStandaloneDynamicAssist}
         />
       {:else if pathname === '/modassist'}
         <ViewComp
@@ -249,12 +315,17 @@
         <ViewComp
           mode="window"
           open={true}
-          ruleId={readStoredId('qing.script.edit')}
+          ruleId={scriptEditId}
           onClose={closeWindow}
           onOpenTemplates={() => void shellOpen.scriptTpl()}
         />
       {:else if pathname === '/scripttpl'}
-        <ViewComp mode="window" open={true} onClose={closeWindow} />
+        <ViewComp
+          mode="window"
+          open={true}
+          onClose={closeWindow}
+          onInsertCode={(code: string) => writeTemplateInsert(code)}
+        />
       {:else}
         <ViewComp mode="window" open={true} onClose={closeWindow} />
       {/if}

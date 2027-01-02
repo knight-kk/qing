@@ -51,14 +51,22 @@ export interface TLSInfo {
 }
 
 export interface FlowScriptLog {
+  /** Go wire fields (src/core/internal/proxy/flow.go FlowScriptLog) */
+  ruleId?: string;
+  ruleName?: string;
+  phase?: string;
+  action?: string;
+  durationMs?: number;
+  timeMs?: number;
+  logs?: string[];
+  error?: string;
+  /** Legacy / optional fields */
   ts?: number;
   level?: string;
   script?: string;
   message?: string;
   msg?: string;
   data?: unknown;
-  error?: string;
-  phase?: string;
 }
 
 export interface InterceptorHit {

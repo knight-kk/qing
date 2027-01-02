@@ -578,9 +578,12 @@
     });
   }
 
+  let cleanupDrag: (() => void) | null = null;
+
   function startSplitX(ev: PointerEvent): void {
     if (ev.button !== 0 || !mainEl) return;
     ev.preventDefault();
+    cleanupDrag?.();
     draggingX = true;
     const rect = mainEl.getBoundingClientRect();
     const onMove = (e: PointerEvent) => {
@@ -591,9 +594,52 @@
       draggingX = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      cleanupDrag = null;
+    };
+    cleanupDrag = () => {
+      draggingX = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  }
+
+  $effect(() => {
+    return () => {
+      cleanupDrag?.();
+      cleanupDrag = null;
+    };
+  });
+
+  async function insertCatalogExpr(expr: string): Promise<void> {
+    if (isWindow) {
+      const ch = getSharedAssistChannel();
+      const targetSid = activeSid || remoteCtx?.sid || '';
+      if (!targetSid) {
+        copyText(expr, t('da.win_closed_copied', { expr }));
+        return;
+      }
+      const ack = await ch.sendDynamicCmd(targetSid, { action: 'insert', expr });
+      if (!ack) {
+        copyText(expr, t('da.win_closed_copied', { expr }));
+        return;
+      }
+      if (ack.ok) {
+        appliedCount += ack.count || 1;
+        toast(ack.msg || t('da.inserted_at', { expr }));
+        if (typeof ack.body === 'string' && remoteCtx) {
+          remoteCtx = { ...remoteCtx, body: ack.body };
+          scheduleTemplateCheck();
+        }
+      } else {
+        toast(ack.msg || t('da.insert_fail'));
+      }
+      return;
+    }
+    onInsertVar?.(expr);
+    appliedCount += 1;
+    toast(t('da.inserted_at', { expr }));
   }
 </script>
 
@@ -864,6 +910,14 @@
                       <code class="assist-catalog-expr">{entry.expr}</code>
                       <div class="assist-raw-acts">
                         <span class="assist-badge is-muted">{entry.category}</span>
+                        <button
+                          type="button"
+                          class="assist-btn sm primary"
+                          data-testid={`da-catalog-insert-${entry.id}`}
+                          onclick={() => void insertCatalogExpr(entry.example)}
+                        >
+                          {t('da.insert_cursor')}
+                        </button>
                         <button
                           type="button"
                           class="assist-btn sm"

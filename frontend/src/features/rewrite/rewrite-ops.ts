@@ -115,10 +115,9 @@ const FROM_API_TYPE_MAP: Record<string, RewriteType> = {
   redirect: 'redirect',
   modifyRequest: 'modify-req',
   'modify-req': 'modify-req',
-  modifyResponse: 'modifyResponse' as unknown as RewriteType,
+  modifyResponse: 'modify-resp',
   'modify-resp': 'modify-resp',
 };
-FROM_API_TYPE_MAP.modifyResponse = 'modify-resp';
 
 export function toApiRewriteType(type: RewriteType | ApiRewriteType | string | undefined): ApiRewriteType {
   if (!type) return 'replaceResponse';
@@ -200,12 +199,6 @@ export function createRuleId(): string {
   return `r${Date.now()}${Math.floor(Math.random() * 10000)}`;
 }
 
-export function sanitizeDelayMs(raw: unknown): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(60000, Math.round(n));
-}
-
 export function createBlankRule(type: RewriteType = 'replace-resp', folder = ''): RewriteRule {
   const apiType = toApiRewriteType(type);
   const kind = isRequestSideType(type) ? 'request' : 'response';
@@ -240,8 +233,6 @@ export function createBlankRule(type: RewriteType = 'replace-resp', folder = '')
     preserveHost: false,
     directResponse: false,
     directSendUpstream: true,
-    delayMs: 0,
-    passThrough: false,
     mods: [],
   };
 }
@@ -292,8 +283,6 @@ export function normalizeLoadedRule(raw: RewriteRule): RewriteRule {
     bodyOn: bodyActive,
     directResponse: Boolean(raw.directResponse),
     directSendUpstream: raw.directSendUpstream !== false,
-    delayMs: sanitizeDelayMs(raw.delayMs),
-    passThrough: Boolean(raw.passThrough),
     mods,
   };
 }
@@ -342,8 +331,6 @@ export function applyPrefillToRule(base: RewriteRule, prefill?: RewritePrefill |
   }
   if (prefill.directResponse !== undefined) next.directResponse = Boolean(prefill.directResponse);
   if (prefill.directSendUpstream !== undefined) next.directSendUpstream = prefill.directSendUpstream !== false;
-  if (prefill.delayMs !== undefined) next.delayMs = sanitizeDelayMs(prefill.delayMs);
-  if (prefill.passThrough !== undefined) next.passThrough = Boolean(prefill.passThrough);
   if (Array.isArray(prefill.mods)) {
     next.mods = prefill.mods.map((m) => ({ ...m, enabled: m.enabled !== false }));
     if (next.mods.some((m) => m.scope === 'query')) next.queryOn = true;
@@ -377,8 +364,6 @@ export function ruleSnapshotKey(rule: RewriteRule): string {
     preserveHost: Boolean(rule.preserveHost),
     directResponse: Boolean(rule.directResponse),
     directSendUpstream: rule.directSendUpstream !== false,
-    delayMs: sanitizeDelayMs(rule.delayMs),
-    passThrough: Boolean(rule.passThrough),
     mods: (rule.mods ?? []).map((m) => ({
       scope: m.scope,
       action: m.action,
@@ -987,8 +972,6 @@ export function validateAndBuildRule(draft: RewriteRule): RuleValidationResult {
     directResponse: uiType === 'replace-resp' ? Boolean(draft.directResponse) : undefined,
     directSendUpstream:
       uiType === 'replace-resp' && draft.directResponse ? draft.directSendUpstream !== false : undefined,
-    delayMs: uiType === 'replace-resp' ? sanitizeDelayMs(draft.delayMs) || undefined : undefined,
-    passThrough: draft.passThrough ? true : undefined,
   };
   return { ok: true, rule: built };
 }

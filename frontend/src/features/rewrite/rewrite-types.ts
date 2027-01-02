@@ -96,10 +96,6 @@ export interface RewriteRule {
   mods?: ModifyOp[];
   directResponse?: boolean;
   directSendUpstream?: boolean;
-  /** Optional response delay (ms) for replace-resp */
-  delayMs?: number;
-  /** Optional pass-through toggle */
-  passThrough?: boolean;
 }
 
 export interface RewriteConfig {
@@ -146,9 +142,8 @@ export interface RewritePrefill {
   mods?: ModifyOp[];
   directResponse?: boolean;
   directSendUpstream?: boolean;
-  delayMs?: number;
-  passThrough?: boolean;
   openTab?: 'url' | 'query' | 'header' | 'body';
+  ts?: number;
 }
 
 export interface ModifyAssistContext {
@@ -156,10 +151,20 @@ export interface ModifyAssistContext {
   target: 'req' | 'resp';
   scope: ModifyScope;
   ops: ModifyOp[];
+  ruleName?: string;
+  ruleUrl?: string;
+  ruleMethod?: string;
+  wildcard?: boolean;
+  preferredFlowId?: string;
 }
 
 export interface DynamicAssistContext {
   ruleId: string | null;
   target: 'req' | 'resp';
   bodyText: string;
+  ruleName?: string;
+  ruleUrl?: string;
+  ruleMethod?: string;
+  wildcard?: boolean;
+  preferredFlowId?: string;
 }

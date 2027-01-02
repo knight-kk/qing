@@ -26,7 +26,6 @@ import {
   reorderScopedMods,
   ruleMatchesSearch,
   ruleSnapshotKey,
-  sanitizeDelayMs,
   serializeHeaderRows,
   toApiRewriteType,
   toggleModOp,
@@ -202,18 +201,14 @@ describe('rewrite-ops rules, prefill, dirty snapshot, import/export', () => {
       bodyValue: '{"id":1}',
       bodyType: 'json',
       directResponse: true,
-      delayMs: 120,
-      passThrough: false,
     });
     expect(filled.statusOn).toBe(true);
     expect(filled.bodyOn).toBe(true);
-    expect(filled.delayMs).toBe(120);
 
     const built = validateAndBuildRule(filled);
     expect(built.ok).toBe(true);
     expect(built.rule?.type).toBe('replaceResponse');
     expect(built.rule?.directResponse).toBe(true);
-    expect(built.rule?.delayMs).toBe(120);
 
     const redirBad = validateAndBuildRule(createBlankRule('redirect'));
     expect(redirBad.ok).toBe(false);
@@ -228,14 +223,12 @@ describe('rewrite-ops rules, prefill, dirty snapshot, import/export', () => {
     expect(redirOk.rule?.preserveHost).toBe(true);
   });
 
-  it('tracks dirty state via deterministic snapshots and clamps delayMs', () => {
+  it('tracks dirty state via deterministic snapshots', () => {
     const r = normalizeLoadedRule({ id: 'r1', enabled: true, type: 'replaceResponse', name: 'A' });
     const k1 = ruleSnapshotKey(r);
-    const k2 = ruleSnapshotKey({ ...r, delayMs: 0 });
+    const k2 = ruleSnapshotKey({ ...r });
     expect(k1).toBe(k2);
     expect(ruleSnapshotKey({ ...r, name: 'B' })).not.toBe(k1);
-    expect(sanitizeDelayMs(-50)).toBe(0);
-    expect(sanitizeDelayMs(999999)).toBe(60000);
     expect(isSaveShortcut({ key: 's', ctrlKey: true })).toBe(true);
     expect(isSaveShortcut({ key: 's', metaKey: true, altKey: true })).toBe(false);
   });

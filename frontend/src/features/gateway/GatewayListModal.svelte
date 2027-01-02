@@ -14,6 +14,7 @@
     addFolder,
     ancestors,
     base,
+    bindRuleIoShortcuts,
     deleteFolderSummary,
     deleteSelection,
     enableRulesWithMutex,
@@ -61,10 +62,11 @@
   interface Props {
     mode?: 'modal' | 'window';
     open?: boolean;
+    prefill?: Record<string, unknown> | null;
     onClose?: () => void;
   }
 
-  let { mode = 'modal', open = $bindable(false), onClose }: Props = $props();
+  let { mode = 'modal', open = $bindable(false), prefill = null, onClose }: Props = $props();
 
   const prefillSignal = defineSignal<Record<string, unknown> | null>(
     'qing.prefill',
@@ -266,6 +268,8 @@
     toast(t('gw.prefilled'));
   }
 
+  let lastPrefillKey = '';
+
   $effect(() => {
     const active = mode === 'window' || open;
     if (!active) return;
@@ -275,9 +279,24 @@
     const unsub = prefillSignal.subscribe((payload) => {
       applyPrefill(payload);
     });
+    const offIo = bindRuleIoShortcuts(window, {
+      onImport: () => void handleImport(),
+      onExport: () => void handleExport(),
+    });
     return () => {
       unsub();
+      offIo();
     };
+  });
+
+  $effect(() => {
+    const active = mode === 'window' || open;
+    if (!active || !prefill) return;
+    const key = `${String(prefill.kind ?? '')}:${String(prefill.ts ?? '')}:${String(prefill.value ?? '')}`;
+    if (key === lastPrefillKey) return;
+    lastPrefillKey = key;
+    if (loaded) applyPrefill(prefill);
+    else void loadAll().then(() => applyPrefill(prefill));
   });
 
   async function handleToggleMaster(next: boolean): Promise<void> {
@@ -529,6 +548,7 @@
       cfg.mutexFolders.map((m) => (m === path ? res.newPath : m.startsWith(`${path}/`) ? `${res.newPath}${m.slice(path.length)}` : m)),
       res.folders,
     );
+    mutexLastStore.renamePrefix(GW_MUTEX_LAST_KEY, path, res.newPath);
     await persist(
       { ...cfg, folders: res.folders, mutexFolders: nextMutex, collapsed: nextCollapsed, gateways: cloned },
       t('rl.renamed_to', { name: res.newPath }),

@@ -27,6 +27,12 @@
     upsertRule,
   } from './rewrite-api';
   import {
+    getSharedAssistChannel,
+    type AssistModifyOpPayload,
+    type AssistMsg,
+  } from './assist-channel';
+  import { formatSmartInsertExpr } from './dynamic-assist-api';
+  import {
     HTTP_METHODS,
     REQ_LINE_METHODS,
     REWRITE_STATUS_CODES,
@@ -56,7 +62,6 @@
     reorderScopedMods,
     ruleSnapshotKey,
     ruleTypeLabelKey,
-    sanitizeDelayMs,
     serializeHeaderRows,
     toggleModOp,
     validateAndBuildRule,
@@ -88,8 +93,6 @@
     initialRule?: RewriteRule | null;
     prefill?: RewritePrefill | null;
     folders?: string[];
-    pushedModOp?: ModifyOp | null;
-    pushedVarExpr?: string | null;
     onSaved?: (rule: RewriteRule) => void;
     onClose?: () => void;
     onRepickType?: (folder: string) => void;
@@ -106,8 +109,6 @@
     initialRule = null,
     prefill = null,
     folders = [],
-    pushedModOp = null,
-    pushedVarExpr = null,
     onSaved,
     onClose,
     onRepickType,
@@ -136,8 +137,6 @@
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let bodyEditorRef = $state<RuleCodeEditor | null>(null);
   let customStatus = $state('');
-  let lastPushedOp: ModifyOp | null = null;
-  let lastPushedVar: string | null = null;
   let initToken = 0;
 
   const uiType = $derived<RewriteType>(fromApiRewriteType(draft.type));
@@ -236,6 +235,24 @@
   export function replaceBodyText(nextBody: string): void {
     draft = { ...draft, bodyOn: true, bodyValue: nextBody };
     activeTab = 'body';
+  }
+
+  export function getAssistSnapshot(): {
+    ruleName: string;
+    ruleUrl: string;
+    ruleMethod: string;
+    wildcard: boolean;
+    mods: ModifyOp[];
+    body: string;
+  } {
+    return {
+      ruleName: draft.name ?? '',
+      ruleUrl: draft.urlPattern ?? '',
+      ruleMethod: draft.method ?? 'ANY',
+      wildcard: draft.wildcardEnabled !== false,
+      mods: cloneRule(draft).mods ?? [],
+      body: draft.bodyValue ?? '',
+    };
   }
 
   function setTabEnabled(tab: EditorTab, on: boolean): void {
@@ -350,19 +367,93 @@
     });
   });
 
-  // React to pushed modify ops or dynamic vars passed via props
+  // In standalone window mode, listen to BroadcastChannel('qing-mod-assist') directly
+  // so popped-out /modassist & /dynassist sync live with /rewriteedit.
   $effect(() => {
-    if (pushedModOp && pushedModOp !== lastPushedOp) {
-      lastPushedOp = pushedModOp;
-      untrack(() => pushModifyOp(pushedModOp));
-    }
-  });
-
-  $effect(() => {
-    if (pushedVarExpr && pushedVarExpr !== lastPushedVar) {
-      lastPushedVar = pushedVarExpr;
-      untrack(() => insertDynamicVar(pushedVarExpr));
-    }
+    if (mode !== 'window') return;
+    const ch = getSharedAssistChannel();
+    const unsub = ch.subscribe((msg: AssistMsg) => {
+      if (msg.type !== 'cmd') return;
+      if (msg.kind === 'modify') {
+        if (msg.action === 'ping') {
+          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: true });
+          return;
+        }
+        if (msg.action === 'addOp' && msg.op) {
+          const op: ModifyOp = {
+            scope: msg.op.scope,
+            action: msg.op.action,
+            field: msg.op.field,
+            key: msg.op.key,
+            value: msg.op.value,
+            valueType: msg.op.valueType,
+            createMissing: msg.op.createMissing,
+            pattern: msg.op.pattern,
+            replace: msg.op.replace,
+            regex: msg.op.regex,
+            caseSensitive: msg.op.caseSensitive,
+            enabled: msg.op.enabled !== false,
+            remark: msg.op.remark,
+          };
+          pushModifyOp(op);
+          const mods = (cloneRule(draft).mods ?? []).map((m) => ({
+            scope: m.scope,
+            action: m.action,
+            field: m.field,
+            key: m.key,
+            value: m.value,
+            valueType: m.valueType || undefined,
+            createMissing: m.createMissing,
+            pattern: m.pattern,
+            replace: m.replace,
+            regex: m.regex,
+            caseSensitive: m.caseSensitive,
+            enabled: m.enabled !== false,
+            remark: m.remark,
+          })) as AssistModifyOpPayload[];
+          ch.postAck({ kind: 'modify', sid: msg.sid, reqId: msg.reqId, ok: true, mods });
+        }
+        return;
+      }
+      if (msg.kind === 'dynamic') {
+        if (msg.action === 'ping') {
+          ch.postAck({ kind: 'dynamic', sid: msg.sid, reqId: msg.reqId, ok: true });
+          return;
+        }
+        if (msg.action === 'insert' && msg.expr) {
+          const curBody = draft.bodyValue ?? '';
+          const { inserted } = formatSmartInsertExpr(
+            curBody,
+            curBody.length,
+            msg.expr,
+            msg.valueType ?? 'string',
+            Boolean(msg.useList),
+          );
+          insertDynamicVar(inserted);
+          ch.postAck({
+            kind: 'dynamic',
+            sid: msg.sid,
+            reqId: msg.reqId,
+            ok: true,
+            body: draft.bodyValue ?? '',
+            count: 1,
+          });
+          return;
+        }
+        if (msg.action === 'replace' && typeof msg.nextText === 'string') {
+          replaceBodyText(msg.nextText);
+          ch.postAck({
+            kind: 'dynamic',
+            sid: msg.sid,
+            reqId: msg.reqId,
+            ok: true,
+            body: draft.bodyValue ?? '',
+            count: msg.count ?? 1,
+          });
+        }
+      }
+    });
+    return unsub;
   });
 
   function syncHeadersFromRows(rows: HeaderRow[]): void {
@@ -595,6 +686,10 @@
       target: uiType === 'modify-req' ? 'req' : 'resp',
       scope: activeModScope,
       ops: cloneRule(draft).mods ?? [],
+      ruleName: draft.name ?? '',
+      ruleUrl: draft.urlPattern ?? '',
+      ruleMethod: draft.method ?? 'ANY',
+      wildcard: draft.wildcardEnabled !== false,
     });
   }
 
@@ -603,6 +698,10 @@
       ruleId: ruleId ?? initialRule?.id ?? null,
       target: isReq ? 'req' : 'resp',
       bodyText: draft.bodyValue ?? '',
+      ruleName: draft.name ?? '',
+      ruleUrl: draft.urlPattern ?? '',
+      ruleMethod: draft.method ?? 'ANY',
+      wildcard: draft.wildcardEnabled !== false,
     });
   }
 
@@ -750,35 +849,6 @@
               <span>{t('re.direct_send_up')}</span>
             </label>
           {/if}
-
-          <label class="rw-check-inline">
-            <span>{t('htmlui.rp_delay_ms')}</span>
-            <input
-              type="number"
-              min="0"
-              max="60000"
-              step="50"
-              class="rm-input rw-delay-input"
-              value={sanitizeDelayMs(draft.delayMs)}
-              data-testid="rw-ed-delay-ms"
-              oninput={(e) => {
-                draft = { ...draft, delayMs: sanitizeDelayMs((e.currentTarget as HTMLInputElement).value) };
-              }}
-            />
-          </label>
-
-          <label class="rw-check-inline">
-            <input
-              type="checkbox"
-              class="rm-chk-input"
-              checked={Boolean(draft.passThrough)}
-              data-testid="rw-ed-pass-through"
-              onchange={(e) => {
-                draft = { ...draft, passThrough: (e.currentTarget as HTMLInputElement).checked };
-              }}
-            />
-            <span>{t('fc.bp_st_passthrough')}</span>
-          </label>
 
           {#if showDirectFilterWarn}
             <span class="rw-warn-hint">{t('re.direct_filter_hint')}</span>

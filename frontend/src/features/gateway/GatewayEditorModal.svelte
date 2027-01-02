@@ -167,7 +167,7 @@
   let lastSig = '';
 
   $effect(() => {
-    const sig = entry ? `${entry.id}:${entry.rules.length}:${isNew}` : `new:${defaultFolder}`;
+    const sig = entry ? `${entry.id}:${isNew}` : `new:${defaultFolder}`;
     if (open && (!wasOpen || sig !== lastSig)) {
       wasOpen = true;
       lastSig = sig;

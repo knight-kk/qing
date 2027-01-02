@@ -219,7 +219,10 @@
     }
   }
 
+  let imgGen = 0;
+
   function revokeAllImages(): void {
+    imgGen += 1;
     for (const url of Object.values(imgUrls)) {
       try {
         URL.revokeObjectURL(url);
@@ -232,6 +235,7 @@
   }
 
   function revokeImageKey(key: string): void {
+    imgGen += 1;
     const prev = imgUrls[key];
     if (prev) {
       try {
@@ -250,9 +254,11 @@
     const side = bodySideOf(p);
     const key = `${p.id}|${side}|${partIdx}`;
     if (imgUrls[key] || imgLoadingKeys.has(key)) return;
+    const gen = imgGen;
     imgLoadingKeys.add(key);
     try {
       const blob = await fetchPendingBodyBlob(p.id, side, partIdx);
+      if (gen !== imgGen || (mode === 'modal' && !open)) return;
       const url = URL.createObjectURL(blob);
       imgUrls = { ...imgUrls, [key]: url };
     } catch {

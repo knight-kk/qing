@@ -249,6 +249,7 @@
         bind:value={filter}
         placeholder={t('htmlui.itc_match_ph')}
         testId="mirror-filter-field"
+        hideErrorText={true}
         onValueChange={() => {
           if (filterError) filterError = '';
         }}

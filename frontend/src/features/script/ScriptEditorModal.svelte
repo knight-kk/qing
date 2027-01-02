@@ -47,6 +47,7 @@
     saveScriptFile,
     saveScriptTemplates,
     SCRIPT_CONSOLE_WIDTH_KEY,
+    SCRIPT_TPL_INSERT_KEY,
     truncBody,
     upsertInterceptor,
     type ExtRule,
@@ -63,6 +64,7 @@
     open?: boolean;
     mode?: 'modal' | 'window';
     ruleId?: string;
+    initialCode?: string;
     testId?: string;
     onClose?: () => void;
     onPopout?: () => void;
@@ -74,12 +76,25 @@
     open = $bindable(false),
     mode = 'modal',
     ruleId = '',
+    initialCode = '',
     testId = 'script-editor-modal',
     onClose,
     onPopout,
     onSaved,
     onOpenTemplates,
   }: Props = $props();
+
+  export function insertCode(code: string): boolean {
+    if (!code) return false;
+    if (external) {
+      toast(t('sc.external_ro', { path: extPath || rule?.script || '' }));
+      return false;
+    }
+    codeDraft = code;
+    codeDirty = true;
+    toast(t('sc.tpl_inserted'));
+    return true;
+  }
 
   let rule = $state<ExtRule | null>(null);
   let managedFile = $state('');
@@ -300,8 +315,10 @@
     logs = [];
     logIds.clear();
     if (!id) return;
+    const seq = loadSeq;
     void getScriptLogs(id, 200)
       .then((res) => {
+        if (seq !== loadSeq) return;
         const items = Array.isArray(res?.items) ? [...res.items] : [];
         items.sort((a, b) => (Number(b.timeMs) || 0) - (Number(a.timeMs) || 0));
         appendLogs(items, false);
@@ -353,6 +370,41 @@
       const found = (inter?.rules ?? []).find(
         (r) => r.id === targetId && r.kind === 'script',
       );
+      const initTarget = !found && !targetId && initialCode ? true : false;
+      if (initTarget) {
+        const newId = `scr_${Date.now().toString(36)}`;
+        const mName = `${newId}.py`;
+        const blank: ExtRule = {
+          id: newId,
+          kind: 'script',
+          name: t('rl.unnamed'),
+          enabled: true,
+          runtime: 'python',
+          phase: 'both',
+          method: 'ANY',
+          url: '',
+          filter: '',
+          script: mName,
+        };
+        rule = blank;
+        managedFile = mName;
+        external = false;
+        extPath = '';
+        nameDraft = blank.name || '';
+        enabledDraft = true;
+        phaseDraft = 'both';
+        methodDraft = 'ANY';
+        urlDraft = '';
+        filterDraft = '';
+        matchMode = 'url';
+        dryRunPhase = 'both';
+        filterValid = true;
+        filterErr = '';
+        codeDraft = initialCode;
+        codeDirty = true;
+        ruleDirty = true;
+        return;
+      }
       if (!found) {
         rule = null;
         codeDirty = false;
@@ -500,19 +552,20 @@
     if (typeof window === 'undefined') return;
     const active = mode === 'window' || open;
     if (!active) return;
-    const onFocus = () => {
+    const applyInsert = () => {
       const ins = consumeTemplateInsert();
       if (!ins) return;
-      if (external) {
-        toast(t('sc.external_ro', { path: extPath || rule?.script || '' }));
-        return;
-      }
-      codeDraft = ins;
-      codeDirty = true;
-      toast(t('sc.tpl_inserted'));
+      insertCode(ins);
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === SCRIPT_TPL_INSERT_KEY) applyInsert();
+    };
+    window.addEventListener('focus', applyInsert);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('focus', applyInsert);
+      window.removeEventListener('storage', onStorage);
+    };
   });
 
   function buildCurrentRuleItem(): ExtRule {
@@ -805,8 +858,11 @@
     dryRunResult ? buildSnapshotDiff(dryRunResult.respBefore, dryRunResult.respAfter) : null,
   );
 
+  let cleanupConsoleDrag: (() => void) | null = null;
+
   function startResize(ev: PointerEvent): void {
     ev.preventDefault();
+    cleanupConsoleDrag?.();
     const startX = ev.clientX;
     const startW = consoleWidth;
     resizing = true;
@@ -819,10 +875,23 @@
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       persistConsoleWidth(consoleWidth);
+      cleanupConsoleDrag = null;
+    };
+    cleanupConsoleDrag = () => {
+      resizing = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   }
+
+  $effect(() => {
+    return () => {
+      cleanupConsoleDrag?.();
+      cleanupConsoleDrag = null;
+    };
+  });
 
   function handleKeydown(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {

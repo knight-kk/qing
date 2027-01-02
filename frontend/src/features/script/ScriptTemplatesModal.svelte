@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Extension } from '@codemirror/state';
   import { t } from '../../lib/i18n.svelte';
   import { shellOpen } from '../../lib/shell';
@@ -129,7 +130,7 @@
     if (mode !== 'window' && !open) return;
     let cancelled = false;
     void createPythonIntellisense({
-      readOnly: !isMineEditable,
+      readOnly: untrack(() => !isMineEditable),
       getPhase: () => '',
       onDiagnostics: (stats) => {
         diagStats = stats;

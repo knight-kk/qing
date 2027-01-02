@@ -13,6 +13,7 @@
     addFolder,
     ancestors,
     base,
+    bindRuleIoShortcuts,
     deleteFolderSummary,
     deleteSelection,
     downloadRulesJson,
@@ -46,10 +47,11 @@
   interface Props {
     mode?: 'modal' | 'window';
     open?: boolean;
+    prefill?: Record<string, unknown> | null;
     onClose?: () => void;
   }
 
-  let { mode = 'modal', open = $bindable(false), onClose }: Props = $props();
+  let { mode = 'modal', open = $bindable(false), prefill = null, onClose }: Props = $props();
 
   const prefillSignal = defineSignal<Record<string, unknown> | null>(
     'qing.prefill',
@@ -140,6 +142,8 @@
     openCreateEditor('', val);
   }
 
+  let lastMirrorPrefillKey = '';
+
   $effect(() => {
     const active = mode === 'window' || open;
     if (!active) return;
@@ -149,9 +153,24 @@
     const unsub = prefillSignal.subscribe((payload) => {
       consumePrefill(payload);
     });
+    const offIo = bindRuleIoShortcuts(window, {
+      onImport: () => void handleImport(),
+      onExport: () => void handleExport(),
+    });
     return () => {
       unsub();
+      offIo();
     };
+  });
+
+  $effect(() => {
+    const active = mode === 'window' || open;
+    if (!active || !prefill) return;
+    const key = `${String(prefill.kind ?? '')}:${String(prefill.ts ?? '')}:${String(prefill.value ?? '')}`;
+    if (key === lastMirrorPrefillKey) return;
+    lastMirrorPrefillKey = key;
+    if (loaded) consumePrefill(prefill);
+    else void loadAll(!loaded).then(() => consumePrefill(prefill));
   });
 
   function handleEditorSaved(saved: MirrorRule): void {

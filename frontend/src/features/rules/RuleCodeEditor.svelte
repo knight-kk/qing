@@ -120,6 +120,14 @@
         }
         controller = ctrl;
         cmReady = true;
+        // Apply any prop updates that arrived while CM6 was dynamically loading.
+        const latestDoc = value;
+        if (ctrl.getDoc() !== latestDoc) ctrl.setDoc(latestDoc);
+        if (lang !== initLang) void ctrl.setLanguage(lang);
+        if (wordWrap !== initWrap) ctrl.setWordWrap(wordWrap);
+        if (readOnly !== initReadOnly) ctrl.setReadOnly(readOnly);
+        if (diffMode !== initDiff) ctrl.setDiffMode(diffMode);
+        if (extraExtensions !== initExtra) ctrl.setExtraExtensions(extraExtensions);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -133,34 +141,34 @@
 
   $effect(() => {
     const doc = value;
-    if (controller && controller.getDoc() !== doc) {
+    if (cmReady && controller && controller.getDoc() !== doc) {
       controller.setDoc(doc);
     }
   });
 
   $effect(() => {
     const nextLang = lang;
-    if (controller) void controller.setLanguage(nextLang);
+    if (cmReady && controller) void controller.setLanguage(nextLang);
   });
 
   $effect(() => {
     const wrap = wordWrap;
-    if (controller) controller.setWordWrap(wrap);
+    if (cmReady && controller) controller.setWordWrap(wrap);
   });
 
   $effect(() => {
     const ro = readOnly;
-    if (controller) controller.setReadOnly(ro);
+    if (cmReady && controller) controller.setReadOnly(ro);
   });
 
   $effect(() => {
     const diff = diffMode;
-    if (controller) controller.setDiffMode(diff);
+    if (cmReady && controller) controller.setDiffMode(diff);
   });
 
   $effect(() => {
     const ext = extraExtensions;
-    if (controller) controller.setExtraExtensions(ext);
+    if (cmReady && controller) controller.setExtraExtensions(ext);
   });
 
   $effect(() => {

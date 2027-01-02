@@ -56,6 +56,7 @@
   interface Props {
     open?: boolean;
     mode?: 'modal' | 'window';
+    prefill?: Record<string, unknown> | null;
     onClose?: () => void;
     onPopout?: () => void;
     onOpenEditor?: (id: string, item?: BreakpointItem | null) => void;
@@ -64,6 +65,7 @@
   let {
     open = $bindable(false),
     mode = 'modal',
+    prefill = null,
     onClose,
     onPopout,
     onOpenEditor,
@@ -163,16 +165,30 @@
     }
   }
 
+  let lastBpPrefillKey = '';
+
   $effect(() => {
     const active = mode === 'window' || open;
     if (!active) return;
     untrack(() => {
       void refreshFromCore().then((ok) => {
-        if (ok && mode === 'window') {
+        if (ok) {
           consumeNewAndPrefillSignals();
         }
       });
     });
+  });
+
+  $effect(() => {
+    const active = mode === 'window' || open;
+    if (!active || !prefill) return;
+    const key = `${String(prefill.kind ?? '')}:${String(prefill.ts ?? '')}:${String(prefill.value ?? '')}`;
+    if (key === lastBpPrefillKey) return;
+    lastBpPrefillKey = key;
+    const pre = parseBreakpointPrefill(JSON.stringify(prefill));
+    if (pre) {
+      openEditorFor('');
+    }
   });
 
   $effect(() => {
@@ -185,11 +201,14 @@
     const onStorage = (e: StorageEvent): void => {
       if (e.key === SYNC_KEY) {
         void refreshFromCore();
+      } else if (e.key === PREFILL_KEY || e.key === BP_NEW_KEY) {
+        consumeNewAndPrefillSignals();
       }
     };
     const onFocus = (): void => {
       if (mode === 'window') {
         void refreshFromCore();
+        consumeNewAndPrefillSignals();
       }
     };
     window.addEventListener('storage', onStorage);

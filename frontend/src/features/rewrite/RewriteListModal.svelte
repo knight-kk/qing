@@ -40,6 +40,7 @@
     type RuleDropRef,
   } from '../rules/rule-folder-tree';
   import {
+    bindRuleIoShortcuts,
     downloadRulesJson,
     pickJsonFile,
     readJsonFile,
@@ -94,7 +95,6 @@
   let selectedRuleIds = $state(new Set<string>());
   let selectedFolders = $state(new Set<string>());
   let touchedRuleIds = $state(new Set<string>());
-  let lastHandledPrefill: RewritePrefill | null = null;
 
   const trailingColumns = $derived<TrailingColumn[]>([
     { id: 'pattern', label: t('col.addr'), width: '42%' },
@@ -138,12 +138,25 @@
     }
   });
 
-  // Handle incoming qing.prefill payload cleanly once per object reference
+  let lastHandledPrefillKey = '';
+
+  $effect(() => {
+    const active = mode === 'window' || open;
+    if (!active) return;
+    return bindRuleIoShortcuts(window, {
+      onImport: () => void handleImport(),
+      onExport: () => void handleExport(),
+    });
+  });
+
+  // Handle incoming qing.prefill payload cleanly once per primitive identity key
   $effect(() => {
     const pf = prefill;
-    if (!pf || pf === lastHandledPrefill) return;
+    if (!pf) return;
     if (mode === 'modal' && !open) return;
-    lastHandledPrefill = pf;
+    const key = `${String(pf.ts ?? '')}:${String(pf.action ?? '')}:${String(pf.ruleId ?? pf.id ?? '')}:${String(pf.type ?? '')}:${String(pf.urlPattern ?? '')}`;
+    if (key === lastHandledPrefillKey) return;
+    lastHandledPrefillKey = key;
     const targetId = pf.ruleId || pf.id;
     if (pf.action === 'edit' && targetId) {
       const found = rules.find((r) => r.id === targetId);
@@ -210,6 +223,10 @@
         mutexLastKey: RW_MUTEX_LAST_KEY,
       });
     } else {
+      const fp = resolveRuleFolder(target, config.folders);
+      if (fp && config.mutexFolders.includes(fp)) {
+        mutexLastStore.rememberActive(RW_MUTEX_LAST_KEY, [fp], nextRules, accessors);
+      }
       target.enabled = false;
     }
     rules = nextRules;

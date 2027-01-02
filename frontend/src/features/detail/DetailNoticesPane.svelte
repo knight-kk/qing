@@ -57,18 +57,29 @@
       out.push({ id: `note-${i}`, level: 'info', source: 'Proxy', message: n });
     });
     (flow.scriptLogs || []).forEach((log: FlowScriptLog, i) => {
-      const lv = String(log.level || (log.error ? 'error' : 'info')).toLowerCase();
+      const lv = String(log.level || (log.error || log.action === 'error' ? 'error' : 'info')).toLowerCase();
       const level: 'error' | 'warn' | 'info' =
         lv === 'error' || lv === 'err' ? 'error' : lv === 'warn' || lv === 'warning' ? 'warn' : 'info';
-      const payload = log.data !== undefined ? JSON.stringify(log.data, null, 2) : log.error || '';
+      const lines = Array.isArray(log.logs) ? log.logs.filter((l) => typeof l === 'string' && l.length > 0) : [];
+      const joinedLogs = lines.join('\n');
+      const message = joinedLogs || log.message || log.msg || log.error || '';
+      const payload =
+        log.data !== undefined
+          ? JSON.stringify(log.data, null, 2)
+          : joinedLogs && log.error
+            ? log.error
+            : log.error && message !== log.error
+              ? log.error
+              : '';
+      const ruleId = log.ruleId || '';
       out.push({
         id: `scr-${i}`,
         level,
-        source: log.script || 'Script',
-        message: log.message || log.msg || log.error || '',
+        source: log.ruleName || log.script || 'Script',
+        message,
         payload,
         jumpTool: 'script',
-        jumpCtx: { script: log.script },
+        jumpCtx: ruleId ? { ruleId, scriptId: ruleId } : { script: log.script },
       });
     });
     return out;
@@ -123,11 +134,12 @@
                 </button>
               {/if}
               {#if it.jumpTool && onJumpTool}
+                {@const jumpLabel = it.jumpTool === 'script' ? t('al.open_script') : it.jumpTool}
                 <button
                   type="button"
                   class="dnp-mini"
-                  aria-label={it.jumpTool}
-                  data-tip={it.jumpTool}
+                  aria-label={jumpLabel}
+                  data-tip={jumpLabel}
                   onclick={() => onJumpTool?.(it.jumpTool!, it.jumpCtx)}
                 >
                   <Icon name="ic_action_locate" />

@@ -19,8 +19,13 @@ export interface FlowInterceptorHit {
 }
 
 export interface FlowScriptLogEntry {
+  ruleId?: string;
   ruleName?: string;
-  logs?: unknown[];
+  phase?: string;
+  action?: string;
+  durationMs?: number;
+  timeMs?: number;
+  logs?: string[];
   error?: string;
 }
 

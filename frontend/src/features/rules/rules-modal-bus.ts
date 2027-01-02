@@ -14,11 +14,6 @@
 // ============================================================
 import type { BreakpointItem, BreakpointPhase } from '../breakpoint/breakpoint-utils';
 import type { GatewayEntry } from '../gateway/gateway-api';
-
-export type TargetPickChoice =
-  | { mode: 'existing'; id: string }
-  | { mode: 'new' }
-  | { mode: 'cancel' };
 import type { MirrorRule } from '../mirror/mirror-api';
 import type {
   DynamicAssistContext,
@@ -28,6 +23,11 @@ import type {
   RewriteRule,
   RewriteType,
 } from '../rewrite/rewrite-types';
+
+export type TargetPickChoice =
+  | { mode: 'existing'; id: string }
+  | { mode: 'new' }
+  | { mode: 'cancel' };
 
 export interface RewriteListState {
   open: boolean;
@@ -74,6 +74,7 @@ export interface DynamicAssistState {
 
 export interface MirrorListState {
   open: boolean;
+  prefill: Record<string, unknown> | null;
 }
 
 export interface MirrorEditorState {
@@ -86,6 +87,7 @@ export interface MirrorEditorState {
 
 export interface GatewayListState {
   open: boolean;
+  prefill: Record<string, unknown> | null;
 }
 
 export interface GatewayEditorState {
@@ -108,6 +110,7 @@ export interface GatewayTargetPickState {
 
 export interface BreakpointListState {
   open: boolean;
+  prefill: Record<string, unknown> | null;
 }
 
 export interface BreakpointEditorState {
@@ -125,11 +128,13 @@ export interface BreakpointExecState {
 export interface ScriptListState {
   open: boolean;
   refreshKey: number;
+  prefill: Record<string, unknown> | null;
 }
 
 export interface ScriptEditorState {
   open: boolean;
   ruleId: string;
+  initialCode: string;
 }
 
 export interface ScriptTemplatesState {
@@ -193,7 +198,7 @@ const state: RulesModalBusSnapshot = {
     wildcard: true,
     bodyText: '',
   },
-  mirrorList: { open: false },
+  mirrorList: { open: false, prefill: null },
   mirrorEditor: {
     open: false,
     rule: null,
@@ -201,7 +206,7 @@ const state: RulesModalBusSnapshot = {
     defaultFolder: '',
     initialFilter: '',
   },
-  gatewayList: { open: false },
+  gatewayList: { open: false, prefill: null },
   gatewayEditor: {
     open: false,
     entry: null,
@@ -215,7 +220,7 @@ const state: RulesModalBusSnapshot = {
     folders: [],
     targetLabel: '',
   },
-  breakpointList: { open: false },
+  breakpointList: { open: false, prefill: null },
   breakpointEditor: {
     open: false,
     ruleId: '',
@@ -226,8 +231,8 @@ const state: RulesModalBusSnapshot = {
     open: false,
     phase: 'request',
   },
-  scriptList: { open: false, refreshKey: 0 },
-  scriptEditor: { open: false, ruleId: '' },
+  scriptList: { open: false, refreshKey: 0, prefill: null },
+  scriptEditor: { open: false, ruleId: '', initialCode: '' },
   scriptTemplates: { open: false },
   scriptEnv: { open: false },
 };
@@ -378,13 +383,13 @@ export function closeDynamicAssist(): void {
 
 // ---- Mirror ----
 
-export function openMirrorList(): void {
-  state.mirrorList = { open: true };
+export function openMirrorList(prefill?: Record<string, unknown> | null): void {
+  state.mirrorList = { open: true, prefill: prefill ?? null };
   emit();
 }
 
 export function closeMirrorList(): void {
-  state.mirrorList = { open: false };
+  state.mirrorList = { ...state.mirrorList, open: false };
   emit();
 }
 
@@ -411,13 +416,13 @@ export function closeMirrorEditor(): void {
 
 // ---- Gateway ----
 
-export function openGatewayList(): void {
-  state.gatewayList = { open: true };
+export function openGatewayList(prefill?: Record<string, unknown> | null): void {
+  state.gatewayList = { open: true, prefill: prefill ?? null };
   emit();
 }
 
 export function closeGatewayList(): void {
-  state.gatewayList = { open: false };
+  state.gatewayList = { ...state.gatewayList, open: false };
   emit();
 }
 
@@ -469,13 +474,13 @@ export function closeGatewayTargetPick(): void {
 
 // ---- Breakpoint ----
 
-export function openBreakpointList(): void {
-  state.breakpointList = { open: true };
+export function openBreakpointList(prefill?: Record<string, unknown> | null): void {
+  state.breakpointList = { open: true, prefill: prefill ?? null };
   emit();
 }
 
 export function closeBreakpointList(): void {
-  state.breakpointList = { open: false };
+  state.breakpointList = { ...state.breakpointList, open: false };
   emit();
 }
 
@@ -510,10 +515,11 @@ export function closeBreakpointExec(): void {
 
 // ---- Script ----
 
-export function openScriptList(): void {
+export function openScriptList(prefill?: Record<string, unknown> | null): void {
   state.scriptList = {
     open: true,
     refreshKey: state.scriptList.refreshKey + 1,
+    prefill: prefill ?? null,
   };
   emit();
 }
@@ -531,8 +537,8 @@ export function bumpScriptList(): void {
   emit();
 }
 
-export function openScriptEditor(ruleId = ''): void {
-  state.scriptEditor = { open: true, ruleId };
+export function openScriptEditor(ruleId = '', initialCode = ''): void {
+  state.scriptEditor = { open: true, ruleId, initialCode };
   emit();
 }
 
@@ -610,6 +616,7 @@ export function normalizeRewritePrefill(raw: Record<string, unknown>): RewritePr
     redirectTo: typeof raw.redirectTo === 'string' ? raw.redirectTo : undefined,
     redirectExclude: typeof raw.redirectExclude === 'string' ? raw.redirectExclude : undefined,
     preserveHost: typeof raw.preserveHost === 'boolean' ? raw.preserveHost : undefined,
+    ts: typeof raw.ts === 'number' ? raw.ts : undefined,
   };
 }
 
@@ -657,17 +664,17 @@ export function handleRulePrefill(raw: Record<string, unknown> | null | undefine
   }
 
   if (kind === 'mirror') {
-    openMirrorList();
+    openMirrorList(withTs);
     return true;
   }
 
   if (kind === 'gateway') {
-    openGatewayList();
+    openGatewayList(withTs);
     return true;
   }
 
   if (kind === 'breakpoint') {
-    openBreakpointList();
+    openBreakpointList(withTs);
     return true;
   }
 
@@ -679,7 +686,7 @@ export function handleRulePrefill(raw: Record<string, unknown> | null | undefine
           ? withTs.scriptId
           : '';
     if (ruleId) openScriptEditor(ruleId);
-    else openScriptList();
+    else openScriptList(withTs);
     return true;
   }
 

@@ -23,17 +23,23 @@
     onChange,
   }: Props = $props();
 
-  function toggleReq(checked: boolean): void {
+  function toggleReq(el: HTMLInputElement): void {
     if (disabled) return;
-    if (requireOne && !checked && !resp) return;
-    req = checked;
+    if (requireOne && !el.checked && !resp) {
+      el.checked = true;
+      return;
+    }
+    req = el.checked;
     onChange?.({ req, resp });
   }
 
-  function toggleResp(checked: boolean): void {
+  function toggleResp(el: HTMLInputElement): void {
     if (disabled) return;
-    if (requireOne && !checked && !req) return;
-    resp = checked;
+    if (requireOne && !el.checked && !req) {
+      el.checked = true;
+      return;
+    }
+    resp = el.checked;
     onChange?.({ req, resp });
   }
 </script>
@@ -44,7 +50,7 @@
       type="checkbox"
       checked={req}
       {disabled}
-      onchange={(e) => toggleReq((e.currentTarget as HTMLInputElement).checked)}
+      onchange={(e) => toggleReq(e.currentTarget as HTMLInputElement)}
     />
     <span>{reqLabel ?? t('sc.phase_req_short')}</span>
   </label>
@@ -53,7 +59,7 @@
       type="checkbox"
       checked={resp}
       {disabled}
-      onchange={(e) => toggleResp((e.currentTarget as HTMLInputElement).checked)}
+      onchange={(e) => toggleResp(e.currentTarget as HTMLInputElement)}
     />
     <span>{respLabel ?? t('sc.phase_resp_short')}</span>
   </label>

@@ -163,7 +163,7 @@
   let QuickBarModalComp = $state<AnyModalComp | null>(null);
   let RewriteDrawerComp = $state<AnyModalComp | null>(null);
   let rewriteDrawerRefreshKey = $state(0);
-  let newUiBeta = $state(true);
+  let newUiBeta = $state(false);
   let betaSaving = $state(false);
   let betaDirtyReload = $state(false);
 

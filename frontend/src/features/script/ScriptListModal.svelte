@@ -35,6 +35,7 @@
     type RuleDropRef,
   } from '../rules/rule-folder-tree';
   import {
+    bindRuleIoShortcuts,
     downloadRulesJson,
     extractImportedPayload,
     pickJsonFile,
@@ -42,6 +43,8 @@
   } from '../rules/rule-io';
   import {
     bumpScriptSync,
+    SCRIPT_ADD_KEY,
+    SCRIPT_BUMP_KEY,
     cleanupDeletedManagedFiles,
     copyScriptFile,
     defaultPythonScriptCode,
@@ -67,6 +70,7 @@
     open?: boolean;
     mode?: 'modal' | 'window';
     refreshKey?: number;
+    prefill?: Record<string, unknown> | null;
     testId?: string;
     onClose?: () => void;
     onPopout?: () => void;
@@ -79,6 +83,7 @@
     open = $bindable(false),
     mode = 'modal',
     refreshKey = 0,
+    prefill = null,
     testId = 'script-list-modal',
     onClose,
     onPopout,
@@ -158,6 +163,8 @@
     }
   }
 
+  let lastScriptPrefillKey = '';
+
   $effect(() => {
     const active = mode === 'window' || open;
     void refreshKey;
@@ -166,6 +173,31 @@
       void reloadList();
       void refreshEnv();
     });
+    const offIo = bindRuleIoShortcuts(window, {
+      onImport: () => void handleImport(),
+      onExport: () => void handleExport(),
+    });
+    const onStorage = (ev: StorageEvent): void => {
+      if (ev.key === SCRIPT_BUMP_KEY || ev.key === SCRIPT_ADD_KEY) {
+        void reloadList();
+        void refreshEnv();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      offIo();
+      window.removeEventListener('storage', onStorage);
+    };
+  });
+
+  $effect(() => {
+    const active = mode === 'window' || open;
+    if (!active || !prefill) return;
+    const hostVal = typeof prefill.value === 'string' ? prefill.value.trim() : '';
+    const key = `${String(prefill.kind ?? '')}:${String(prefill.ts ?? '')}:${hostVal}`;
+    if (key === lastScriptPrefillKey || !hostVal) return;
+    lastScriptPrefillKey = key;
+    searchQuery = hostVal;
   });
 
   async function persistScripts(
