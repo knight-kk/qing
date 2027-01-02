@@ -399,12 +399,38 @@
                 <dd class="wb-mono wb-tabular">{serverCert.notBefore || '?'} → {serverCert.notAfter}</dd>
               </div>
             {/if}
+            {#if serverCert.serialNumber}
+              <div class="dp-kv-row">
+                <dt>Serial</dt>
+                <dd class="wb-mono wb-break">{serverCert.serialNumber}</dd>
+              </div>
+            {/if}
+            {#if serverCert.dnsNames && serverCert.dnsNames.length > 0}
+              <div class="dp-kv-row">
+                <dt>SAN</dt>
+                <dd class="wb-mono wb-break">{serverCert.dnsNames.join(', ')}</dd>
+              </div>
+            {/if}
+            {#if serverCert.fingerprintSha1}
+              <div class="dp-kv-row">
+                <dt>SHA-1</dt>
+                <dd class="wb-mono wb-break">{serverCert.fingerprintSha1}</dd>
+              </div>
+            {/if}
             {#if serverCert.fingerprintSha256}
               <div class="dp-kv-row">
                 <dt>SHA-256</dt>
                 <dd class="wb-mono wb-break">{serverCert.fingerprintSha256}</dd>
               </div>
             {/if}
+          {/if}
+          {#if flow.tls.clientCert}
+            <div class="dp-kv-row">
+              <dt>Client Cert</dt>
+              <dd class="wb-mono wb-break">
+                {flow.tls.clientCert.commonName || flow.tls.clientCert.subject || flow.tls.clientCert.serialNumber || '-'}
+              </dd>
+            </div>
           {/if}
           {#if flow.tls.certWarning}
             <div class="dp-kv-row">
@@ -454,6 +480,8 @@
         <div><dt>{t('det.ip_loc')}</dt><dd>{ipLocation}</dd></div>
         {#if ipData.isp}<div><dt>{t('det.ip_isp')}</dt><dd>{ipData.isp}</dd></div>{/if}
         {#if ipData.org}<div><dt>{t('det.ip_org')}</dt><dd>{ipData.org}</dd></div>{/if}
+        {#if ipData.asn}<div><dt>ASN</dt><dd class="wb-mono wb-break">{ipData.asn}</dd></div>{/if}
+        {#if Array.isArray(ipData.ptr) && ipData.ptr.length > 0}<div><dt>PTR</dt><dd class="wb-mono wb-break">{ipData.ptr.join(', ')}</dd></div>{/if}
         {#if flow.serverPort}<div><dt>{t('det.ip_port')}</dt><dd class="wb-mono">{flow.serverPort}</dd></div>{/if}
       </dl>
     {/if}

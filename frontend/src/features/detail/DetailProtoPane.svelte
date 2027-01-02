@@ -70,7 +70,10 @@
     reflTarget = flow.host || '';
   });
 
+  let decodeSeq = 0;
+
   async function runProtoDecode(msgOverride?: string): Promise<void> {
+    const seq = ++decodeSeq;
     protoLoading = true;
     protoError = '';
     decodedJson = '';
@@ -83,6 +86,7 @@
         message: targetMsg || undefined,
         format: protoFormat,
       });
+      if (seq !== decodeSeq) return;
       if (res.error) {
         protoError = res.error;
       } else if (res.json) {
@@ -92,6 +96,7 @@
       }
       if (res.message && !selectedMessage) selectedMessage = res.message;
     } catch (err) {
+      if (seq !== decodeSeq) return;
       protoError = err instanceof Error ? err.message : String(err);
     }
 
@@ -99,6 +104,7 @@
     if (!decodedJson) {
       try {
         const bytesRes = await fetchBodyBytes(flow.id, side, { start: 0, end: 131071 });
+        if (seq !== decodeSeq) return;
         const raw = bytesRes.bytes;
         const unwrapped =
           protoFormat === 'grpc' || protoFormat === 'grpc-web' ? stripGrpcFrame(raw)?.payload ?? raw : raw;
@@ -107,7 +113,7 @@
         /* ignore fallback error */
       }
     }
-    protoLoading = false;
+    if (seq === decodeSeq) protoLoading = false;
   }
 
   $effect(() => {

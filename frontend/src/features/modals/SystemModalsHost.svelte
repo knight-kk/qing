@@ -173,8 +173,10 @@
     }
     if (action === 'releases') {
       if (ver) void ctrl.snoozeVersion(ver);
-      const url = data.htmlUrl || data.releasesUrl || QING_GITHUB_RELEASES_URL;
-      void openExternalUrl(url).catch(() => window.open(url, '_blank', 'noopener,noreferrer'));
+      const rawUrl = data.htmlUrl || data.releasesUrl || QING_GITHUB_RELEASES_URL;
+      const clean = String(rawUrl || '').trim();
+      if (!/^https?:\/\/\S+/i.test(clean)) return;
+      void openExternalUrl(clean).catch(() => window.open(clean, '_blank', 'noopener,noreferrer'));
       return;
     }
     if (ver) ctrl.markSessionSeen(ver);

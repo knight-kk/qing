@@ -254,14 +254,25 @@
 
     if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.key.toLowerCase() === 'a') {
       ev.preventDefault();
-      const cur = selectedIds ?? (selectedId ? new SvelteSet([selectedId]) : new SvelteSet<string>());
-      const inverted = new SvelteSet<string>();
-      for (const f of sortedCache) {
-        if (!cur.has(f.id)) inverted.add(f.id);
-      }
-      const primary = sortedCache.find((f) => inverted.has(f.id)) ?? null;
-      onSelectIdsChange?.(inverted, primary);
+      if (sortedCache.length === 0) return;
+      const anchorIdx = Math.max(0, sortedCache.findIndex((f) => f.id === (anchorId || selectedId)));
+      const curIdx = Math.max(0, sortedCache.findIndex((f) => f.id === selectedId));
+      const lo = Math.min(anchorIdx, curIdx);
+      const hi = Math.max(anchorIdx, curIdx);
+      const range = new SvelteSet<string>();
+      for (let i = lo; i <= hi; i++) range.add(sortedCache[i].id);
+      const primary = sortedCache[curIdx] ?? null;
+      onSelectIdsChange?.(range, primary);
       if (primary) onSelect(primary);
+      return;
+    }
+
+    if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey) {
+      if ((selectedIds?.size ?? 0) > 0 || selectedId) {
+        ev.preventDefault();
+        anchorId = '';
+        onSelectIdsChange?.(new Set(), null);
+      }
       return;
     }
 
@@ -294,8 +305,8 @@
     let nextIdx = -1;
     const pageStep = Math.max(1, Math.floor(viewportHeight / rowHeight) - 1);
 
-    if (ev.key === 'ArrowDown') nextIdx = Math.min(sortedCache.length - 1, curIdx + 1);
-    else if (ev.key === 'ArrowUp') nextIdx = Math.max(0, curIdx - 1);
+    if (ev.key === 'ArrowDown') nextIdx = ev.altKey ? sortedCache.length - 1 : Math.min(sortedCache.length - 1, curIdx + 1);
+    else if (ev.key === 'ArrowUp') nextIdx = ev.altKey ? 0 : Math.max(0, curIdx - 1);
     else if (ev.key === 'Home') nextIdx = 0;
     else if (ev.key === 'End') nextIdx = sortedCache.length - 1;
     else if (ev.key === 'PageDown') nextIdx = Math.min(sortedCache.length - 1, curIdx + pageStep);
@@ -304,8 +315,19 @@
     if (nextIdx >= 0) {
       ev.preventDefault();
       const targetFlow = sortedCache[nextIdx];
-      anchorId = targetFlow.id;
-      onSelectIdsChange?.(new Set([targetFlow.id]), targetFlow);
+      if (ev.shiftKey && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Home' || ev.key === 'End' || ev.key === 'PageDown' || ev.key === 'PageUp')) {
+        const effAnchor = anchorId || selectedId || targetFlow.id;
+        anchorId = effAnchor;
+        const aIdx = Math.max(0, sortedCache.findIndex((f) => f.id === effAnchor));
+        const lo = Math.min(aIdx, nextIdx);
+        const hi = Math.max(aIdx, nextIdx);
+        const range = new SvelteSet<string>();
+        for (let i = lo; i <= hi; i++) range.add(sortedCache[i].id);
+        onSelectIdsChange?.(range, targetFlow);
+      } else {
+        anchorId = targetFlow.id;
+        onSelectIdsChange?.(new Set([targetFlow.id]), targetFlow);
+      }
       onSelect(targetFlow);
       scrollIndexIntoView(nextIdx);
     }

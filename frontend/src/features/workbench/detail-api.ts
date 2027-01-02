@@ -44,6 +44,7 @@ export interface IpQueryResult {
   isp?: string;
   org?: string;
   asn?: string;
+  ptr?: string[];
   location?: string;
   error?: string;
   [key: string]: unknown;

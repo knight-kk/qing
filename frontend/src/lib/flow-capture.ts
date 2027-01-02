@@ -209,7 +209,10 @@ export function createFlowCaptureController(
 
   function isWindowHidden(): boolean {
     if (typeof document === 'undefined') return false;
-    return Boolean(document.hidden);
+    const winHidden =
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { __qingWinHidden?: boolean }).__qingWinHidden);
+    return Boolean(document.hidden || winHidden);
   }
 
   function emit(): void {

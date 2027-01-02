@@ -10,6 +10,7 @@
   // - Conflict resolution sub-modal (#dtConflictDlg)
   // ============================================================
   import './modals.css';
+  import { onDestroy } from 'svelte';
   import { ApiError } from '../../lib/api/http';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
@@ -193,6 +194,8 @@
     }
     warmAttempts = 0;
   }
+
+  onDestroy(stopStreams);
 
   function buildSelectionSummary(cfgCount: number, capCount: number, otherCount: number): string[] {
     const parts: string[] = [];

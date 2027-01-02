@@ -37,6 +37,7 @@
     type MenuActionDispatcher,
     type MenuRuleKind,
     type MenuStateSnapshot,
+    type RecentFileEntry,
   } from '../../features/shell/menu-actions';
   import { getShortcutRegistry } from '../../features/shell/shortcuts';
   import {
@@ -308,6 +309,28 @@
     sysproxyConfig?.port || (Number(status.listenAddr.split(':')[1]) || 9000),
   );
 
+  const RECENT_FILES_KEY = 'qing.recent.files';
+
+  function loadRecentFiles(): RecentFileEntry[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RECENT_FILES_KEY) || '[]') as unknown;
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((it): it is { path: string; name?: string; abs?: boolean } =>
+          Boolean(it && typeof it === 'object' && typeof (it as { path?: unknown }).path === 'string'),
+        )
+        .map((it) => ({
+          path: it.path,
+          name: it.name || it.path.split(/[\\/]/).pop() || it.path,
+          abs: it.abs ?? /^([a-zA-Z]:[\\/]|\/)/.test(it.path),
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  let recentFiles = $state<RecentFileEntry[]>(loadRecentFiles());
+
   let menuState = $derived<MenuStateSnapshot>({
     sidebarOpen: true,
     layout: 'horizontal',
@@ -322,7 +345,7 @@
     sysProxyLoopback: Boolean(sysproxyConfig?.sysProxyLoopback),
     dnsCacheEnabled: sysproxyConfig?.dnsCacheEnabled !== false,
     sslEnabled: status.sslEnabled,
-    recentFiles: [],
+    recentFiles,
     ruleEnabled: {
       mirror: toolStates.mirror,
       gateway: toolStates.gateway,
@@ -380,9 +403,69 @@
     openCommandPalette: () => {
       cmdPaletteOpen = true;
     },
+    newRequest: () => {
+      if (activeView !== 'workbench') selectView('workbench');
+      captureWsRef?.openNewRequest();
+    },
     openFile: () => {
       if (activeView !== 'workbench') selectView('workbench');
       captureWsRef?.triggerImportFile();
+    },
+    openRecent: (path) => {
+      const target = String(path || '').trim();
+      if (!target || target.startsWith('__')) return;
+      if (activeView !== 'workbench') selectView('workbench');
+      externalOpenPaths = [target];
+      recentFiles = loadRecentFiles();
+    },
+    openClipboard: async () => {
+      if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+        toast(t('clip.unsupported'));
+        return;
+      }
+      let raw = '';
+      try {
+        raw = (await navigator.clipboard.readText()).trim();
+      } catch {
+        toast(t('clip.read_fail'));
+        return;
+      }
+      if (!raw) {
+        toast(t('clip.empty'));
+        return;
+      }
+      if (activeView !== 'workbench') selectView('workbench');
+      if (raw.startsWith('{') || raw.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          let ext = '';
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            if ((parsed as { log?: { entries?: unknown } }).log && Array.isArray((parsed as { log: { entries: unknown[] } }).log.entries)) {
+              ext = 'har';
+            } else if (Array.isArray(parsed.sessions)) {
+              ext = 'chlsj';
+            } else if (parsed.format === 'qing.flow/1' || (parsed.id && parsed.method && parsed.url)) {
+              ext = 'flow';
+            }
+          } else if (Array.isArray(parsed)) {
+            ext = 'chlsj';
+          }
+          if (ext) {
+            const file = new File([raw], `${t('clip.import_name')}.${ext}`, {
+              type: 'application/json',
+            });
+            captureWsRef?.importFiles([file]);
+            return;
+          }
+        } catch {
+          /* fall through to HTTP text detection */
+        }
+      }
+      if (/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|CONNECT|TRACE)\s+\S+/i.test(raw)) {
+        captureWsRef?.openNewRequest();
+        return;
+      }
+      toast(t('clip.unrecognized'));
     },
     openExportData: () => openDataTransferModal('export'),
     openImportData: () => openDataTransferModal('import'),
@@ -529,9 +612,23 @@
       if (target === 'android') openAndroidCertModal();
       else if (target === 'ios') openCertModal({ tab: 'mobile', focus: 'ios' });
       else if (target === 'firefox') openCertModal({ tab: 'local', focus: 'firefox' });
+      else if (target === 'java') openCertModal({ tab: 'mobile', focus: 'java' });
       else openCertModal({ tab: 'local', reason: 'manual' });
     },
     exportCert: () => openCertModal({ tab: 'detail', reason: 'manual' }),
+    openDocs: async () => {
+      try {
+        const res = await postJSON<{ ok?: boolean; available?: boolean; reason?: string; error?: string }>(
+          '/api/apppath?what=docs',
+          {},
+        );
+        if (!res?.ok || !res.available) {
+          toast(res?.reason || res?.error || t('help.docs_open_fail'));
+        }
+      } catch (err) {
+        toastError(t('help.docs_open_fail'), err);
+      }
+    },
     openFeedback: () => {
       xwinSignals.settingsGoto.set('about');
       openWindowSafe('openSettingsWindow', 'feedback');
@@ -558,6 +655,8 @@
           upstreamStatus: lastUpstreamStatus,
           onToggleMaster: (tItem) => handleToolToggle(tItem),
           onOpenWindow: (tItem) => handleToolClick(tItem),
+          onOpenSSLAutoBypass: () => openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass'),
+          onOpenSettings: (goto) => menuDispatcher.openSettings?.(goto),
           onRefreshStates: () => {
             void loadInitialTools();
             void loadInitialStatus();
@@ -581,6 +680,8 @@
         upstreamStatus: lastUpstreamStatus,
         onToggleMaster: (tItem) => handleToolToggle(tItem),
         onOpenWindow: (tItem) => handleToolClick(tItem),
+        onOpenSSLAutoBypass: () => openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass'),
+        onOpenSettings: (goto) => menuDispatcher.openSettings?.(goto),
         onRefreshStates: () => {
           void loadInitialTools();
           void loadInitialStatus();
@@ -1101,6 +1202,10 @@
         },
       );
     };
+    const onStorageRecent = (ev: StorageEvent) => {
+      if (ev.key === RECENT_FILES_KEY) recentFiles = loadRecentFiles();
+    };
+    window.addEventListener('storage', onStorageRecent);
     window.addEventListener('keydown', onKeydown);
     triggerStartupUpdateCheck();
 
@@ -1121,6 +1226,7 @@
       healthMon.stop();
       detailPrefetcher.cancelAll();
       configHub.dispose();
+      window.removeEventListener('storage', onStorageRecent);
       window.removeEventListener('keydown', onKeydown);
     };
   });
@@ -1402,7 +1508,7 @@
               }}
               onConfigChanged={(ev) => {
                 if (ev && typeof ev === 'object') {
-                  configHub.emitConfigChange(ev as { domain: string; rev?: number }, true);
+                  configHub.emitConfigChange(ev as { domain: string; rev?: number }, false);
                 }
               }}
               onLocalMetaPatch={(ids, patch) => captureCtrl.applyLocalMetaPatch(ids, patch)}

@@ -14,6 +14,7 @@
   // - Drag-to-resize handles (right edge, bottom edge, SE corner; dblclick resets)
   // - Safe segmented find highlight rendering (zero {@html})
   // ============================================================
+  import { onDestroy } from 'svelte';
   import { t } from '../i18n.svelte';
   import { copyText } from './clipboard';
   import Icon from './Icon.svelte';
@@ -387,8 +388,15 @@
     }
   }
 
+  let cleanupResize: (() => void) | null = null;
+
+  onDestroy(() => {
+    cleanupResize?.();
+  });
+
   function startResize(axis: 'w' | 'h' | 'se', ev: PointerEvent): void {
     ev.preventDefault();
+    cleanupResize?.();
     const target = ev.currentTarget as HTMLElement | null;
     const shell = target?.closest<HTMLElement>('.qm-modal-shell');
     const rect = shell?.getBoundingClientRect();
@@ -416,7 +424,9 @@
       dragState = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      cleanupResize = null;
     };
+    cleanupResize = onUp;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   }

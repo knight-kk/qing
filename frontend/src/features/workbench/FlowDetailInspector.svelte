@@ -99,19 +99,37 @@
     onJumpTool,
   }: Props = $props();
 
-  // ---- Lazy Heavy Viewer Loaders (memoized so {#await} never remounts viewers) ----
+  // ---- Lazy Heavy Viewer Loaders (memoized so {#await} never remounts viewers; clear on failure) ----
   let jsonTreePromise: Promise<typeof import('../detail/DetailJsonTree.svelte').default> | null = null;
   let hexViewerPromise: Promise<typeof import('../detail/DetailHexViewer.svelte').default> | null = null;
   let previewPanePromise: Promise<typeof import('../detail/DetailPreviewPane.svelte').default> | null = null;
   let protoPanePromise: Promise<typeof import('../detail/DetailProtoPane.svelte').default> | null = null;
   let streamPanePromise: Promise<typeof import('../detail/DetailStreamPane.svelte').default> | null = null;
   let diffBarPromise: Promise<typeof import('../detail/DetailDiffBar.svelte').default> | null = null;
-  const loadJsonTree = () => (jsonTreePromise ??= import('../detail/DetailJsonTree.svelte').then((m) => m.default));
-  const loadHexViewer = () => (hexViewerPromise ??= import('../detail/DetailHexViewer.svelte').then((m) => m.default));
-  const loadPreviewPane = () => (previewPanePromise ??= import('../detail/DetailPreviewPane.svelte').then((m) => m.default));
-  const loadProtoPane = () => (protoPanePromise ??= import('../detail/DetailProtoPane.svelte').then((m) => m.default));
-  const loadStreamPane = () => (streamPanePromise ??= import('../detail/DetailStreamPane.svelte').then((m) => m.default));
-  const loadDiffBar = () => (diffBarPromise ??= import('../detail/DetailDiffBar.svelte').then((m) => m.default));
+  const loadJsonTree = () =>
+    (jsonTreePromise ??= import('../detail/DetailJsonTree.svelte')
+      .then((m) => m.default)
+      .catch((err) => { jsonTreePromise = null; throw err; }));
+  const loadHexViewer = () =>
+    (hexViewerPromise ??= import('../detail/DetailHexViewer.svelte')
+      .then((m) => m.default)
+      .catch((err) => { hexViewerPromise = null; throw err; }));
+  const loadPreviewPane = () =>
+    (previewPanePromise ??= import('../detail/DetailPreviewPane.svelte')
+      .then((m) => m.default)
+      .catch((err) => { previewPanePromise = null; throw err; }));
+  const loadProtoPane = () =>
+    (protoPanePromise ??= import('../detail/DetailProtoPane.svelte')
+      .then((m) => m.default)
+      .catch((err) => { protoPanePromise = null; throw err; }));
+  const loadStreamPane = () =>
+    (streamPanePromise ??= import('../detail/DetailStreamPane.svelte')
+      .then((m) => m.default)
+      .catch((err) => { streamPanePromise = null; throw err; }));
+  const loadDiffBar = () =>
+    (diffBarPromise ??= import('../detail/DetailDiffBar.svelte')
+      .then((m) => m.default)
+      .catch((err) => { diffBarPromise = null; throw err; }));
 
   // ---- Storage helpers ----
   function loadInitialHeight(): number {
@@ -638,7 +656,7 @@
       win.openTool('detail', { flowId: effectiveFlow.id });
       return;
     }
-    const opened = window.open(`/detail?id=${encodeURIComponent(effectiveFlow.id)}`, '_blank');
+    const opened = window.open(`/detail?id=${encodeURIComponent(effectiveFlow.id)}`, '_blank', 'noopener');
     if (!opened) {
       toast(t('detail.window_unsupported'));
     }

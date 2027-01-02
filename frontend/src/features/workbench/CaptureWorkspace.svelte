@@ -265,6 +265,7 @@
   let replayOpen = $state(false);
   let editResendOpen = $state(false);
   let editResendFlow = $state<FlowSummary | null>(null);
+  let editResendBlank = $state(false);
   let autoHighlightOpen = $state(false);
   let mergeHarOpen = $state(false);
   let mergeHarInitialKey = $state('');
@@ -517,12 +518,13 @@
     replayOpen = true;
   }
 
-  async function openEditResendModal(flow: FlowSummary): Promise<void> {
+  async function openEditResendModal(flow: FlowSummary | null, blank = false): Promise<void> {
     if (!EditResendModalComp) {
       const mod = await import('../capture/EditResendModal.svelte');
       EditResendModalComp = mod.default;
     }
     editResendFlow = flow;
+    editResendBlank = blank;
     editResendOpen = true;
   }
 
@@ -691,9 +693,12 @@
 
     if (typeof BroadcastChannel !== 'undefined') {
       try {
-        broadcastChan = new BroadcastChannel('qing-config');
+        broadcastChan = new BroadcastChannel('qing.config.stream');
         broadcastChan.onmessage = (ev: MessageEvent) => {
-          onConfigChanged?.(ev.data);
+          const data = ev.data as { kind?: string; payload?: unknown } | null;
+          if (data?.kind === 'main_alive' || data?.kind === 'ping_main') return;
+          const payload = data?.kind === 'cfg' && data.payload ? data.payload : ev.data;
+          onConfigChanged?.(payload);
           void refreshAutoHighlight();
         };
       } catch {
@@ -1285,6 +1290,15 @@
     openImportFilePicker((tab) => addOrFocusFileTab(tab));
   }
 
+  export function importFiles(files: File[]): void {
+    if (files.length === 0) return;
+    void importDroppedFiles(files, (tab) => addOrFocusFileTab(tab));
+  }
+
+  export function openNewRequest(): void {
+    void openEditResendModal(null, true);
+  }
+
   export function closeCurrentTab(): void {
     closeDynamicTab(activeTabKey);
   }
@@ -1596,7 +1610,7 @@
   {/if}
 
   {#if EditResendModalComp}
-    <EditResendModalComp bind:open={editResendOpen} flow={editResendFlow} />
+    <EditResendModalComp bind:open={editResendOpen} flow={editResendFlow} blank={editResendBlank} />
   {/if}
 
   {#if AutoHighlightModalComp}

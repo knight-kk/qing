@@ -538,6 +538,7 @@
           <button
             type="button"
             class="sm-btn"
+            class:is-highlight={focusTarget === 'java'}
             disabled={javaBusy}
             data-testid="cert-install-java-btn"
             onclick={() => void handleInstallJava()}

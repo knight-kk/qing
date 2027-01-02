@@ -453,6 +453,7 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
   let mcpClients = 0;
   let sysproxyDrift = false;
   let sysproxyExternal = false;
+  let sysproxyServer = '';
 
   const emit = (): void => {
     const meta: Partial<Record<ToolId, ToolRichBadgeMeta>> = {
@@ -488,7 +489,7 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
       sysproxy: {
         alert: sysproxyDrift || sysproxyExternal ? 'warning' : undefined,
         tip: sysproxyExternal
-          ? t('cap.sysproxy_external_hint', { addr: '' })
+          ? t('cap.sysproxy_external_hint', { addr: sysproxyServer })
           : undefined,
       },
     };
@@ -603,6 +604,7 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
       opts.onSysproxyConfig?.(cfg);
       sysproxyDrift = Boolean(cfg.systemProxyDrift);
       sysproxyExternal = Boolean(cfg.systemProxyExternal);
+      sysproxyServer = String(cfg.systemProxyServer || '');
       const up = cfg.upstreamStatus;
       if (!cfg.upstreamProxyEnabled) {
         upstreamStatus = 'disabled';

@@ -6,7 +6,7 @@
 // ============================================================
 
 export type CertModalTab = 'local' | 'mobile' | 'detail';
-export type CertModalFocus = 'ios' | 'firefox';
+export type CertModalFocus = 'ios' | 'firefox' | 'java';
 
 export interface CertModalOptions {
   tab?: CertModalTab;

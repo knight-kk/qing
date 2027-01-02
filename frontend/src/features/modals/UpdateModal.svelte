@@ -7,6 +7,7 @@
   // - Remind-later / Skip-version / Open Releases / Download flow
   // ============================================================
   import './modals.css';
+  import { onDestroy } from 'svelte';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import ModalShell from '../../lib/ui/ModalShell.svelte';
@@ -167,6 +168,8 @@
       pollTimer = null;
     }
   }
+
+  onDestroy(stopPoll);
 
   function startPoll(): void {
     stopPoll();

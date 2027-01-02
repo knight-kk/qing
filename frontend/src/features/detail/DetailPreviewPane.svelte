@@ -142,6 +142,9 @@
     }
 
     const ctrl = new AbortController();
+    let createdUrl = '';
+    mediaBlob = null;
+    mediaBlobUrl = '';
     mediaLoading = true;
     mediaError = '';
     void fetchBodyBlob(flow.id, side, { decoded: kind !== 'image' && kind !== 'font', signal: ctrl.signal })
@@ -153,8 +156,10 @@
           return;
         }
         const typedBlob = contentType ? new Blob([blob], { type: contentType.split(';')[0].trim() }) : blob;
+        createdUrl = URL.createObjectURL(typedBlob);
         mediaBlob = typedBlob;
-        mediaBlobUrl = URL.createObjectURL(typedBlob);
+        mediaBlobUrl = createdUrl;
+        mediaError = '';
         mediaLoading = false;
       })
       .catch((err) => {
@@ -164,7 +169,7 @@
       });
     return () => {
       ctrl.abort();
-      if (mediaBlobUrl) URL.revokeObjectURL(mediaBlobUrl);
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   });
 
@@ -174,18 +179,29 @@
       fontLoadedName = '';
       return;
     }
+    let cancelled = false;
+    let addedFace: FontFace | null = null;
     const family = `QingPreviewFont_${flow.id.replace(/[^a-zA-Z0-9]/g, '')}`;
     fontError = '';
     const face = new FontFace(family, `url(${mediaBlobUrl})`);
     void face
       .load()
       .then((loaded) => {
+        if (cancelled) return;
+        addedFace = loaded;
         document.fonts.add(loaded);
         fontLoadedName = family;
       })
       .catch(() => {
+        if (cancelled) return;
         fontError = t('dp.font_bad_fmt');
       });
+    return () => {
+      cancelled = true;
+      if (addedFace) {
+        document.fonts.delete(addedFace);
+      }
+    };
   });
 
   function resetImageView(): void {
