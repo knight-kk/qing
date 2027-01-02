@@ -236,25 +236,10 @@ type Listener = (snap: RulesModalBusSnapshot) => void;
 const listeners = new Set<Listener>();
 
 function snapshot(): RulesModalBusSnapshot {
-  return {
-    rewriteList: { ...state.rewriteList },
-    rewritePicker: { ...state.rewritePicker },
-    rewriteEditor: { ...state.rewriteEditor },
-    modifyAssist: { ...state.modifyAssist },
-    dynamicAssist: { ...state.dynamicAssist },
-    mirrorList: { ...state.mirrorList },
-    mirrorEditor: { ...state.mirrorEditor },
-    gatewayList: { ...state.gatewayList },
-    gatewayEditor: { ...state.gatewayEditor },
-    gatewayTargetPick: { ...state.gatewayTargetPick },
-    breakpointList: { ...state.breakpointList },
-    breakpointEditor: { ...state.breakpointEditor },
-    breakpointExec: { ...state.breakpointExec },
-    scriptList: { ...state.scriptList },
-    scriptEditor: { ...state.scriptEditor },
-    scriptTemplates: { ...state.scriptTemplates },
-    scriptEnv: { ...state.scriptEnv },
-  };
+  // Each mutator replaces its own slice object; shallow-copying only the top-level
+  // container preserves exact identity on unchanged slices so sibling modal updates
+  // never re-trigger unrelated editor init effects.
+  return { ...state };
 }
 
 function emit(): void {
