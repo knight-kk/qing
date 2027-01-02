@@ -97,13 +97,14 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./src/entries/main/main.html', import.meta.url)),
         qr: fileURLToPath(new URL('./src/entries/qr/qr.html', import.meta.url)),
+        rules: fileURLToPath(new URL('./src/entries/rules/rules.html', import.meta.url)),
       },
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           const langMatch = id.match(/node_modules\/@codemirror\/lang-([a-z0-9-]+)\//);
           if (langMatch) return `cm-lang-${langMatch[1]}`;
-          const lezerLangMatch = id.match(/node_modules\/@lezer\/(json|html|xml|javascript|css|yaml)\//);
+          const lezerLangMatch = id.match(/node_modules\/@lezer\/(json|html|xml|javascript|css|yaml|python)\//);
           if (lezerLangMatch) return `cm-lang-${lezerLangMatch[1]}`;
           if (
             id.includes('node_modules/@codemirror/') ||
