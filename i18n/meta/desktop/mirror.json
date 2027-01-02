@@ -1,0 +1,6 @@
+{
+  "desktop.mirror.cert_cn_locked": {
+    "desc": "镜像规则证书 CN 锁定提示",
+    "dynamic": true
+  }
+}

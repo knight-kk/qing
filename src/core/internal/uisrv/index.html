@@ -1944,6 +1944,22 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
             </div>
           </div>
 
+          <div class="set-group" data-setgroup="新版工作台 (Beta)" data-i18n-setgroup="settings.appearance.new_ui_beta.group">
+            <h3 class="set-group-title" data-i18n="settings.appearance.new_ui_beta.group">新版工作台 (Beta)</h3>
+            <div class="set-card">
+              <label class="set-item set-item-click" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ui_star_fill"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="settings.appearance.new_ui_beta.title">体验新版工作台 (Beta)</div>
+                  <div class="set-item-desc" data-i18n="settings.appearance.new_ui_beta.desc">开启后，主界面与已迁移的规则子窗口将优先使用新版界面，刷新或重新打开窗口生效（环境变量 QING_NEW_UI 优先级更高）</div>
+                </div>
+                <div class="set-item-ctrl">
+                  <span class="switch"><input type="checkbox" id="setNewUiBeta"><span class="slider"></span></span>
+                </div>
+              </label>
+            </div>
+          </div>
+
           <!-- 暂时回退老鹰图标，隐藏灵鹿图标底色自定义入口 -->
           <div class="set-group" data-setgroup="应用图标" data-i18n-setgroup="settings.icon.group_title" hidden>
             <h3 class="set-group-title" data-i18n="settings.icon.group_title">应用图标</h3>

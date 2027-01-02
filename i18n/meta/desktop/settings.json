@@ -8,6 +8,25 @@
   "desktop.settings.appearance.language.title": {
     "legacy": true
   },
+  "desktop.settings.appearance.new_ui_beta.desc": {
+    "desc": "设置-外观页体验新版工作台 Beta 开关说明"
+  },
+  "desktop.settings.appearance.new_ui_beta.group": {
+    "desc": "设置-外观页新版工作台 Beta 分组标题"
+  },
+  "desktop.settings.appearance.new_ui_beta.off_toast": {
+    "desc": "关闭新版工作台 Beta 后的提示"
+  },
+  "desktop.settings.appearance.new_ui_beta.on_toast": {
+    "desc": "开启新版工作台 Beta 后的提示"
+  },
+  "desktop.settings.appearance.new_ui_beta.reload": {
+    "desc": "切换新版工作台 Beta 后的重新加载按钮文案",
+    "dynamic": true
+  },
+  "desktop.settings.appearance.new_ui_beta.title": {
+    "desc": "设置-外观页体验新版工作台 Beta 开关标题"
+  },
   "desktop.settings.appearance.title": {
     "legacy": true
   },

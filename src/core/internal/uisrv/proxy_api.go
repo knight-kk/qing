@@ -352,6 +352,9 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		if !has("incognito") {
 			in.Incognito = a.cfg.Incognito
 		}
+		if !has("newUiBeta") {
+			in.NewUIBeta = a.cfg.NewUIBeta
+		}
 		if !has("upstreamProxy") {
 			in.UpstreamProxy = a.cfg.UpstreamProxy
 		}
@@ -865,6 +868,9 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 			a.srv.SetIncognito(in.Incognito)
 		}
 		a.saveConfig() // 持久化，重启后自动恢复
+		if prev.NewUIBeta != in.NewUIBeta {
+			a.broadcastConfigChanged("config")
+		}
 		if upChanged {
 			a.broadcastConfigChanged("upstream")
 		} else if proxyRuntimeConfigChanged(prev, in) {

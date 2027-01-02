@@ -67,22 +67,45 @@ type newUIEntry struct {
 // newUIRoutes 是路由登记表（GLOSSARY：路由登记表）。
 //
 // 除主窗 "/"（别名 main，指向 app/main.html）外，登记的路由必须是壳能力契约包
-// shellapi.Specs 的 25 路独立窗口表内的基路由，由 TestNewUIRoutes_MembershipPin 钉住；
+// shellapi.Specs 独立窗口表内的基路由，由 TestNewUIRoutes_MembershipPin 钉住；
 // 不要照抄 childlibs 的子窗裁剪表——那张表漏了 /upstream。
-// 当前登记 "/" 与 /qr，均未切换（默认仍走旧前端）。
+// 当前登记 "/"、/qr 以及 13 路 M2 规则子窗口（均指向 app/rules.html），均未切换（默认仍走旧前端）。
 var newUIRoutes = map[string]newUIEntry{
-	"/":   {entry: "app/main.html", alias: "main"},
-	"/qr": {entry: "app/qr.html"},
+	"/":            {entry: "app/main.html", alias: "main"},
+	"/qr":          {entry: "app/qr.html"},
+	"/rewrite":     {entry: "app/rules.html"},
+	"/rewriteedit": {entry: "app/rules.html"},
+	"/modassist":   {entry: "app/rules.html"},
+	"/dynassist":   {entry: "app/rules.html"},
+	"/mirror":      {entry: "app/rules.html"},
+	"/gateway":     {entry: "app/rules.html"},
+	"/breakpoint":  {entry: "app/rules.html"},
+	"/bpedit":      {entry: "app/rules.html"},
+	"/bpexec":      {entry: "app/rules.html"},
+	"/bpresp":      {entry: "app/rules.html"},
+	"/script":      {entry: "app/rules.html"},
+	"/scriptedit":  {entry: "app/rules.html"},
+	"/scripttpl":   {entry: "app/rules.html"},
 }
 
 // newUIEnv 是运行期开关的环境变量名（语义见文件头表格）。
 const newUIEnv = "QING_NEW_UI"
 
-// newUIActive 报告 route 本次是否应由新前端响应。
+// newUIActive 报告 route 在未启用 Beta 开关时是否应由新前端响应。
+func newUIActive(route string) bool {
+	return newUIActiveForBeta(route, false)
+}
+
+// newUIActiveForBeta 报告 route 本次是否应由新前端响应。
+// 优先级：
+//  1. 非空 QING_NEW_UI 环境变量始终优先（否定值强制旧前端，all 或路由列表强制新前端）；
+//  2. QING_NEW_UI 为空时，若 betaEnabled==true，全部已登记路由走新前端；
+//  3. 否则回落到 entry.switched。
+//
 // 每请求读环境变量（与 childLibsEnabled / uiDiskEnabled 同风格），
 // 单测才能用 t.Setenv 按用例切开关。route 取 r.URL.Path（只看路径，
 // 查询串原样留给浏览器，多实例 ?id= 不受影响）。
-func newUIActive(route string) bool {
+func newUIActiveForBeta(route string, betaEnabled bool) bool {
 	entry, ok := newUIRoutes[route]
 	if !ok {
 		return false // 未迁移路由永远走旧前端
@@ -90,7 +113,10 @@ func newUIActive(route string) bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv(newUIEnv)))
 	switch v {
 	case "":
-		return entry.switched // 未设置：只有已切换的已迁移路由
+		if betaEnabled {
+			return true
+		}
+		return entry.switched // 未设置且未开 Beta：只有已切换的已迁移路由
 	case "0", "false", "off", "no", "disable", "disabled":
 		return false // 否定值：全部旧前端（一键切回）
 	case "all":
@@ -126,7 +152,10 @@ func (a *Server) serveNewUI(w http.ResponseWriter, r *http.Request, route string
 	if a.dist == nil {
 		return false
 	}
-	if !newUIActive(route) {
+	a.cfgMu.Lock()
+	betaEnabled := a.cfg.NewUIBeta
+	a.cfgMu.Unlock()
+	if !newUIActiveForBeta(route, betaEnabled) {
 		return false
 	}
 	entry, ok := newUIRoutes[route]

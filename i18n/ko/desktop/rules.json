@@ -1,0 +1,15 @@
+{
+  "desktop.rules.ai_indep.strip": "AI 독립 규칙: {count}개 활성 (클릭하여 관리)",
+  "desktop.rules.beta.back_legacy": "기존 UI로 돌아가기",
+  "desktop.rules.beta.badge": "Beta",
+  "desktop.rules.mutex.badge": "상호 배타",
+  "desktop.rules.mutex.hint": "상호 배타 폴더에서는 최대 하나의 규칙만 활성화할 수 있습니다",
+  "desktop.rules.mutex.set_mutex": "상호 배타 폴더로 설정",
+  "desktop.rules.mutex.unset_mutex": "상호 배타 폴더 해제",
+  "desktop.rules.toolbar.export": "내보내기",
+  "desktop.rules.toolbar.help": "도움말",
+  "desktop.rules.toolbar.import": "가져오기",
+  "desktop.rules.toolbar.new": "새로 만들기",
+  "desktop.rules.toolbar.new_folder": "새 폴더",
+  "desktop.rules.toolbar.search_ph": "규칙 검색…"
+}

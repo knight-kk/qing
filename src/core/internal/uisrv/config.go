@@ -69,6 +69,12 @@ type Config struct {
 	// 布尔字段不能加 omitempty，否则显式 false 会被省略、前端无法区分「关」与「缺省」。
 	Incognito bool `json:"incognito"`
 
+	// NewUIBeta 新版工作台 Beta 开关。
+	// 未设置 QING_NEW_UI 环境变量时，开启后全部已登记的新前端路由优先走新版界面；
+	// QING_NEW_UI 非空时始终以环境变量为准，且入口产物缺失时一律回退旧前端。
+	// 布尔字段不能加 omitempty，否则显式 false 会被省略、前端无法区分「关」与「缺省」。
+	NewUIBeta bool `json:"newUiBeta"`
+
 	// UpstreamProxy 上游代理（FUNC-7）：空=直连；形如 http://127.0.0.1:8080
 	UpstreamProxy string `json:"upstreamProxy,omitempty"`
 
@@ -900,6 +906,7 @@ func (a *Server) loadConfig() {
 		// 必须和 capturing / autoDebug 一样走「显式出现过才覆盖」——
 		// 否则缺省配置会被零值 false 冲掉，而显式的 false 又无法与缺省区分。
 		_, a.incognitoExplicit = probe["incognito"]
+		_, a.newUIBetaExplicit = probe["newUiBeta"]
 		// ：补 7 个此前只落盘不回读的字段。
 		_, a.breakpointTimeoutExplicit = probe["breakpointTimeoutSec"]
 		_, a.uiLogsExplicit = probe["uiLogs"]
@@ -1129,6 +1136,9 @@ func (a *Server) loadConfig() {
 	// SPEC §3.2 明写「开关存内核配置（config.json 的 incognito）」，存了必须读回来。
 	if a.incognitoExplicit {
 		a.cfg.Incognito = saved.Incognito
+	}
+	if a.newUIBetaExplicit {
+		a.cfg.NewUIBeta = saved.NewUIBeta
 	}
 	// ：补 7 个此前漏读的字段。
 	// 漏读的后果（复核实测）：写盘带这些键 → 重启后内存全丢 → 再改任何无关设置

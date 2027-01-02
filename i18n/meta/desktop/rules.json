@@ -1,0 +1,54 @@
+{
+  "desktop.rules.ai_indep.strip": {
+    "desc": "规则管理底部 AI 独立规则状态条",
+    "dynamic": true
+  },
+  "desktop.rules.beta.back_legacy": {
+    "desc": "新版规则子窗口切回旧版按钮文案",
+    "dynamic": true
+  },
+  "desktop.rules.beta.badge": {
+    "desc": "新版规则子窗口 Beta 徽章",
+    "dynamic": true
+  },
+  "desktop.rules.mutex.badge": {
+    "desc": "互斥文件夹标签",
+    "dynamic": true
+  },
+  "desktop.rules.mutex.hint": {
+    "desc": "互斥文件夹说明提示",
+    "dynamic": true
+  },
+  "desktop.rules.mutex.set_mutex": {
+    "desc": "右键菜单设为互斥文件夹",
+    "dynamic": true
+  },
+  "desktop.rules.mutex.unset_mutex": {
+    "desc": "右键菜单取消互斥文件夹",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.export": {
+    "desc": "规则管理通用工具栏导出菜单项",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.help": {
+    "desc": "规则管理通用工具栏帮助菜单项",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.import": {
+    "desc": "规则管理通用工具栏导入菜单项",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.new": {
+    "desc": "规则管理通用工具栏新建按钮",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.new_folder": {
+    "desc": "规则管理通用工具栏新建文件夹菜单项",
+    "dynamic": true
+  },
+  "desktop.rules.toolbar.search_ph": {
+    "desc": "规则管理通用工具栏搜索占位文案",
+    "dynamic": true
+  }
+}

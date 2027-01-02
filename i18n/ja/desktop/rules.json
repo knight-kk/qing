@@ -1,0 +1,15 @@
+{
+  "desktop.rules.ai_indep.strip": "AI 独立ルール：{count} 件有効（クリックして管理）",
+  "desktop.rules.beta.back_legacy": "旧版に戻す",
+  "desktop.rules.beta.badge": "Beta",
+  "desktop.rules.mutex.badge": "排他",
+  "desktop.rules.mutex.hint": "排他フォルダ内では最大 1 件のルールのみ有効にできます",
+  "desktop.rules.mutex.set_mutex": "排他フォルダにする",
+  "desktop.rules.mutex.unset_mutex": "排他フォルダを解除",
+  "desktop.rules.toolbar.export": "エクスポート",
+  "desktop.rules.toolbar.help": "ヘルプ",
+  "desktop.rules.toolbar.import": "インポート",
+  "desktop.rules.toolbar.new": "新規",
+  "desktop.rules.toolbar.new_folder": "新規フォルダ",
+  "desktop.rules.toolbar.search_ph": "ルールを検索…"
+}
