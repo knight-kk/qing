@@ -261,13 +261,13 @@
 
 .rw-list-footer {
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 var(--wb-space-sm);
+  height: 32px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wb-space-sm);
-  background: var(--wb-surface-container-low);
+  background: var(--wb-surface-container-lowest);
   border-top: 1px solid var(--wb-outline-variant);
   font-size: var(--wb-fs-micro);
   color: var(--wb-on-surface-variant);

@@ -48,6 +48,8 @@
 
   let overflowBtn = $state<HTMLButtonElement | null>(null);
 
+  const displayTitle = $derived(title.replace(/\s*[—-]\s*qing\s*$/i, '').trim() || title);
+
   function handleSearchInput(val: string): void {
     searchQuery = val;
     onSearchChange?.(val);
@@ -122,25 +124,36 @@
 
 <header class="rm-toolbar" data-testid={`${testIdPrefix}-toolbar`}>
   <div class="rm-tb-left">
-    <span
-      class="rm-status-dot"
-      class:on={masterEnabled}
-      aria-hidden="true"
-      data-testid={`${testIdPrefix}-status-dot`}
-    ></span>
-    <h1 class="rm-tb-title">{title}</h1>
-    <button
-      type="button"
-      class="rm-switch"
-      class:on={masterEnabled}
-      role="switch"
-      aria-checked={masterEnabled}
-      aria-label={masterTip || title}
-      disabled={masterDisabled}
-      data-tip={masterTip || undefined}
-      data-testid={`${testIdPrefix}-master-toggle`}
-      onclick={() => onToggleMaster?.(!masterEnabled)}
-    ></button>
+    <div class="rm-tb-title-group">
+      <span
+        class="rm-status-dot"
+        class:on={masterEnabled}
+        aria-hidden="true"
+        data-testid={`${testIdPrefix}-status-dot`}
+      ></span>
+      <h1 class="rm-tb-title">{displayTitle}</h1>
+    </div>
+
+    <span class="rm-tb-sep" aria-hidden="true"></span>
+
+    <div class="rm-master-pill">
+      {#if masterTip}
+        <span class="rm-master-label">{masterTip}</span>
+      {/if}
+      <button
+        type="button"
+        class="rm-switch"
+        class:on={masterEnabled}
+        role="switch"
+        aria-checked={masterEnabled}
+        aria-label={masterTip || displayTitle}
+        disabled={masterDisabled}
+        data-tip={masterTip || undefined}
+        data-testid={`${testIdPrefix}-master-toggle`}
+        onclick={() => onToggleMaster?.(!masterEnabled)}
+      ></button>
+    </div>
+
     {#if utilitySlot}
       <div class="rm-tb-utility">
         {@render utilitySlot()}
@@ -150,7 +163,7 @@
 
   <div class="rm-tb-right">
     <label class="rm-search" data-testid={`${testIdPrefix}-search`}>
-      <Icon name="ui_search" />
+      <Icon name="ui_search" size={14} />
       <input
         type="text"
         class="rm-search-input"
@@ -170,7 +183,7 @@
           data-testid={`${testIdPrefix}-search-clear`}
           onclick={() => handleSearchInput('')}
         >
-          <Icon name="ic_close" />
+          <Icon name="ic_close" size={11} />
         </button>
       {/if}
     </label>
@@ -183,7 +196,7 @@
         data-testid={`${testIdPrefix}-new-btn`}
         onclick={onNew}
       >
-        <Icon name="ic_action_add" />
+        <Icon name="ic_action_add" size={14} />
         <span>{newLabel ?? t('rl.new_rule')}</span>
       </button>
     {/if}
@@ -198,7 +211,7 @@
         bind:this={overflowBtn}
         onclick={openOverflow}
       >
-        <Icon name="ic_action_more" />
+        <Icon name="ic_action_more" size={15} />
       </button>
     {/if}
   </div>

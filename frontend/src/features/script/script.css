@@ -45,8 +45,8 @@
 }
 
 .qs-btn-sm {
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   font-size: var(--wb-fs-xs);
 }
 
@@ -94,13 +94,13 @@
 
 .qs-list-foot {
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 var(--wb-space-sm);
+  height: 32px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wb-space-xs);
-  background: var(--wb-surface-container-low);
+  background: var(--wb-surface-container-lowest);
   border-top: 1px solid var(--wb-outline-variant);
   font-size: var(--wb-fs-xs);
   color: var(--wb-on-surface-variant);
@@ -208,7 +208,7 @@
   min-width: 0;
 }
 
-.qs-ed-match-field :global(.rm-match-status-slot) {
+.qs-ed-match-field .rm-match-status-slot {
   min-height: 0;
 }
 
@@ -305,7 +305,7 @@
   flex-direction: column;
 }
 
-.qs-ed-code-wrap :global(.rm-editor) {
+.qs-ed-code-wrap .rm-editor {
   flex: 1 1 auto;
   border: 0;
   border-radius: 0;
@@ -646,8 +646,8 @@
 }
 
 /* ---------- CM6 IntelliSense Tooltips ---------- */
-:global(.qpy-hover),
-:global(.qpy-sighelp) {
+.qpy-hover,
+.qpy-sighelp {
   max-width: 420px;
   padding: 8px 10px;
   border: 1px solid var(--wb-outline-variant);
@@ -660,21 +660,21 @@
   line-height: 1.45;
 }
 
-:global(.qpy-hover-hd) {
+.qpy-hover-hd {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 4px;
 }
 
-:global(.qpy-hover-sig),
-:global(.qpy-sighelp-sig) {
+.qpy-hover-sig,
+.qpy-sighelp-sig {
   font-family: var(--wb-font-mono);
   font-size: 11px;
   color: var(--wb-on-surface);
 }
 
-:global(.qpy-hover-kind) {
+.qpy-hover-kind {
   padding: 0 5px;
   border-radius: var(--wb-r-xs);
   background: var(--wb-primary-container);
@@ -684,13 +684,13 @@
   text-transform: uppercase;
 }
 
-:global(.qpy-hover-doc),
-:global(.qpy-sighelp-doc) {
+.qpy-hover-doc,
+.qpy-sighelp-doc {
   margin-top: 3px;
   color: var(--wb-on-surface-variant);
 }
 
-:global(.qpy-sig-active) {
+.qpy-sig-active {
   color: var(--wb-primary);
   font-weight: 700;
   text-decoration: underline;
@@ -723,11 +723,11 @@
   display: flex;
 }
 
-.qs-tpl-tabs :global(.rm-seg) {
+.qs-tpl-tabs .rm-seg {
   width: 100%;
 }
 
-.qs-tpl-tabs :global(.rm-seg-btn) {
+.qs-tpl-tabs .rm-seg-btn {
   flex: 1 1 0;
 }
 
@@ -814,7 +814,7 @@
   flex-direction: column;
 }
 
-.qs-tpl-code :global(.rm-editor) {
+.qs-tpl-code .rm-editor {
   flex: 1 1 auto;
   border: 0;
   border-radius: 0;

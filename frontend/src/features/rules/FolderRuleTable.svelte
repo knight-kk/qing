@@ -688,148 +688,150 @@
   }
 </script>
 
-<div
-  class="rm-table-wrap"
-  class:master-off={!masterEnabled}
-  class:drop-root={dropMode === 'root'}
-  tabindex="0"
-  role="grid"
-  data-testid={`${testIdPrefix}-table-wrap`}
-  bind:this={wrapEl}
-  onkeydown={handleKeydown}
-  oncontextmenu={handleContextMenuEmpty}
-  ondragover={handleWrapDragOver}
-  ondrop={handleWrapDrop}
->
-  <table class="rm-table" data-testid={`${testIdPrefix}-table`}>
-    <thead>
-      <tr>
-        <th class="rm-col-chk"></th>
-        <th>{nameHeader ?? t('rl.rule_word')}</th>
-        {#if extraHeaders}
-          {@render extraHeaders()}
+<div class="rm-table-stage">
+  <div
+    class="rm-table-wrap"
+    class:master-off={!masterEnabled}
+    class:drop-root={dropMode === 'root'}
+    tabindex="0"
+    role="grid"
+    data-testid={`${testIdPrefix}-table-wrap`}
+    bind:this={wrapEl}
+    onkeydown={handleKeydown}
+    oncontextmenu={handleContextMenuEmpty}
+    ondragover={handleWrapDragOver}
+    ondrop={handleWrapDrop}
+  >
+    <table class="rm-table" data-testid={`${testIdPrefix}-table`}>
+      <thead>
+        <tr>
+          <th class="rm-col-chk"></th>
+          <th>{nameHeader ?? t('rl.rule_word')}</th>
+          {#if extraHeaders}
+            {@render extraHeaders()}
+          {:else}
+            {#each trailingColumns as col (col.id)}
+              <th style:width={col.width} style:text-align={col.align}>{col.label}</th>
+            {/each}
+          {/if}
+        </tr>
+      </thead>
+      <tbody class="rm-table-body">
+        {#if rows.length === 0}
+          <tr>
+            <td colspan={2 + trailingColumns.length} class="rm-empty" data-testid={`${testIdPrefix}-empty`}>
+              {emptyText ?? (isFiltered ? t('common.no_results') : t('fl.list_empty'))}
+            </td>
+          </tr>
         {:else}
-          {#each trailingColumns as col (col.id)}
-            <th style:width={col.width} style:text-align={col.align}>{col.label}</th>
+          {#each rows as row, idx (rowKey(row))}
+            {#if row.kind === 'folder'}
+              <tr
+                class="rm-row is-folder"
+                class:is-selected={selectedFolders.has(row.path)}
+                class:is-drop-into={dropTargetIdx === idx && dropMode === 'into'}
+                class:is-drop-before={dropTargetIdx === idx && dropMode === 'before'}
+                class:is-drop-after={dropTargetIdx === idx && dropMode === 'after'}
+                class:is-dragging={dragInfo?.kind === 'folder' && dragInfo.folder === row.path}
+                draggable={!isFiltered}
+                data-testid={`${testIdPrefix}-folder-${row.path}`}
+                onclick={(e) => handleFolderClick(e, row)}
+                ondblclick={() => onToggleOpenFolder?.(row.path)}
+                oncontextmenu={(e) => handleRowContextMenu(e, row)}
+                ondragstart={(e) => handleDragStart(e, row)}
+                ondragover={(e) => handleRowDragOver(e, idx, row)}
+                ondrop={(e) => handleRowDrop(e, idx, row)}
+                ondragend={clearDragState}
+              >
+                <td class="rm-col-chk" onclick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    class="rm-chk-input"
+                    checked={row.checkState === 'all'}
+                    indeterminate={row.checkState === 'some'}
+                    aria-label={row.name}
+                    onchange={() => onToggleFolderEnabled?.(row.path, row.checkState !== 'all')}
+                  />
+                </td>
+                <td colspan={1 + trailingColumns.length}>
+                  <div class="rm-name-cell" style:padding-left={`${row.indentPx}px`}>
+                    <button
+                      type="button"
+                      class="rm-fold-btn"
+                      class:open={row.open}
+                      aria-label={row.name}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        onToggleOpenFolder?.(row.path);
+                      }}
+                    >
+                      <Icon name="ui_chevron_down" size={13} />
+                    </button>
+                    <span class="rm-folder-icon" class:is-open={row.open}>
+                      <Icon name={row.open ? 'ic_action_folder_expand' : 'ic_action_folder_collapse'} size={15} />
+                    </span>
+                    <span class="rm-name-text">{row.name}</span>
+                    <span class="rm-folder-count">{row.enabledRuleCount}/{row.subtreeRuleCount}</span>
+                    {#if row.isMutex}
+                      <span
+                        class="rm-mutex-badge"
+                        class:active={row.enabledRuleCount > 0}
+                        data-tip={t('rl.mutex_badge_tip')}
+                      >
+                        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                          <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3" />
+                          <circle cx="6" cy="6" r="2" fill="currentColor" />
+                        </svg>
+                      </span>
+                    {/if}
+                  </div>
+                </td>
+              </tr>
+            {:else}
+              {@const rId = getId(row.rule)}
+              {@const rEnabled = isEnabled(row.rule)}
+              <tr
+                class="rm-row"
+                class:is-selected={selectedRuleIds.has(rId)}
+                class:is-disabled={!rEnabled}
+                class:is-drop-before={dropTargetIdx === idx && dropMode === 'before'}
+                class:is-drop-after={dropTargetIdx === idx && dropMode === 'after'}
+                class:is-dragging={dragInfo?.kind === 'rule' && dragInfo.ids.includes(rId)}
+                draggable={!isFiltered}
+                data-testid={`${testIdPrefix}-rule-${rId}`}
+                onclick={(e) => handleRuleClick(e, row)}
+                ondblclick={() => onEditRule?.(row.rule)}
+                oncontextmenu={(e) => handleRowContextMenu(e, row)}
+                ondragstart={(e) => handleDragStart(e, row)}
+                ondragover={(e) => handleRowDragOver(e, idx, row)}
+                ondrop={(e) => handleRowDrop(e, idx, row)}
+                ondragend={clearDragState}
+              >
+                <td class="rm-col-chk" onclick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    class="rm-chk-input"
+                    checked={rEnabled}
+                    aria-label={getName(row.rule)}
+                    onchange={() => onToggleRuleEnabled?.(row.rule, !rEnabled)}
+                  />
+                </td>
+                <td>
+                  <div class="rm-name-cell" style:padding-left={`${row.indentPx}px`}>
+                    <span class="rm-name-text">{getName(row.rule)}</span>
+                    {#if touchedRuleIds.has(rId)}
+                      <span class="rm-ai-badge">AI</span>
+                    {/if}
+                  </div>
+                </td>
+                {#if trailingCells}
+                  {@render trailingCells(row.rule)}
+                {/if}
+              </tr>
+            {/if}
           {/each}
         {/if}
-      </tr>
-    </thead>
-    <tbody class="rm-table-body">
-      {#if rows.length === 0}
-        <tr>
-          <td colspan={2 + trailingColumns.length} class="rm-empty" data-testid={`${testIdPrefix}-empty`}>
-            {emptyText ?? (isFiltered ? t('common.no_results') : t('fl.list_empty'))}
-          </td>
-        </tr>
-      {:else}
-        {#each rows as row, idx (rowKey(row))}
-          {#if row.kind === 'folder'}
-            <tr
-              class="rm-row is-folder"
-              class:is-selected={selectedFolders.has(row.path)}
-              class:is-drop-into={dropTargetIdx === idx && dropMode === 'into'}
-              class:is-drop-before={dropTargetIdx === idx && dropMode === 'before'}
-              class:is-drop-after={dropTargetIdx === idx && dropMode === 'after'}
-              class:is-dragging={dragInfo?.kind === 'folder' && dragInfo.folder === row.path}
-              draggable={!isFiltered}
-              data-testid={`${testIdPrefix}-folder-${row.path}`}
-              onclick={(e) => handleFolderClick(e, row)}
-              ondblclick={() => onToggleOpenFolder?.(row.path)}
-              oncontextmenu={(e) => handleRowContextMenu(e, row)}
-              ondragstart={(e) => handleDragStart(e, row)}
-              ondragover={(e) => handleRowDragOver(e, idx, row)}
-              ondrop={(e) => handleRowDrop(e, idx, row)}
-              ondragend={clearDragState}
-            >
-              <td class="rm-col-chk" onclick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  class="rm-chk-input"
-                  checked={row.checkState === 'all'}
-                  indeterminate={row.checkState === 'some'}
-                  aria-label={row.name}
-                  onchange={() => onToggleFolderEnabled?.(row.path, row.checkState !== 'all')}
-                />
-              </td>
-              <td colspan={1 + trailingColumns.length}>
-                <div class="rm-name-cell" style:padding-left={`${row.indentPx}px`}>
-                  <button
-                    type="button"
-                    class="rm-fold-btn"
-                    class:open={row.open}
-                    aria-label={row.name}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      onToggleOpenFolder?.(row.path);
-                    }}
-                  >
-                    <Icon name="ui_chevron_down" />
-                  </button>
-                  <span class="rm-folder-icon">
-                    <Icon name={row.open ? 'ic_action_folder_expand' : 'ic_action_folder_collapse'} />
-                  </span>
-                  <span class="rm-name-text">{row.name}</span>
-                  <span class="rm-folder-count">({row.enabledRuleCount}/{row.subtreeRuleCount})</span>
-                  {#if row.isMutex}
-                    <span
-                      class="rm-mutex-badge"
-                      class:active={row.enabledRuleCount > 0}
-                      data-tip={t('rl.mutex_badge_tip')}
-                    >
-                      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                        <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3" />
-                        <circle cx="6" cy="6" r="2" fill="currentColor" />
-                      </svg>
-                    </span>
-                  {/if}
-                </div>
-              </td>
-            </tr>
-          {:else}
-            {@const rId = getId(row.rule)}
-            {@const rEnabled = isEnabled(row.rule)}
-            <tr
-              class="rm-row"
-              class:is-selected={selectedRuleIds.has(rId)}
-              class:is-disabled={!rEnabled}
-              class:is-drop-before={dropTargetIdx === idx && dropMode === 'before'}
-              class:is-drop-after={dropTargetIdx === idx && dropMode === 'after'}
-              class:is-dragging={dragInfo?.kind === 'rule' && dragInfo.ids.includes(rId)}
-              draggable={!isFiltered}
-              data-testid={`${testIdPrefix}-rule-${rId}`}
-              onclick={(e) => handleRuleClick(e, row)}
-              ondblclick={() => onEditRule?.(row.rule)}
-              oncontextmenu={(e) => handleRowContextMenu(e, row)}
-              ondragstart={(e) => handleDragStart(e, row)}
-              ondragover={(e) => handleRowDragOver(e, idx, row)}
-              ondrop={(e) => handleRowDrop(e, idx, row)}
-              ondragend={clearDragState}
-            >
-              <td class="rm-col-chk" onclick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  class="rm-chk-input"
-                  checked={rEnabled}
-                  aria-label={getName(row.rule)}
-                  onchange={() => onToggleRuleEnabled?.(row.rule, !rEnabled)}
-                />
-              </td>
-              <td>
-                <div class="rm-name-cell" style:padding-left={`${row.indentPx}px`}>
-                  <span class="rm-name-text">{getName(row.rule)}</span>
-                  {#if touchedRuleIds.has(rId)}
-                    <span class="rm-ai-badge">AI</span>
-                  {/if}
-                </div>
-              </td>
-              {#if trailingCells}
-                {@render trailingCells(row.rule)}
-              {/if}
-            </tr>
-          {/if}
-        {/each}
-      {/if}
-    </tbody>
-  </table>
+      </tbody>
+    </table>
+  </div>
 </div>
