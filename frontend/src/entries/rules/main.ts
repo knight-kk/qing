@@ -1,3 +1,4 @@
+import { mount } from 'svelte';
 import '../../styles/fonts.css';
 import '../../styles/tokens.css';
 import '../../styles/codethemes.css';
@@ -13,12 +14,16 @@ import { bindThemeSync, bootTheme } from '../../lib/theme';
 import { installStaleHover } from '../../lib/ui/stale-hover';
 import { mountTip } from '../../lib/ui/tip';
 import { mountToast } from '../../lib/ui/toast';
+import RulesStandaloneApp from './RulesStandaloneApp.svelte';
 
 markBoot('scriptStart');
 bootMarkFirstPaintAndFlush();
 installStaleHover();
 mountTip();
 mountToast();
+
+const target = document.getElementById('app') ?? document.body;
+mount(RulesStandaloneApp, { target });
 
 async function boot(): Promise<void> {
   markBoot('initStart');

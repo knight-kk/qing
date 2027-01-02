@@ -31,7 +31,7 @@ export type ToolId =
 export type ToolGroup = 'assistant' | 'intercept' | 'proxy';
 export type ToolLayoutMode = 'rail' | 'topbar';
 export type ToolBadgeTone = 'primary' | 'success' | 'warning';
-export type ToolDrawerId = 'sysproxy';
+export type ToolDrawerId = 'sysproxy' | 'rewrite';
 
 export interface ToolShortcut {
   key: string;
@@ -207,6 +207,7 @@ export const TOOL_REGISTRY: readonly ToolEntry[] = [
     icon: 'ic_capture_rewrite',
     toggleable: true,
     badgeTone: 'success',
+    drawerId: 'rewrite',
     windowFn: 'openRewriteWindow',
     resolveActive: (s) => s.rewrite,
   },

@@ -423,6 +423,8 @@ export interface LiveBadgeUpdate {
   meta: Partial<Record<ToolId, ToolRichBadgeMeta>>;
   mcpActive: boolean;
   bpPendingCount: number;
+  bpPendingReqCount: number;
+  bpPendingRespCount: number;
   sslAbCount: number;
   certInstalled: boolean | null;
   upstreamStatus: 'disabled' | 'ok' | 'degraded' | 'failed';
@@ -443,6 +445,8 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
   let abExpireTimer: ReturnType<typeof setTimeout> | null = null;
 
   let bpPrevCount = 0;
+  let bpPrevReqIds = new Set<string>();
+  let bpPrevRespIds = new Set<string>();
   let abInitDone = false;
   let abKeys = new Set<string>();
   let abItems: Array<{ host?: string; deviceId?: string; expiresAt?: number }> = [];
@@ -497,6 +501,8 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
       meta,
       mcpActive: mcpClients > 0,
       bpPendingCount: bpPrevCount,
+      bpPendingReqCount: bpPrevReqIds.size,
+      bpPendingRespCount: bpPrevRespIds.size,
       sslAbCount: abItems.length,
       certInstalled,
       upstreamStatus,
@@ -538,10 +544,34 @@ export function createLiveBadgeController(opts: LiveBadgeControllerOptions) {
       const count = typeof d?.count === 'number' ? d.count : list.length;
       const prev = bpPrevCount;
       bpPrevCount = count;
+      const nextReqIds = new Set<string>();
+      const nextRespIds = new Set<string>();
+      let newReq = false;
+      let newResp = false;
+      for (const p of list) {
+        const pid = String(p.id || '');
+        if (p.phase === 'response') {
+          if (pid) {
+            nextRespIds.add(pid);
+            if (!bpPrevRespIds.has(pid)) newResp = true;
+          } else if (prev === 0) {
+            newResp = true;
+          }
+        } else {
+          if (pid) {
+            nextReqIds.add(pid);
+            if (!bpPrevReqIds.has(pid)) newReq = true;
+          } else if (prev === 0) {
+            newReq = true;
+          }
+        }
+      }
+      bpPrevReqIds = nextReqIds;
+      bpPrevRespIds = nextRespIds;
       emit();
-      if (count > 0 && prev === 0) {
-        const hasResp = list.some((p) => p.phase === 'response');
-        const hasReq = list.some((p) => p.phase !== 'response');
+      if (count > 0 && (newReq || newResp || prev === 0)) {
+        const hasResp = newResp || (prev === 0 && list.some((p) => p.phase === 'response'));
+        const hasReq = newReq || (prev === 0 && list.some((p) => p.phase !== 'response'));
         if (hasReq) void shellActivate.breakpointExec();
         if (hasResp) void shellActivate.breakpointResp();
       }

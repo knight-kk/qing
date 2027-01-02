@@ -31,6 +31,7 @@
     onOpenToolPage?: (id: string) => void;
     onOpenScriptEnv?: () => void;
     onOpenAccessTokens?: () => void;
+    onBpPauseClick?: () => void;
   }
 
   let {
@@ -48,6 +49,7 @@
     onOpenToolPage,
     onOpenScriptEnv,
     onOpenAccessTokens,
+    onBpPauseClick,
   }: Props = $props();
 
   let flatTools = $derived(applyQuickBarToTools(TOOL_REGISTRY, order, hiddenIds));
@@ -107,7 +109,15 @@
     data-tip={toolTip(tool, active, meta)}
     aria-label={t(tool.labelKey)}
     aria-pressed={tool.toggleable ? active : drawerOpen}
-    onclick={() => onToolClick(tool)}
+    onclick={(e) => {
+      const hitPause = (e.target as HTMLElement | null)?.closest?.('#bpPause');
+      if (hitPause && onBpPauseClick) {
+        e.stopPropagation();
+        onBpPauseClick();
+        return;
+      }
+      onToolClick(tool);
+    }}
     oncontextmenu={(e) => handleContextMenu(e, tool)}
   >
     <span class="wb-tb-icon" aria-hidden="true">

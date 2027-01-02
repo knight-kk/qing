@@ -16,6 +16,20 @@
     triggerStartupUpdateCheck,
     type UpdateBannerState,
   } from '../../features/modals/modal-bus';
+  import {
+    handleRulePrefill,
+    openBreakpointExec,
+    openBreakpointList,
+    openGatewayList,
+    openMirrorList,
+    openRewriteEditor,
+    openRewriteList,
+    openRewritePicker,
+    openScriptEditor,
+    openScriptEnv,
+    openScriptList,
+  } from '../../features/rules/rules-modal-bus';
+  import RulesModalsHost from '../../features/rules/RulesModalsHost.svelte';
   import SystemModalsHost from '../../features/modals/SystemModalsHost.svelte';
   import DesktopMenuBar from '../../features/shell/DesktopMenuBar.svelte';
   import {
@@ -69,7 +83,7 @@
   import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
   import { bindGlobalSaveShortcut } from '../../lib/save';
-  import { openNativeWindow, shellWindow, type OpenWindowName } from '../../lib/shell';
+  import { openNativeWindow, shellOpen, shellWindow, type OpenWindowName } from '../../lib/shell';
   import {
     DRAWER_DEFAULT_WIDTH,
     bindToolLayoutSync,
@@ -117,6 +131,7 @@
     autoDecrypt?: boolean;
     listenIP?: string;
     port?: number;
+    newUiBeta?: boolean;
   }
 
   interface Props {
@@ -146,6 +161,11 @@
   let CommandPaletteComp = $state<AnyModalComp | null>(null);
   let PortModalComp = $state<AnyModalComp | null>(null);
   let QuickBarModalComp = $state<AnyModalComp | null>(null);
+  let RewriteDrawerComp = $state<AnyModalComp | null>(null);
+  let rewriteDrawerRefreshKey = $state(0);
+  let newUiBeta = $state(true);
+  let betaSaving = $state(false);
+  let betaDirtyReload = $state(false);
 
   let captureFlows = $state<FlowSummary[]>([]);
   let captureBusy = $state(false);
@@ -252,6 +272,54 @@
     if (!QuickBarModalComp) {
       const mod = await import('../../features/shell/QuickBarCustomizeModal.svelte');
       QuickBarModalComp = mod.default;
+    }
+  }
+
+  async function ensureRewriteDrawerLoaded(): Promise<void> {
+    if (!RewriteDrawerComp) {
+      void import('../../features/rules/rules.css');
+      const mod = await import('../../features/rewrite/RewriteDrawer.svelte');
+      RewriteDrawerComp = mod.default;
+    }
+  }
+
+  function openMigratedRuleModal(kind: string): boolean {
+    switch (kind) {
+      case 'rewrite':
+        openRewriteList();
+        return true;
+      case 'mirror':
+        openMirrorList();
+        return true;
+      case 'gateway':
+        openGatewayList();
+        return true;
+      case 'breakpoint':
+        openBreakpointList();
+        return true;
+      case 'script':
+        openScriptList();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  async function handleToggleNewUiBeta(next: boolean): Promise<void> {
+    if (betaSaving) return;
+    const prev = newUiBeta;
+    betaSaving = true;
+    newUiBeta = next;
+    try {
+      await postJSON('/api/proxy/config', { newUiBeta: next });
+      emitCrossWindowSync('config');
+      betaDirtyReload = true;
+      toast(t(next ? 'settings.appearance.new_ui_beta.on_toast' : 'settings.appearance.new_ui_beta.off_toast'));
+    } catch (err) {
+      newUiBeta = prev;
+      toastError(t('cap.op_failed'), err);
+    } finally {
+      betaSaving = false;
     }
   }
 
@@ -496,8 +564,7 @@
       });
     },
     openScriptEnv: () => {
-      xwinSignals.settingsGoto.set('script-env');
-      openWindowSafe('openSettingsWindow', 'script-env');
+      openScriptEnv();
     },
     openMcp: () => openWindowSafe('openMcpWindow', 'mcp'),
     openAccessTokens: () => {
@@ -544,6 +611,7 @@
         void handleToolToggle(getToolById(kind as ToolId));
         return;
       }
+      if (openMigratedRuleModal(kind)) return;
       const fn = RULE_WIN_MAP[kind];
       if (fn) openWindowSafe(fn, kind);
     },
@@ -717,6 +785,22 @@
       openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass');
       return;
     }
+    if (k === 'script') {
+      const scriptId = typeof ctx?.scriptId === 'string'
+        ? ctx.scriptId
+        : typeof ctx?.ruleId === 'string'
+          ? ctx.ruleId
+          : typeof ctx?.id === 'string'
+            ? ctx.id
+            : '';
+      if (scriptId) openScriptEditor(scriptId);
+      else openScriptList();
+      return;
+    }
+    if (k === 'rewrite' || k === 'mirror' || k === 'gateway' || k === 'breakpoint') {
+      openMigratedRuleModal(k);
+      return;
+    }
     if (ctx && (k === 'grpc' || k === 'protobuf' || k === 'diff')) {
       if (k === 'grpc') xwinSignals.toolIntentGrpc.set(ctx);
       else if (k === 'protobuf') xwinSignals.toolIntentProtobuf.set(ctx);
@@ -731,6 +815,14 @@
 
   let lastSslAbCount = $state(0);
   let lastUpstreamStatus = $state<'disabled' | 'ok' | 'degraded' | 'failed'>('disabled');
+  let bpPendingCount = $state(0);
+  let bpPendingReqCount = $state(0);
+  let bpPendingRespCount = $state(0);
+
+  function openPendingBreakpointExecutor(): void {
+    const phase = bpPendingReqCount > 0 ? 'request' : bpPendingRespCount > 0 ? 'response' : 'request';
+    openBreakpointExec(phase);
+  }
 
   async function handleToolContextMenu(e: MouseEvent, tool: ToolEntry): Promise<void> {
     const items = await buildToolQuickMenuItems(tool, {
@@ -760,10 +852,25 @@
   }
 
   async function handleToolClick(tool: ToolEntry): Promise<void> {
+    if (tool.id === 'rewrite') {
+      if (toolLayout === 'rail') {
+        if (openDrawer === 'rewrite') {
+          openDrawer = null;
+        } else {
+          await ensureRewriteDrawerLoaded();
+          rewriteDrawerRefreshKey += 1;
+          openDrawer = 'rewrite';
+        }
+      } else {
+        openRewriteList();
+      }
+      return;
+    }
     if (tool.drawerId) {
       openDrawer = openDrawer === tool.drawerId ? null : tool.drawerId;
       return;
     }
+    if (openMigratedRuleModal(tool.id)) return;
     if (!tool.windowFn) return;
     const label = t(tool.labelKey);
     await openNativeWindow(tool.windowFn, undefined, {
@@ -911,6 +1018,9 @@
       if (!listenAddr && p.listenIP && p.port) {
         listenAddr = `${p.listenIP}:${p.port}`;
       }
+      if (typeof p.newUiBeta === 'boolean') {
+        newUiBeta = p.newUiBeta;
+      }
     }
 
     status = {
@@ -1016,6 +1126,7 @@
     const offXwinPrefill = xwinSignals.prefill.subscribe((payload) => {
       if (payload) {
         selectView('workbench');
+        handleRulePrefill(payload);
       }
     });
 
@@ -1032,6 +1143,9 @@
         toolBadgeMeta = { ...upd.meta };
         lastSslAbCount = upd.sslAbCount;
         lastUpstreamStatus = upd.upstreamStatus;
+        bpPendingCount = upd.bpPendingCount;
+        bpPendingReqCount = upd.bpPendingReqCount;
+        bpPendingRespCount = upd.bpPendingRespCount;
       },
       onSysproxyConfig: (cfg) => {
         handleSysproxyConfigChange(cfg);
@@ -1453,6 +1567,7 @@
           onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
           onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
           onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
+          onBpPauseClick={openPendingBreakpointExecutor}
         />
       {/if}
     </div>
@@ -1575,6 +1690,77 @@
               }}
               detailSlot={detailOpen ? (detailSlot ?? defaultDetailSlot) : undefined}
             />
+          {:else if activeView === 'settings'}
+            {@const viewMeta = currentNavItem()}
+            <section class="wb-stage wb-settings-stage" data-testid="wb-stage-settings">
+              <div class="wb-settings-panel">
+                <div class="wb-settings-head">
+                  <div class="wb-stage-icon" aria-hidden="true">
+                    <Icon name={viewMeta.icon} />
+                  </div>
+                  <div class="wb-settings-head-text">
+                    <h1 class="wb-stage-title">{t(viewMeta.labelKey)}</h1>
+                    <div class="wb-stage-meta wb-mono">
+                      <span>{listenStateText}</span>
+                      {#if status.listenAddr}
+                        <span class="wb-sep" aria-hidden="true">/</span>
+                        <span>{status.listenAddr}</span>
+                      {/if}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="wb-settings-open-btn"
+                    data-testid="wb-settings-open-full"
+                    onclick={() => void shellOpen.settings()}
+                  >
+                    {t('win.title.setwin')}
+                  </button>
+                </div>
+
+                <div class="wb-beta-card" data-testid="wb-beta-switch-card">
+                  <div class="wb-beta-card-info">
+                    <div class="wb-beta-card-title-row">
+                      <span class="wb-beta-card-title">{t('settings.appearance.new_ui_beta.title')}</span>
+                      <span class="wb-beta-badge">{t('rules.beta.badge')}</span>
+                    </div>
+                    <p class="wb-beta-card-desc">{t('settings.appearance.new_ui_beta.desc')}</p>
+                  </div>
+                  <div class="wb-beta-card-actions">
+                    <label class="wb-beta-switch">
+                      <input
+                        type="checkbox"
+                        checked={newUiBeta}
+                        disabled={betaSaving}
+                        data-testid="wb-new-ui-beta-toggle"
+                        onchange={(e) => void handleToggleNewUiBeta((e.currentTarget as HTMLInputElement).checked)}
+                      />
+                      <span class="wb-beta-switch-track" aria-hidden="true"></span>
+                    </label>
+                    {#if !newUiBeta}
+                      <button
+                        type="button"
+                        class="wb-beta-link-btn"
+                        data-testid="wb-beta-back-legacy"
+                        onclick={() => location.reload()}
+                      >
+                        {t('rules.beta.back_legacy')}
+                      </button>
+                    {/if}
+                    {#if betaDirtyReload}
+                      <button
+                        type="button"
+                        class="wb-beta-reload-btn"
+                        data-testid="wb-beta-reload-btn"
+                        onclick={() => location.reload()}
+                      >
+                        {t('settings.appearance.new_ui_beta.reload')}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+            </section>
           {:else}
             {@const viewMeta = currentNavItem()}
             <section class="wb-stage" data-testid="wb-stage-placeholder">
@@ -1614,6 +1800,21 @@
                 onToggleSysproxy={() => handleToolToggle(getToolById('sysproxy'))}
                 onConfigChange={handleSysproxyConfigChange}
               />
+            {:else if openDrawer === 'rewrite' && RewriteDrawerComp}
+              <RewriteDrawerComp
+                width={drawerWidth}
+                refreshKey={rewriteDrawerRefreshKey}
+                onResize={handleDrawerResize}
+                onClose={() => (openDrawer = null)}
+                onNew={() => openRewritePicker()}
+                onManageAll={() => openRewriteList()}
+                onEditRule={(ruleId: string) => openRewriteEditor({ ruleId })}
+                onPopout={() =>
+                  void shellOpen.rewrite({
+                    onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: t('rule.label.rewrite') })),
+                  })
+                }
+              />
             {/if}
             {#if toolLayout === 'rail'}
               <RightRail
@@ -1631,6 +1832,7 @@
                 onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
                 onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
                 onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
+                onBpPauseClick={openPendingBreakpointExecutor}
               />
             {/if}
           </div>
@@ -1653,6 +1855,17 @@
         <span id="stFind" class="wb-status-item wb-tabular" data-testid="wb-status-find">
           {searchStatusText}
         </span>
+      {/if}
+      {#if bpPendingCount > 0}
+        <span class="wb-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="wb-status-item wb-status-warn wb-status-btn wb-tabular"
+          data-testid="wb-status-bp-pending"
+          onclick={openPendingBreakpointExecutor}
+        >
+          {t('htmlui.bp_pending')}: {bpPendingCount}
+        </button>
       {/if}
       {#if uncapturedCount > 0}
         <span class="wb-divider" aria-hidden="true"></span>
@@ -1705,9 +1918,10 @@
     </div>
   </footer>
 
-  <!-- Global Modals, Lazy Command Palette, Port Editor, QuickBar Customize, System Modals (#18 / #19) -->
+  <!-- Global Modals, Lazy Command Palette, Port Editor, QuickBar Customize, System & Rule Modals (#18 / #19 / M2) -->
   <DialogHost />
   <SystemModalsHost />
+  <RulesModalsHost />
   {#if CommandPaletteComp}
     <CommandPaletteComp bind:open={cmdPaletteOpen} {menuState} dispatcher={menuDispatcher} />
   {/if}
@@ -2062,6 +2276,169 @@
 
   .wb-sep {
     opacity: 0.45;
+  }
+
+  .wb-settings-stage {
+    align-items: flex-start;
+    justify-content: center;
+    padding: var(--wb-space-lg);
+    overflow: auto;
+  }
+
+  .wb-settings-panel {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--wb-space-md);
+  }
+
+  .wb-settings-head {
+    display: flex;
+    align-items: center;
+    gap: var(--wb-space-sm);
+  }
+
+  .wb-settings-head-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .wb-settings-open-btn,
+  .wb-beta-reload-btn,
+  .wb-beta-link-btn {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: var(--wb-r-sm);
+    border: 1px solid var(--wb-outline-variant);
+    background: var(--wb-surface-container-low);
+    color: var(--wb-on-surface);
+    font-size: var(--wb-fs-sm);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .wb-beta-reload-btn {
+    background: var(--wb-primary);
+    border-color: var(--wb-primary);
+    color: var(--wb-on-primary);
+  }
+
+  .wb-settings-open-btn:hover,
+  .wb-beta-link-btn:hover {
+    background: var(--wb-surface-container-high);
+  }
+
+  .wb-beta-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--wb-space-md);
+    padding: var(--wb-space-md);
+    border-radius: var(--wb-r-md);
+    background: var(--wb-surface-container-low);
+    border: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-beta-card-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wb-beta-card-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--wb-space-xs);
+  }
+
+  .wb-beta-card-title {
+    font-size: var(--wb-fs-md);
+    font-weight: 600;
+    color: var(--wb-on-surface);
+  }
+
+  .wb-beta-badge {
+    padding: 1px 6px;
+    border-radius: var(--wb-r-full);
+    background: var(--wb-primary-container);
+    color: var(--wb-on-primary-container);
+    font-size: var(--wb-fs-xs);
+    font-weight: 600;
+  }
+
+  .wb-beta-card-desc {
+    margin: 0;
+    font-size: var(--wb-fs-sm);
+    line-height: 1.5;
+    color: var(--wb-on-surface-variant);
+  }
+
+  .wb-beta-card-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--wb-space-xs);
+    flex-shrink: 0;
+  }
+
+  .wb-beta-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 40px;
+    height: 22px;
+    cursor: pointer;
+  }
+
+  .wb-beta-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+
+  .wb-beta-switch-track {
+    position: relative;
+    width: 40px;
+    height: 22px;
+    border-radius: var(--wb-r-full);
+    background: var(--wb-surface-container-highest);
+    border: 1px solid var(--wb-outline-variant);
+    transition: background-color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-beta-switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--wb-r-full);
+    background: var(--wb-on-surface-variant);
+    transition:
+      transform var(--wb-dur-state) var(--wb-ease-state),
+      background-color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-beta-switch input:checked + .wb-beta-switch-track {
+    background: var(--wb-primary);
+    border-color: var(--wb-primary);
+  }
+
+  .wb-beta-switch input:checked + .wb-beta-switch-track::after {
+    transform: translateX(18px);
+    background: var(--wb-on-primary);
+  }
+
+  .wb-beta-switch input:focus-visible + .wb-beta-switch-track {
+    box-shadow: 0 0 0 2px var(--wb-focus-ring);
   }
 
   .wb-right-slot {

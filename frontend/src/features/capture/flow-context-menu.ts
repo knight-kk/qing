@@ -10,6 +10,7 @@ import { getFlowHost, type FlowSummary } from '../../lib/flow-filter';
 import { t } from '../../lib/i18n.svelte';
 import { openNativeWindow, type OpenWindowName } from '../../lib/shell';
 import { copyText } from '../../lib/ui/clipboard';
+import { dispatchRulePrefill, isMigratedRulePrefillKind } from '../rules/rules-modal-bus';
 import { showContextMenu, type ContextMenuItem } from '../../lib/ui/context-menu-types';
 import { nameDialog } from '../../lib/ui/dialog-service';
 import { toast, toastError } from '../../lib/ui/toast';
@@ -181,6 +182,9 @@ function sendPrefill(kind: string, value: string | Record<string, unknown>, winF
       ? { kind, ts: Date.now(), ...value }
       : { kind, value: String(value), ts: Date.now() };
   prefillSignal.set(payload);
+  if (isMigratedRulePrefillKind(kind) && dispatchRulePrefill(payload)) {
+    return;
+  }
   void openNativeWindow(winFn, id, {
     onUnavailable: () => toast(t('qsc.no_standalone_win', { kind })),
   });
@@ -575,7 +579,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
     {
       id: 'ctx-mirror',
       label: t('fl.itc_mirror'),
-      disabled: isMulti || !hasHostFn('openMirrorWindow'),
+      disabled: isMulti,
       tip: isMulti ? singleWhy : undefined,
       action: () => sendPrefill('mirror', getFlowHost(primary), 'openMirrorWindow'),
     },
@@ -585,23 +589,18 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
       submenu: [
         {
           label: t('fx.new_rule'),
-          disabled: !hasHostFn('openGatewayWindow'),
           action: () => sendPrefill('gateway', getFlowHost(primary), 'openGatewayWindow'),
         },
         {
           label: t('fx.manage_rules'),
-          disabled: !hasHostFn('openGatewayWindow'),
-          action: () =>
-            void openNativeWindow('openGatewayWindow', undefined, {
-              onUnavailable: () => toast(t('fx.no_gw_win')),
-            }),
+          action: () => void dispatchRulePrefill({ kind: 'gateway', ts: Date.now() }),
         },
       ],
     },
     {
       id: 'ctx-script',
       label: t('fl.itc_script'),
-      disabled: isMulti || !hasHostFn('openScriptWindow'),
+      disabled: isMulti,
       tip: isMulti ? singleWhy : undefined,
       action: () => sendPrefill('script', getFlowHost(primary), 'openScriptWindow'),
     },
