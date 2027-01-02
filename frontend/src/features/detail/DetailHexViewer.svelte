@@ -57,7 +57,14 @@
   let viewH = $state(300);
 
   $effect(() => {
-    if (!loadRemote || !flowId) return;
+    if (!loadRemote || !flowId) {
+      remoteBytes = null;
+      remoteTotal = 0;
+      remotePartial = false;
+      loading = false;
+      errorMsg = '';
+      return;
+    }
     const ctrl = new AbortController();
     loading = true;
     errorMsg = '';
@@ -75,7 +82,13 @@
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
-        errorMsg = err instanceof Error ? err.message : String(err);
+        remoteBytes = null;
+        remoteTotal = 0;
+        remotePartial = false;
+        const status = (err as { status?: number })?.status;
+        if (status !== 404 || !fallbackText) {
+          errorMsg = err instanceof Error ? err.message : String(err);
+        }
         loading = false;
       });
     return () => ctrl.abort();

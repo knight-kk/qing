@@ -187,7 +187,9 @@ test.describe('Precision Workbench M1-Parity (#20)', () => {
       await page.locator('[data-testid="ctx-view"]').hover();
       await page.locator('[data-testid="ctx-view-url"]').click();
       await expect(page.locator('#urlViewDlg')).toBeVisible();
-      await expect(page.locator('[data-testid="url-view-text"]')).toContainText(upstream.lan);
+      await expect(page.locator('[data-testid="url-view-text"]')).toHaveValue(
+        new RegExp(upstream.lan.replace(/\./g, '\\.')),
+      );
       await page.locator('[data-testid="url-view-close"]').click();
       await expect(page.locator('#urlViewDlg')).toHaveCount(0);
 
@@ -219,6 +221,8 @@ test.describe('Precision Workbench M1-Parity (#20)', () => {
       await page.locator('[data-testid="wb-autohl-btn"]').click();
       await expect(page.locator('#ahDlg')).toBeVisible();
       await page.locator('[data-testid="ah-enabled-checkbox"]').click();
+      await page.locator('[data-testid="ah-add-status"]').click();
+      await page.locator('[data-testid="ah-picker-popover"]').getByRole('option', { name: '5xx' }).click();
       await page.locator('[data-testid="ah-save"]').click();
       await expect(page.locator('#ahDlg')).toHaveCount(0);
 

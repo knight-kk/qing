@@ -3,7 +3,7 @@
 // Strictly uses lib/api/http helpers (never raw fetch) so JSON headers
 // and error sanitization stay unified across the app.
 // ============================================================
-import { getJSON, postJSON, putJSON } from '../../lib/api/http';
+import { ApiError, getJSON, postJSON, putJSON } from '../../lib/api/http';
 import type { ToolId, ToolStates } from '../../lib/tool-registry';
 
 export interface SysproxyConfig {
@@ -104,6 +104,10 @@ export interface ToggleMasterResult {
   active: boolean;
   error?: string;
   needWindow?: boolean;
+  needCert?: boolean;
+  portConflict?: boolean;
+  conflictPort?: number;
+  suggestedPort?: number;
   autoSwitchedWeb?: boolean;
   externalProxy?: boolean;
   currentServer?: string;
@@ -173,22 +177,55 @@ export async function saveSysproxyConfig(
 }
 
 export async function toggleSysproxy(enable: boolean): Promise<ToggleMasterResult> {
-  const resp = await postJSON<{
-    ok?: boolean;
-    enable?: boolean;
-    error?: string;
-    autoSwitchedWeb?: boolean;
-    externalProxy?: boolean;
-    currentServer?: string;
-  }>('/api/systemproxy', { enable, autoStart: true });
-  return {
-    ok: resp?.ok !== false,
-    active: typeof resp?.enable === 'boolean' ? resp.enable : enable,
-    error: resp?.error,
-    autoSwitchedWeb: Boolean(resp?.autoSwitchedWeb),
-    externalProxy: Boolean(resp?.externalProxy),
-    currentServer: typeof resp?.currentServer === 'string' ? resp.currentServer : '',
-  };
+  try {
+    const resp = await postJSON<{
+      ok?: boolean;
+      enable?: boolean;
+      error?: string;
+      autoSwitchedWeb?: boolean;
+      externalProxy?: boolean;
+      currentServer?: string;
+      portConflict?: boolean;
+      conflictPort?: number;
+      suggestedPort?: number;
+    }>('/api/systemproxy', { enable, autoStart: true });
+    return {
+      ok: resp?.ok !== false,
+      active: typeof resp?.enable === 'boolean' ? resp.enable : enable,
+      error: resp?.error,
+      portConflict: Boolean(resp?.portConflict),
+      conflictPort: typeof resp?.conflictPort === 'number' ? resp.conflictPort : undefined,
+      suggestedPort: typeof resp?.suggestedPort === 'number' ? resp.suggestedPort : undefined,
+      autoSwitchedWeb: Boolean(resp?.autoSwitchedWeb),
+      externalProxy: Boolean(resp?.externalProxy),
+      currentServer: typeof resp?.currentServer === 'string' ? resp.currentServer : '',
+    };
+  } catch (err) {
+    if (err instanceof ApiError && err.rawDetail) {
+      try {
+        const parsed = JSON.parse(err.rawDetail) as {
+          error?: string;
+          portConflict?: boolean;
+          conflictPort?: number;
+          suggestedPort?: number;
+        };
+        if (parsed?.portConflict) {
+          return {
+            ok: false,
+            active: !enable,
+            error: parsed.error || err.detail,
+            portConflict: true,
+            conflictPort: typeof parsed.conflictPort === 'number' ? parsed.conflictPort : undefined,
+            suggestedPort:
+              typeof parsed.suggestedPort === 'number' ? parsed.suggestedPort : undefined,
+          };
+        }
+      } catch {
+        /* fall through */
+      }
+    }
+    throw err;
+  }
 }
 
 export async function resetSysproxy(): Promise<{
@@ -281,12 +318,19 @@ export async function toggleToolMaster(
   if (id === 'ssl') {
     const cur = await getJSON<{ autoDecrypt?: boolean }>('/api/autodecrypt', { cache: 'no-store' });
     const next = !cur?.autoDecrypt;
-    const resp = await postJSON<{ ok?: boolean; autoDecrypt?: boolean; error?: string }>(
-      '/api/autodecrypt',
-      { enable: next },
-    );
+    const resp = await postJSON<{
+      ok?: boolean;
+      autoDecrypt?: boolean;
+      needCert?: boolean;
+      error?: string;
+    }>('/api/autodecrypt', { enable: next });
     if (resp && resp.ok === false) {
-      return { ok: false, active: Boolean(cur?.autoDecrypt), error: resp.error };
+      return {
+        ok: false,
+        active: Boolean(cur?.autoDecrypt),
+        error: resp.error,
+        needCert: Boolean(resp.needCert),
+      };
     }
     return {
       ok: true,

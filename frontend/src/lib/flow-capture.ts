@@ -3,7 +3,7 @@
 // Connects to `GET /api/flows/stream?batch=1` via EventSource and syncs
 // backlog/pause/clear/older/maxFlows/perf-throttle via `lib/api/http.ts`.
 // ============================================================
-import { apiUrl, deleteJSON, getJSON, postJSON } from './api/http';
+import { ApiError, apiUrl, deleteJSON, getJSON, postJSON } from './api/http';
 import type { FlowSummary } from './flow-filter';
 import {
   applyClear,
@@ -62,6 +62,12 @@ export function saveCapturePerf(id: CapturePerfId): void {
   }
 }
 
+export interface CapturePortConflict {
+  conflictPort?: number;
+  suggestedPort?: number;
+  error?: string;
+}
+
 export interface FlowCaptureSnapshot {
   flows: FlowSummary[];
   version: number;
@@ -75,6 +81,7 @@ export interface FlowCaptureSnapshot {
   olderLoaded: number;
   olderDone: boolean;
   olderBusy: boolean;
+  portConflict: CapturePortConflict | null;
 }
 
 export interface FlowCaptureOptions {
@@ -169,6 +176,7 @@ export function createFlowCaptureController(
   let olderLoaded = 0;
   let olderDone = false;
   let olderBusy = false;
+  let portConflict: CapturePortConflict | null = null;
 
   let clearEpoch = 0;
   let clearInFlight = false;
@@ -223,6 +231,7 @@ export function createFlowCaptureController(
       olderLoaded,
       olderDone,
       olderBusy,
+      portConflict,
     };
   }
 
@@ -579,6 +588,7 @@ export function createFlowCaptureController(
   }
 
   async function setCapturing(enable: boolean): Promise<boolean> {
+    portConflict = null;
     try {
       const res = await postJSON<ProxyCapturingResponse>('/api/capturing', { enable });
       capturing = typeof res?.enable === 'boolean' ? res.enable : enable;
@@ -590,6 +600,27 @@ export function createFlowCaptureController(
       emit();
       return Boolean(res?.ok ?? true);
     } catch (err) {
+      if (err instanceof ApiError && err.rawDetail) {
+        try {
+          const parsed = JSON.parse(err.rawDetail) as {
+            portConflict?: boolean;
+            conflictPort?: number;
+            suggestedPort?: number;
+            error?: string;
+          };
+          if (parsed?.portConflict) {
+            portConflict = {
+              conflictPort:
+                typeof parsed.conflictPort === 'number' ? parsed.conflictPort : undefined,
+              suggestedPort:
+                typeof parsed.suggestedPort === 'number' ? parsed.suggestedPort : undefined,
+              error: parsed.error || err.detail,
+            };
+          }
+        } catch {
+          /* ignore */
+        }
+      }
       error = err instanceof Error ? err.message : String(err);
       emit();
       return false;

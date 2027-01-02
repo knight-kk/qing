@@ -55,7 +55,8 @@
 }
 
 .sm-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--wb-accent-hover, var(--accent2));
+  border-color: var(--wb-accent-hover, var(--accent2));
 }
 
 .sm-btn.danger {

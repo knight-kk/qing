@@ -188,20 +188,26 @@ test.describe('双布局工具注册表与系统代理停靠抽屉 (#3)', () => 
 
       const rewriteBtn = page.locator('[data-testid="wb-tool-rewrite"]');
       const beforeRw = await rewriteBtn.getAttribute('data-active');
+      await rewriteBtn.click({ button: 'right' });
+      const rwMaster = page.locator('[data-testid="wb-qm-rewrite-master"]');
+      await expect(rwMaster).toBeVisible();
       const rwResp = page.waitForResponse(
         (r) => r.url().includes('/api/rewrite/config') && r.request().method() === 'PUT',
       );
-      await rewriteBtn.click({ button: 'right' });
+      await rwMaster.click();
       expect((await rwResp).status()).toBe(200);
       await expect(rewriteBtn).toHaveAttribute('data-active', beforeRw === '1' ? '0' : '1');
 
       const sslBtn = page.locator('[data-testid="wb-tool-ssl"]');
       const sslStatus = page.locator('[data-testid="wb-status-ssl"]');
       const beforeSsl = await sslBtn.getAttribute('data-active');
+      await sslBtn.click({ button: 'right' });
+      const sslMaster = page.locator('[data-testid="wb-qm-ssl-master"]');
+      await expect(sslMaster).toBeVisible();
       const sslResp = page.waitForResponse(
         (r) => r.url().includes('/api/autodecrypt') && r.request().method() === 'POST',
       );
-      await sslBtn.click({ button: 'right' });
+      await sslMaster.click();
       expect((await sslResp).status()).toBe(200);
       const expectedSsl = beforeSsl === '1' ? '0' : '1';
       await expect(sslBtn).toHaveAttribute('data-active', expectedSsl);

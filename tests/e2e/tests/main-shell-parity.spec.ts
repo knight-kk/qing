@@ -50,15 +50,16 @@ test.describe('主窗桌面壳契约与双引擎对齐 (#19)', () => {
       expect(Number.isInteger(edge)).toBe(true);
     }
 
-    // System menu & double-click & drag on blank titlebar area
+    // System menu & double-click & drag on blank titlebar area (right of centered title, away from menu bar)
     const bar = page.getByTestId('wb-titlebar');
     const barBox = (await bar.boundingBox())!;
-    await bar.click({ button: 'right', position: { x: 80, y: barBox.height / 2 } });
-    await bar.dblclick({ position: { x: 80, y: barBox.height / 2 } });
+    const blankX = barBox.width * 0.72;
+    await bar.click({ button: 'right', position: { x: blankX, y: barBox.height / 2 } });
+    await bar.dblclick({ position: { x: blankX, y: barBox.height / 2 } });
 
-    await page.mouse.move(barBox.x + 80, barBox.y + barBox.height / 2);
+    await page.mouse.move(barBox.x + blankX, barBox.y + barBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(barBox.x + 110, barBox.y + barBox.height / 2 + 8, { steps: 3 });
+    await page.mouse.move(barBox.x + blankX + 30, barBox.y + barBox.height / 2 + 8, { steps: 3 });
     await page.mouse.up();
 
     // Direct window control button clicks

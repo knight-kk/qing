@@ -209,6 +209,8 @@
     position: absolute;
     z-index: 60;
     min-width: 204px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
     padding: 5px;
     display: flex;
     flex-direction: column;
@@ -222,6 +224,7 @@
   .wb-lf-menu-rail {
     right: calc(100% + 10px);
     bottom: 0;
+    max-height: min(460px, calc(100vh - 160px));
   }
 
   .wb-lf-menu-topbar {
@@ -232,6 +235,7 @@
   .wb-lf-item {
     width: 100%;
     height: 30px;
+    flex-shrink: 0;
     padding: 0 10px;
     display: flex;
     align-items: center;

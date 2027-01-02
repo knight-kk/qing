@@ -5,7 +5,8 @@
   // compact bottom status bar. Exposes clean Snippet extension slots for
   // Ticket #3 (12-tool registry / right rail / sysproxy drawer), Ticket #4
   // (7-group sidebar / SSE virtual list), and Ticket #5 (detail viewer).
-  import { untrack, type Snippet } from 'svelte';
+  import { untrack, type Component, type Snippet } from 'svelte';
+  import { DetailPrefetcher, sharedDetailCache } from '../../features/detail/detail-cache';
   import {
     openAndroidCertModal,
     openCertModal,
@@ -16,7 +17,6 @@
     type UpdateBannerState,
   } from '../../features/modals/modal-bus';
   import SystemModalsHost from '../../features/modals/SystemModalsHost.svelte';
-  import CommandPalette from '../../features/shell/CommandPalette.svelte';
   import DesktopMenuBar from '../../features/shell/DesktopMenuBar.svelte';
   import {
     createConfigStreamHub,
@@ -31,13 +31,13 @@
   } from '../../features/shell/desktop-lifecycle';
   import ListenIpPopover from '../../features/shell/ListenIpPopover.svelte';
   import { installMacMenuBridge } from '../../features/shell/mac-menu-bridge';
-  import type {
-    MenuActionDispatcher,
-    MenuRuleKind,
-    MenuStateSnapshot,
+  import {
+    resolveCodecToolPage,
+    type DynamicMenuSources,
+    type MenuActionDispatcher,
+    type MenuRuleKind,
+    type MenuStateSnapshot,
   } from '../../features/shell/menu-actions';
-  import PortModal from '../../features/shell/PortModal.svelte';
-  import QuickBarCustomizeModal from '../../features/shell/QuickBarCustomizeModal.svelte';
   import { getShortcutRegistry } from '../../features/shell/shortcuts';
   import {
     buildToolQuickMenuItems,
@@ -47,7 +47,10 @@
   import CaptureWorkspace, {
     type CaptureCounts,
   } from '../../features/workbench/CaptureWorkspace.svelte';
-  import FlowDetailInspector from '../../features/workbench/FlowDetailInspector.svelte';
+  import { fetchFlowDetail } from '../../features/workbench/detail-api';
+  import FlowDetailInspector, {
+    type DetailDockMode,
+  } from '../../features/workbench/FlowDetailInspector.svelte';
   import MainTitleBar from '../../features/workbench/MainTitleBar.svelte';
   import RightRail from '../../features/workbench/RightRail.svelte';
   import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
@@ -62,6 +65,7 @@
   } from '../../features/workbench/tools-api';
   import { getJSON, postJSON } from '../../lib/api/http';
   import { createFlowCaptureController } from '../../lib/flow-capture';
+  import type { FlowDetail } from '../../lib/flow-detail';
   import type { FlowSummary } from '../../lib/flow-filter';
   import { t } from '../../lib/i18n.svelte';
   import { bindGlobalSaveShortcut } from '../../lib/save';
@@ -136,10 +140,43 @@
     detailSlot,
   }: Props = $props();
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type AnyModalComp = Component<any>;
+
+  let CommandPaletteComp = $state<AnyModalComp | null>(null);
+  let PortModalComp = $state<AnyModalComp | null>(null);
+  let QuickBarModalComp = $state<AnyModalComp | null>(null);
+
   let captureFlows = $state<FlowSummary[]>([]);
   let captureBusy = $state(false);
+  let captureOlderLoaded = $state(0);
+  let captureOlderDone = $state(false);
+  let captureOlderBusy = $state(false);
+  let externalOpenPaths = $state<string[]>([]);
   let selectedFlow = $state<FlowSummary | null>(null);
+  let detailOpen = $state(false);
+  let detailDock = $state<DetailDockMode>(loadInitialDetailDock());
+  let detailMaximized = $state(false);
+  let captureWsRef = $state<ReturnType<typeof CaptureWorkspace> | null>(null);
+
+  function loadInitialDetailDock(): DetailDockMode {
+    try {
+      const saved = localStorage.getItem('qing.wb.detailDock');
+      if (saved === 'right' || saved === 'bottom') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'bottom';
+  }
+
+  const readSeen = new Set<string>();
+  const detailPrefetcher = new DetailPrefetcher(sharedDetailCache, fetchFlowDetail);
+  const configHub = createConfigStreamHub();
+  const shortcutReg = getShortcutRegistry();
+
   const captureCtrl = createFlowCaptureController({
+    backlogLimit: 0,
+    readSeen,
     onConfigChanged: (payload) => {
       if (payload && typeof payload === 'object') {
         configHub.emitConfigChange(payload as { domain: string; rev?: number }, true);
@@ -149,10 +186,77 @@
     },
     onAppMeta: () => {
       emitCrossWindowSync('appmeta');
+      captureWsRef?.refreshMetaFromServer();
+    },
+    onOpenFile: (paths) => {
+      externalOpenPaths = [...paths];
+    },
+    onFlowsDelta: (changed) => {
+      const completedIds = changed.filter((c) => c.completed).map((c) => c.id);
+      if (completedIds.length > 0) {
+        captureWsRef?.rescanSearchDelta(completedIds);
+      }
     },
   });
-  const configHub = createConfigStreamHub();
-  const shortcutReg = getShortcutRegistry();
+
+  // Track single-click vs double-click open/close & single-click switch when detail is open
+  let lastObservedSelectedId = '';
+  let clickSeqStartedAt = 0;
+  let clickSeqPrevOpen = false;
+  let clickSeqPrevId = '';
+
+  function handleCaptureSelectFlow(flow: FlowSummary | null): void {
+    const now = Date.now();
+    if (now - clickSeqStartedAt > 550) {
+      clickSeqStartedAt = now;
+      clickSeqPrevOpen = detailOpen;
+      clickSeqPrevId = lastObservedSelectedId;
+    }
+    lastObservedSelectedId = flow ? String(flow.id) : '';
+    if (!flow) {
+      detailOpen = false;
+    }
+  }
+
+  function handleOpenDetail(flow: FlowSummary): void {
+    const now = Date.now();
+    const fromRecentClick = now - clickSeqStartedAt <= 550;
+    const fid = String(flow.id);
+    const shouldClose = fromRecentClick
+      ? clickSeqPrevOpen && clickSeqPrevId === fid
+      : detailOpen && lastObservedSelectedId === fid;
+
+    clickSeqStartedAt = 0;
+    selectedFlow = flow;
+    lastObservedSelectedId = fid;
+    detailOpen = !shouldClose;
+  }
+
+  async function ensureCommandPaletteLoaded(): Promise<void> {
+    if (!CommandPaletteComp) {
+      const mod = await import('../../features/shell/CommandPalette.svelte');
+      CommandPaletteComp = mod.default;
+    }
+  }
+
+  async function ensurePortModalLoaded(): Promise<void> {
+    if (!PortModalComp) {
+      const mod = await import('../../features/shell/PortModal.svelte');
+      PortModalComp = mod.default;
+    }
+  }
+
+  async function ensureQuickBarLoaded(): Promise<void> {
+    if (!QuickBarModalComp) {
+      const mod = await import('../../features/shell/QuickBarCustomizeModal.svelte');
+      QuickBarModalComp = mod.default;
+    }
+  }
+
+  let neighborFlowIds = $derived(captureFlows.map((f) => String(f.id)));
+  let currentFlowIndex = $derived(
+    selectedFlow ? neighborFlowIds.indexOf(String(selectedFlow.id)) : -1,
+  );
 
   let status = $state<WorkbenchStatus>({
     listening: false,
@@ -276,23 +380,34 @@
     openCommandPalette: () => {
       cmdPaletteOpen = true;
     },
+    openFile: () => {
+      if (activeView !== 'workbench') selectView('workbench');
+      captureWsRef?.triggerImportFile();
+    },
     openExportData: () => openDataTransferModal('export'),
     openImportData: () => openDataTransferModal('import'),
+    closeTab: () => captureWsRef?.closeCurrentTab(),
+    closeAllTabs: () => captureWsRef?.closeAllDynamicTabs(),
     quit: () => void shellWindow.close(),
     openToolWindow: (kind) => {
       const fn = TOOL_WIN_MAP[kind];
       if (fn) openWindowSafe(fn, kind);
     },
-    openToolPage: (id) => {
+    openToolPage: (id, params) => {
+      const qs = new URLSearchParams({ id, ...(params ?? {}) }).toString();
       void openNativeWindow('openToolPageWindow', id, {
         onUnavailable: () => {
-          window.open(`/tool?id=${encodeURIComponent(id)}`, '_blank', 'noopener');
+          window.open(`/tool?${qs}`, '_blank', 'noopener');
         },
       });
     },
     openCodec: (op, algo) => {
+      const target = resolveCodecToolPage(op, algo);
       void openNativeWindow('openCodecWindow', `${op}:${algo}`, {
-        onUnavailable: () => toast(t('qsc.no_standalone_win', { kind: 'codec' })),
+        onUnavailable: () => {
+          const qs = new URLSearchParams({ id: target.id, ...(target.params ?? {}) }).toString();
+          window.open(`/tool?${qs}`, '_blank', 'noopener');
+        },
       });
     },
     openScriptEnv: () => {
@@ -311,6 +426,19 @@
       else if (pane === 'history') selectView('history');
       else selectView('workbench');
     },
+    toggleSidebar: () => captureWsRef?.toggleSidebar(),
+    toggleLayout: () => {
+      if (detailOpen) {
+        detailDock = detailDock === 'bottom' ? 'right' : 'bottom';
+        try {
+          localStorage.setItem('qing.wb.detailDock', detailDock);
+        } catch {
+          /* ignore */
+        }
+      } else {
+        handleLayoutChange(toolLayout === 'rail' ? 'topbar' : 'rail');
+      }
+    },
     toggleZen: () => {
       zenMode = !zenMode;
     },
@@ -324,13 +452,18 @@
     openSSL: () => openWindowSafe('openSSLWindow', 'ssl'),
     openSSLAutoBypass: () => openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass'),
     ruleAction: (kind, subId) => {
-      if (subId === 'toggle' && kind in toolStates) {
+      if (subId === '__toggle' && kind in toolStates) {
         void handleToolToggle(getToolById(kind as ToolId));
         return;
       }
       const fn = RULE_WIN_MAP[kind];
       if (fn) openWindowSafe(fn, kind);
     },
+    accessControlAction: () => {
+      xwinSignals.settingsGoto.set('access-control');
+      openWindowSafe('openSettingsWindow', 'access-control');
+    },
+    deviceAction: () => openWindowSafe('openQRWindow', 'qr'),
     dnsCacheAction: (arg) => {
       if (arg === '__clear') {
         void clearDnsCache()
@@ -399,6 +532,10 @@
       else openCertModal({ tab: 'local', reason: 'manual' });
     },
     exportCert: () => openCertModal({ tab: 'detail', reason: 'manual' }),
+    openFeedback: () => {
+      xwinSignals.settingsGoto.set('about');
+      openWindowSafe('openSettingsWindow', 'feedback');
+    },
     openAbout: () => {
       xwinSignals.settingsGoto.set('about');
       openWindowSafe('openSettingsWindow', 'about');
@@ -410,6 +547,81 @@
     },
     notify: (msg) => toast(msg),
   };
+
+  const menuDynamicSources: DynamicMenuSources = {
+    ruleSubmenu: (kind) => {
+      if (kind in toolStates) {
+        return buildToolQuickMenuItems(getToolById(kind as ToolId), {
+          states: toolStates,
+          sysproxyConfig,
+          sslAutoBypassCount: lastSslAbCount,
+          upstreamStatus: lastUpstreamStatus,
+          onToggleMaster: (tItem) => handleToolToggle(tItem),
+          onOpenWindow: (tItem) => handleToolClick(tItem),
+          onRefreshStates: () => {
+            void loadInitialTools();
+            void loadInitialStatus();
+          },
+          onNotify: (msg) => toast(msg),
+        });
+      }
+      return [
+        {
+          id: `dyn.${kind}.manage`,
+          label: t(`rule.label.${kind}` as Parameters<typeof t>[0]),
+          action: () => menuDispatcher.ruleAction?.(kind, '__manage'),
+        },
+      ];
+    },
+    upstreamSubmenu: () =>
+      buildToolQuickMenuItems(getToolById('upstream'), {
+        states: toolStates,
+        sysproxyConfig,
+        sslAutoBypassCount: lastSslAbCount,
+        upstreamStatus: lastUpstreamStatus,
+        onToggleMaster: (tItem) => handleToolToggle(tItem),
+        onOpenWindow: (tItem) => handleToolClick(tItem),
+        onRefreshStates: () => {
+          void loadInitialTools();
+          void loadInitialStatus();
+        },
+        onNotify: (msg) => toast(msg),
+      }),
+  };
+
+  function handleDetailPopout(flowId: string, detail: FlowDetail): void {
+    xwinSignals.detailFlowRef.set({ id: flowId, flow: detail as unknown as Record<string, unknown> });
+    void openNativeWindow('openDetailWindow', flowId, {
+      onUnavailable: () => {
+        const opened = window.open(`/detail?id=${encodeURIComponent(flowId)}`, '_blank', 'noopener');
+        if (!opened) {
+          toast(t('detail.window_unsupported'));
+        }
+      },
+    });
+  }
+
+  function handleDetailJumpTool(toolId: string, ctx?: Record<string, unknown>): void {
+    const k = toolId.toLowerCase();
+    if (k === 'ssl' || k === 'sslproxying') {
+      openWindowSafe('openSSLWindow', 'ssl');
+      return;
+    }
+    if (k === 'ssl-autobypass' || k === 'ssl_autobypass' || k === 'autobypass') {
+      openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass');
+      return;
+    }
+    if (ctx && (k === 'grpc' || k === 'protobuf' || k === 'diff')) {
+      if (k === 'grpc') xwinSignals.toolIntentGrpc.set(ctx);
+      else if (k === 'protobuf') xwinSignals.toolIntentProtobuf.set(ctx);
+      else if (k === 'diff') xwinSignals.toolIntentDiff.set(ctx);
+    }
+    const winFn =
+      TOOL_WIN_MAP[k] ?? (k in RULE_WIN_MAP ? RULE_WIN_MAP[k as MenuRuleKind] : undefined);
+    if (winFn) {
+      openWindowSafe(winFn, k);
+    }
+  }
 
   let lastSslAbCount = $state(0);
   let lastUpstreamStatus = $state<'disabled' | 'ok' | 'degraded' | 'failed'>('disabled');
@@ -461,16 +673,27 @@
     try {
       const res = await toggleToolMaster(tool.id, toolStates);
       if (!res.ok) {
-        if (tool.id === 'ssl' && (res as { needCert?: boolean }).needCert) {
-          handleNeedCertGate({ needCert: true }, () => openCertModal({ reason: 'enable-ssl', tab: 'local' }), (msg) => toast(msg));
+        if (tool.id === 'ssl' && res.needCert) {
+          handleNeedCertGate(
+            { ok: false, needCert: true },
+            (opts) => openCertModal(opts),
+            (msg) => toast(msg),
+          );
           return;
         }
-        if ((res as { portConflict?: boolean }).portConflict) {
+        if (res.portConflict) {
           await promptPortConflictSwitch(
-            res as unknown as { conflictPort?: number; suggestedPort?: number; error?: string },
+            {
+              conflictPort: res.conflictPort,
+              suggestedPort: res.suggestedPort,
+              error: res.error,
+            },
             {
               enableSysProxyAfter: tool.id === 'sysproxy',
               startCapture: async () => captureCtrl.setCapturing(true),
+              enableSysProxy: async () => {
+                await handleToolToggle(getToolById('sysproxy'));
+              },
               onPortSwitched: () => void loadInitialStatus(),
               onNotify: (msg) => toast(msg),
             },
@@ -615,8 +838,45 @@
   });
 
   $effect(() => {
+    if (cmdPaletteOpen && !CommandPaletteComp) {
+      void ensureCommandPaletteLoaded();
+    }
+  });
+
+  $effect(() => {
+    if (portModalOpen && !PortModalComp) {
+      void ensurePortModalLoaded();
+    }
+  });
+
+  $effect(() => {
+    if (quickBarOpen && !QuickBarModalComp) {
+      void ensureQuickBarLoaded();
+    }
+  });
+
+  $effect(() => {
     void loadInitialStatus();
     void loadInitialTools();
+    void import('../../features/capture/flow-columns')
+      .then((m) => m.loadListUiFromServer())
+      .then((doc) => {
+        if (doc?.shortcuts) {
+          shortcutReg.applyFromServer(
+            doc.shortcuts as Parameters<typeof shortcutReg.applyFromServer>[0],
+          );
+        } else {
+          shortcutReg.markServerReady();
+        }
+      })
+      .catch(() => {});
+  });
+
+  let macBridgeRef: ReturnType<typeof installMacMenuBridge> | null = null;
+
+  $effect(() => {
+    void menuState;
+    macBridgeRef?.scheduleSync();
   });
 
   $effect(() => {
@@ -634,10 +894,26 @@
     const offModal = subscribeModalBus((snap) => {
       updateBanner = snap.updateBanner;
     });
+    const offScSync = shortcutReg.bindCrossWindowSync();
+    const offConfigHub = configHub.subscribe('*', () => {
+      void loadInitialStatus();
+      void loadInitialTools();
+    });
+    const offXwinSync = xwinSignals.sync.subscribe(() => {
+      void loadInitialStatus();
+      void loadInitialTools();
+    });
+    const offXwinPrefill = xwinSignals.prefill.subscribe((payload) => {
+      if (payload) {
+        selectView('workbench');
+      }
+    });
+
     const macBridge = installMacMenuBridge({
       getState: () => menuState,
       dispatcher: menuDispatcher,
     });
+    macBridgeRef = macBridge;
     macBridge.installObserver();
     macBridge.scheduleSync();
 
@@ -647,11 +923,38 @@
         lastSslAbCount = upd.sslAbCount;
         lastUpstreamStatus = upd.upstreamStatus;
       },
+      onSysproxyConfig: (cfg) => {
+        handleSysproxyConfigChange(cfg);
+      },
+      onAutoBypassAdded: (hosts) => {
+        if (hosts.length === 1) {
+          toast(t('ssl.ab_added_one', { host: hosts[0], dev: '' }));
+        } else if (hosts.length > 1) {
+          toast(t('ssl.ab_added_n', { n: hosts.length, first: hosts[0] }));
+        }
+      },
     });
     badgeCtrl.start();
 
     const healthMon = createHealthMonitor({
       getUiCapturing: () => status.capturing,
+      onHealth: (snap) => {
+        const patch: Partial<WorkbenchStatus> = {};
+        if (typeof snap.version === 'string' && snap.version && snap.version !== status.version) {
+          patch.version = snap.version;
+        }
+        if (
+          typeof snap.listenAddr === 'string' &&
+          snap.listenAddr &&
+          snap.listenAddr !== status.listenAddr
+        ) {
+          patch.listenAddr = snap.listenAddr;
+          patch.listening = Boolean(snap.capturing ?? status.capturing);
+        }
+        if (Object.keys(patch).length > 0) {
+          status = { ...status, ...patch };
+        }
+      },
       onUncapturedChange: (n) => {
         uncapturedCount = n;
       },
@@ -687,25 +990,101 @@
       }
       const ke = {
         key: e.key,
+        code: e.code,
         ctrlKey: e.ctrlKey,
         shiftKey: e.shiftKey,
         altKey: e.altKey,
         metaKey: e.metaKey,
         target: e.target as { tagName?: string; isContentEditable?: boolean } | null,
       };
-      if (shortcutReg.matchesId('zenMode', ke)) {
+      if (shortcutReg.matchesId('tools.palette', ke)) {
+        e.preventDefault();
+        cmdPaletteOpen = !cmdPaletteOpen;
+        return;
+      }
+      if (shortcutReg.matchesId('view.zen', ke)) {
         e.preventDefault();
         menuDispatcher.toggleZen?.();
         return;
       }
-      if (shortcutReg.matchesId('turboMode', ke)) {
+      if (shortcutReg.matchesId('debug.turbo', ke)) {
         e.preventDefault();
         menuDispatcher.toggleTurbo?.();
         return;
       }
-      if (shortcutReg.matchesId('incognito', ke)) {
+      if (shortcutReg.matchesId('debug.incognito', ke)) {
         e.preventDefault();
         menuDispatcher.toggleIncognito?.();
+        return;
+      }
+      if (shortcutReg.matchesId('debug.capture', ke)) {
+        e.preventDefault();
+        void handleToggleCapture();
+        return;
+      }
+      if (shortcutReg.matchesId('flows.clear', ke)) {
+        e.preventDefault();
+        void handleClearFlows();
+        return;
+      }
+      if (shortcutReg.matchesId('proxy.sysproxy', ke)) {
+        e.preventDefault();
+        void handleToolToggle(getToolById('sysproxy'));
+        return;
+      }
+      if (shortcutReg.matchesId('view.sidebar', ke)) {
+        e.preventDefault();
+        captureWsRef?.toggleSidebar();
+        return;
+      }
+      if (shortcutReg.matchesId('view.layout', ke)) {
+        e.preventDefault();
+        void menuDispatcher.toggleLayout?.();
+        return;
+      }
+      if (shortcutReg.matchesId('view.workbench', ke)) {
+        e.preventDefault();
+        selectView('workbench');
+        return;
+      }
+      if (shortcutReg.matchesId('view.collections', ke)) {
+        e.preventDefault();
+        selectView('collections');
+        return;
+      }
+      if (shortcutReg.matchesId('view.envs', ke)) {
+        e.preventDefault();
+        selectView('environments');
+        return;
+      }
+      if (shortcutReg.matchesId('view.history', ke)) {
+        e.preventDefault();
+        selectView('history');
+        return;
+      }
+      if (shortcutReg.matchesId('view.zoomIn', ke)) {
+        e.preventDefault();
+        applyZoom(zoomPct + 10);
+        return;
+      }
+      if (shortcutReg.matchesId('view.zoomOut', ke)) {
+        e.preventDefault();
+        applyZoom(zoomPct - 10);
+        return;
+      }
+      if (shortcutReg.matchesId('view.zoomReset', ke)) {
+        e.preventDefault();
+        applyZoom(100);
+        return;
+      }
+      if (shortcutReg.matchesId('debug.sslWin', ke)) {
+        e.preventDefault();
+        openWindowSafe('openSSLWindow', 'ssl');
+        return;
+      }
+      if (shortcutReg.matchesId('debug.sslAutoBypassWin', ke)) {
+        e.preventDefault();
+        openWindowSafe('openSSLAutoBypassWindow', 'ssl-autobypass');
         return;
       }
       dispatchToolShortcut(
@@ -731,10 +1110,16 @@
       offFlush();
       offSave();
       offModal();
+      offScSync();
+      offConfigHub();
+      offXwinSync();
+      offXwinPrefill();
       offSync();
+      macBridgeRef = null;
       macBridge.dispose();
       badgeCtrl.stop();
       healthMon.stop();
+      detailPrefetcher.cancelAll();
       configHub.dispose();
       window.removeEventListener('keydown', onKeydown);
     };
@@ -742,9 +1127,17 @@
 
   $effect(() => {
     let lastSnapCapturing: boolean | undefined;
+    let lastConnected: boolean | undefined;
     const unsub = captureCtrl.subscribe((snap) => {
       untrack(() => {
         captureFlows = snap.flows;
+        captureOlderLoaded = snap.olderLoaded;
+        captureOlderDone = snap.olderDone;
+        captureOlderBusy = snap.olderBusy;
+        if (lastConnected !== snap.connected) {
+          lastConnected = snap.connected;
+          configHub.setFlowStreamActive(snap.connected);
+        }
         const nextPatch: Partial<WorkbenchStatus> = {
           totalCount: snap.flows.length,
         };
@@ -774,8 +1167,20 @@
 
   async function handleToggleCapture(): Promise<void> {
     captureBusy = true;
+    const enabling = !status.capturing;
     try {
-      await captureCtrl.setCapturing(!status.capturing);
+      const ok = await captureCtrl.setCapturing(enabling);
+      if (!ok && enabling) {
+        const conflict = captureCtrl.getSnapshot().portConflict;
+        if (conflict) {
+          await promptPortConflictSwitch(conflict, {
+            enableSysProxyAfter: false,
+            startCapture: async () => captureCtrl.setCapturing(true),
+            onPortSwitched: () => void loadInitialStatus(),
+            onNotify: (msg) => toast(msg),
+          });
+        }
+      }
       await loadInitialStatus();
     } finally {
       captureBusy = false;
@@ -834,7 +1239,7 @@
   <!-- Dedicated 36px Window Title Bar (matches legacy .menubar; macOS hides menuBar slot) -->
   <MainTitleBar title="qing">
     {#snippet menuBar()}
-      <DesktopMenuBar {menuState} dispatcher={menuDispatcher} />
+      <DesktopMenuBar {menuState} dispatcher={menuDispatcher} dynamicSources={menuDynamicSources} />
     {/snippet}
   </MainTitleBar>
 
@@ -936,6 +1341,9 @@
                 onToolClick={(tool) => void handleToolClick(tool)}
                 onToolToggle={(tool) => void handleToolToggle(tool)}
                 onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
+                onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
+                onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
+                onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
               />
               <span class="wb-divider" aria-hidden="true"></span>
             {/if}
@@ -951,14 +1359,56 @@
             {@render workspaceSlot(activeView)}
           {:else if activeView === 'workbench'}
             {#snippet defaultDetailSlot(flow: FlowSummary)}
-              <FlowDetailInspector {flow} onClose={() => (selectedFlow = null)} />
+              <FlowDetailInspector
+                {flow}
+                bind:dockMode={detailDock}
+                bind:maximized={detailMaximized}
+                {neighborFlowIds}
+                {currentFlowIndex}
+                onDockChange={(nextDock) => {
+                  detailDock = nextDock;
+                }}
+                onMaximizeChange={(nextMax) => {
+                  detailMaximized = nextMax;
+                }}
+                onPopout={handleDetailPopout}
+                onJumpTool={handleDetailJumpTool}
+                onClose={() => (detailOpen = false)}
+              />
             {/snippet}
             <CaptureWorkspace
+              bind:this={captureWsRef}
               flows={captureFlows}
               capturing={status.capturing}
               bind:selectedFlow
+              batchId=""
+              olderLoaded={captureOlderLoaded}
+              olderDone={captureOlderDone}
+              olderBusy={captureOlderBusy}
+              {externalOpenPaths}
+              onSelectFlow={handleCaptureSelectFlow}
               onCountsChange={handleCaptureCounts}
-              detailSlot={detailSlot ?? defaultDetailSlot}
+              onLoadOlder={() => void captureCtrl.loadOlderFlows()}
+              onClearLive={() => void handleClearFlows()}
+              onOpenDetail={handleOpenDetail}
+              onHoverPrefetchFlow={(f) => detailPrefetcher.scheduleHoverPrefetch(f.id, 80, f.respRev)}
+              onSearchProgress={(p) => {
+                searchStatusText = p.visible ? p.text : '';
+              }}
+              onSelectedCountChange={(n) => {
+                if (status.selectedCount !== n) {
+                  status = { ...status, selectedCount: n };
+                }
+              }}
+              onConfigChanged={(ev) => {
+                if (ev && typeof ev === 'object') {
+                  configHub.emitConfigChange(ev as { domain: string; rev?: number }, true);
+                }
+              }}
+              onLocalMetaPatch={(ids, patch) => captureCtrl.applyLocalMetaPatch(ids, patch)}
+              onRemoveFlowsLocal={(ids) => captureCtrl.removeFlowsLocal(ids)}
+              onMarkLocalRead={(ids, read) => captureCtrl.markLocalRead(ids, read)}
+              detailSlot={detailOpen ? (detailSlot ?? defaultDetailSlot) : undefined}
             />
           {:else}
             {@const viewMeta = currentNavItem()}
@@ -1010,6 +1460,9 @@
                 onToolClick={(tool) => void handleToolClick(tool)}
                 onToolToggle={(tool) => void handleToolToggle(tool)}
                 onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
+                onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
+                onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
+                onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
               />
             {/if}
           </div>
@@ -1021,7 +1474,12 @@
   <!-- Compact Bottom Status Bar -->
   <footer class="wb-statusbar" data-testid="wb-statusbar">
     <div class="wb-status-group">
-      <span class="wb-status-item" data-testid="wb-status-listen">
+      <button
+        type="button"
+        class="wb-status-item wb-status-btn"
+        data-testid="wb-status-listen"
+        onclick={() => (portModalOpen = true)}
+      >
         <span
           class="wb-dot wb-dot-sm"
           class:wb-dot-live={status.listening}
@@ -1031,7 +1489,7 @@
         {#if status.listenAddr}
           <span class="wb-mono wb-muted">{status.listenAddr}</span>
         {/if}
-      </span>
+      </button>
       <span class="wb-divider" aria-hidden="true"></span>
       <button
         type="button"
@@ -1102,23 +1560,29 @@
     </div>
   </footer>
 
-  <!-- Global Modals, Command Palette, Port Editor, QuickBar Customize, System Modals (#18 / #19) -->
+  <!-- Global Modals, Lazy Command Palette, Port Editor, QuickBar Customize, System Modals (#18 / #19) -->
   <DialogHost />
   <SystemModalsHost />
-  <CommandPalette bind:open={cmdPaletteOpen} {menuState} dispatcher={menuDispatcher} />
-  <PortModal
-    bind:open={portModalOpen}
-    currentPort={listenPort}
-    onSaved={() => {
-      void loadInitialStatus();
-      void loadInitialTools();
-    }}
-  />
-  <QuickBarCustomizeModal
-    bind:open={quickBarOpen}
-    config={quickBarCfg}
-    onChange={handleQuickBarChange}
-  />
+  {#if CommandPaletteComp}
+    <CommandPaletteComp bind:open={cmdPaletteOpen} {menuState} dispatcher={menuDispatcher} />
+  {/if}
+  {#if PortModalComp}
+    <PortModalComp
+      bind:open={portModalOpen}
+      currentPort={listenPort}
+      onSaved={() => {
+        void loadInitialStatus();
+        void loadInitialTools();
+      }}
+    />
+  {/if}
+  {#if QuickBarModalComp}
+    <QuickBarModalComp
+      bind:open={quickBarOpen}
+      config={quickBarCfg}
+      onChange={handleQuickBarChange}
+    />
+  {/if}
 </div>
 
 <style>

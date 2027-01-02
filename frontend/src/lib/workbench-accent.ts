@@ -283,7 +283,10 @@ export function resolveWorkbenchAccentInput(ctx: ResolveAccentContext): {
   isExplicit: boolean;
 } {
   if (ctx.kernelAccentExplicit === true) {
-    const chosen = normalizeHex(ctx.storedAccent) ?? normalizeHex(ctx.kernelAccent);
+    const storedRaw = normalizeHex(ctx.storedAccent);
+    const kernelRaw = normalizeHex(ctx.kernelAccent);
+    const autoAmber = storedRaw === LEGACY_AMBER_ACCENT && ctx.preBootAccent === null;
+    const chosen = autoAmber ? (kernelRaw ?? storedRaw) : (storedRaw ?? kernelRaw);
     return chosen ? { accent: chosen, isExplicit: true } : { accent: null, isExplicit: false };
   }
 

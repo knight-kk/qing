@@ -6,7 +6,7 @@
   // - StructuredSearchBar (10-row builder, server full-text + chunked search + #stFind progress)
   // - FlowVirtualList (32+ columns, header menu, sort, resize, reorder, highlights, unread, Load Older)
   // - 22-item flow context menu + 6 lazy-loaded helper modals (UrlView, CodeGen, Replay, EditResend, AutoHighlight, MergeHar)
-  import { onDestroy, onMount, type Component, type Snippet } from 'svelte';
+  import { onDestroy, onMount, untrack, type Component, type Snippet } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { deleteJSON, getJSON } from '../../lib/api/http';
   import {
@@ -734,7 +734,7 @@
     void flows.length;
     void flows;
     if (flows.length <= 40) {
-      treeVersion += 1;
+      treeVersion = untrack(() => treeVersion) + 1;
     } else {
       treeRefresher.schedule();
     }
@@ -910,7 +910,7 @@
 
   function handleToggleFavorite(flowId: string): void {
     const flow = rawLiveAndPatched.find((f) => f.id === flowId);
-    persistTree(toggleFavoriteFlow(treePersisted, flow ?? flowId));
+    persistTree(toggleFavoriteFlow(treePersisted, flow ?? flowId, FAV_ROOT_FOLDER_ID));
   }
 
   function handleToggleBookmarkDomain(domain: string): void {
@@ -1273,6 +1273,37 @@
     return openHistoryBatchTab(targetBatchId, label);
   }
 
+  export function toggleSidebar(): void {
+    handleToggleCollapse();
+  }
+
+  export function refreshMetaFromServer(): void {
+    void refreshAppMeta();
+  }
+
+  export function triggerImportFile(): void {
+    openImportFilePicker((tab) => addOrFocusFileTab(tab));
+  }
+
+  export function closeCurrentTab(): void {
+    closeDynamicTab(activeTabKey);
+  }
+
+  export function closeAllDynamicTabs(): void {
+    const closable = dynamicRecords.filter((r) => r.meta.closable).map((r) => r.meta.key);
+    if (closable.length > 0) closeDynamicTabsBatch(closable);
+  }
+
+  export function getVisibleFlowIds(): string[] {
+    return visibleFlows.map((f) => String(f.id));
+  }
+
+  export function rescanSearchDelta(ids: readonly string[]): void {
+    const active = activeTabKey === 'debug' && searchRules.some((r) => isSearchRuleActive(r) && ruleNeedsServer(r));
+    if (!active || serverSearch.ids === null || ids.length === 0) return;
+    void executeServerSearch([...ids]);
+  }
+
   // Derived data pipelines
   let rawLiveAndPatched = $derived(
     flows.filter((f) => !localDeleted.has(String(f.id))).map(resolveEffectiveFlow),
@@ -1352,17 +1383,29 @@
   );
 
   $effect(() => {
-    onSearchProgress?.(searchProgress);
+    const progress = searchProgress;
+    untrack(() => onSearchProgress?.(progress));
   });
 
   $effect(() => {
-    if (!selectedFlow) return;
-    const curId = selectedFlow.id;
-    const found = tabBaseFlows.find((f) => f.id === curId) ?? null;
+    const base = tabBaseFlows;
+    const cur = untrack(() => selectedFlow);
+    if (!cur) return;
+    const curId = cur.id;
+    const found = base.find((f) => f.id === curId) ?? null;
     if (!found) {
       selectedFlow = null;
-      onSelectFlow?.(null);
-    } else if (found !== selectedFlow) {
+      untrack(() => onSelectFlow?.(null));
+    } else if (
+      found.read !== cur.read ||
+      found.highlight !== cur.highlight ||
+      found.remark !== cur.remark ||
+      found.statusCode !== cur.statusCode ||
+      found.pending !== cur.pending ||
+      found.respRev !== cur.respRev ||
+      found.durationMs !== cur.durationMs ||
+      found.respSize !== cur.respSize
+    ) {
       selectedFlow = found;
     }
   });
@@ -1374,11 +1417,15 @@
       if (visibleSet.has(id)) selCount += 1;
     }
     if (selCount === 0 && selectedId && visibleSet.has(selectedId)) selCount = 1;
-    onSelectedCountChange?.(selCount);
-    onCountsChange?.({
-      total: tabBaseFlows.length,
-      visible: visibleFlows.length,
-      selected: selCount,
+    const total = tabBaseFlows.length;
+    const visible = visibleFlows.length;
+    untrack(() => {
+      onSelectedCountChange?.(selCount);
+      onCountsChange?.({
+        total,
+        visible,
+        selected: selCount,
+      });
     });
   });
 
@@ -1618,5 +1665,34 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  .wb-cap-main:has(> .wb-detail-slot > :global([data-dock='right']:not([data-maximized='1']))) {
+    flex-direction: row;
+  }
+
+  .wb-cap-main:has(> .wb-detail-slot > :global([data-dock='right']:not([data-maximized='1'])))
+    .wb-cap-list-card {
+    flex: 1 1 auto;
+    min-width: 240px;
+    min-height: 0;
+  }
+
+  .wb-cap-main:has(> .wb-detail-slot > :global([data-dock='right']:not([data-maximized='1'])))
+    > .wb-detail-slot {
+    height: 100%;
+    min-width: 0;
+  }
+
+  .wb-cap-main:has(> .wb-detail-slot > :global([data-maximized='1'])) > .wb-cap-list-card {
+    display: none;
+  }
+
+  .wb-cap-main:has(> .wb-detail-slot > :global([data-maximized='1'])) > .wb-detail-slot {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
   }
 </style>

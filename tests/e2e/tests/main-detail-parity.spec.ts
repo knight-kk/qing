@@ -177,10 +177,10 @@ test.describe('Detail Inspector M1 Parity (#21)', () => {
     const errors = await gotoBooted(page, '/');
     expect(errors).toEqual([]);
 
-    // 1. Open JSON + Query flow
+    // 1. Open JSON + Query flow (double-click opens detail; single-click switches while open)
     const jsonRow = page.getByRole('row').filter({ hasText: jsonPath }).first();
     await expect(jsonRow).toBeVisible({ timeout: 10_000 });
-    await jsonRow.click();
+    await jsonRow.dblclick();
 
     const inspector = page.getByTestId('wb-detail-inspector');
     await expect(inspector).toBeVisible();

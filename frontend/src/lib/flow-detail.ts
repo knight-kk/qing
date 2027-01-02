@@ -72,6 +72,12 @@ export interface InterceptorHit {
   action?: string;
   count?: number;
   detail?: string;
+  reqCount?: number;
+  respCount?: number;
+  reqStatus?: string;
+  respStatus?: string;
+  reqStatusNote?: string;
+  respStatusNote?: string;
 }
 
 export interface RespSnapshot {

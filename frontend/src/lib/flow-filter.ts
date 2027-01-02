@@ -6,10 +6,10 @@
 // ============================================================
 
 export interface FlowInterceptorHit {
-  kind: string;
+  kind?: string;
   id?: string;
   name?: string;
-  count: number;
+  count?: number;
   reqCount?: number;
   respCount?: number;
   reqStatus?: string;
@@ -85,6 +85,7 @@ export interface FlowSummary {
   appProto?: string;
   tunnel?: boolean;
   pending?: boolean;
+  respRev?: number;
   error?: string;
   remark?: string;
   highlight?: string;

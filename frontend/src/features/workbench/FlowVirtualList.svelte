@@ -273,6 +273,22 @@
       return;
     }
 
+    if (
+      ev.key === 'Enter' &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.shiftKey &&
+      !ev.altKey &&
+      selectedId
+    ) {
+      const targetFlow = sortedCache.find((f) => f.id === selectedId);
+      if (targetFlow) {
+        ev.preventDefault();
+        onOpenDetail?.(targetFlow);
+        return;
+      }
+    }
+
     if (sortedCache.length === 0) return;
     const curIdx = Math.max(0, sortedCache.findIndex((f) => f.id === selectedId));
     let nextIdx = -1;

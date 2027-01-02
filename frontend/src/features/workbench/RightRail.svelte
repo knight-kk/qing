@@ -27,6 +27,9 @@
     badgeMeta?: Partial<Record<ToolId, ToolRichBadgeMeta>>;
     /** Optional cascading context menu handler; defaults to onToolToggle for backward compat */
     onToolContextMenu?: (e: MouseEvent, tool: ToolEntry) => void;
+    onOpenToolPage?: (id: string) => void;
+    onOpenScriptEnv?: () => void;
+    onOpenAccessTokens?: () => void;
   }
 
   let {
@@ -38,6 +41,9 @@
     hiddenIds,
     badgeMeta,
     onToolContextMenu,
+    onOpenToolPage,
+    onOpenScriptEnv,
+    onOpenAccessTokens,
   }: Props = $props();
 
   const assistantGroup = $derived(applyQuickBarToTools(TOOL_GROUPS[0].items, order, hiddenIds));
@@ -243,7 +249,12 @@
 
     <span class="wb-rr-sep" aria-hidden="true"></span>
 
-    <LowFreqToolsMenu placement="rail" />
+    <LowFreqToolsMenu
+      placement="rail"
+      {onOpenToolPage}
+      {onOpenScriptEnv}
+      {onOpenAccessTokens}
+    />
   </div>
 </aside>
 

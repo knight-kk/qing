@@ -17,9 +17,12 @@ export interface TierModalHandle {
 }
 
 export function mountHosts(): typeof bus {
-  mount(DialogHost, { target: document.body });
-  mount(SystemModalsHost, { target: document.body });
-  bus.resetModalBusForTest();
+  // App.svelte already mounts singleton DialogHost & SystemModalsHost inside wb-root.
+  if (!document.querySelector('[data-testid="wb-root"]')) {
+    mount(DialogHost, { target: document.body });
+    mount(SystemModalsHost, { target: document.body });
+    bus.resetModalBusForTest();
+  }
   return bus;
 }
 

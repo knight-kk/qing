@@ -99,13 +99,19 @@
     onJumpTool,
   }: Props = $props();
 
-  // ---- Lazy Heavy Viewer Loaders (never enter main.html first screen) ----
-  const loadJsonTree = () => import('../detail/DetailJsonTree.svelte').then((m) => m.default);
-  const loadHexViewer = () => import('../detail/DetailHexViewer.svelte').then((m) => m.default);
-  const loadPreviewPane = () => import('../detail/DetailPreviewPane.svelte').then((m) => m.default);
-  const loadProtoPane = () => import('../detail/DetailProtoPane.svelte').then((m) => m.default);
-  const loadStreamPane = () => import('../detail/DetailStreamPane.svelte').then((m) => m.default);
-  const loadDiffBar = () => import('../detail/DetailDiffBar.svelte').then((m) => m.default);
+  // ---- Lazy Heavy Viewer Loaders (memoized so {#await} never remounts viewers) ----
+  let jsonTreePromise: Promise<typeof import('../detail/DetailJsonTree.svelte').default> | null = null;
+  let hexViewerPromise: Promise<typeof import('../detail/DetailHexViewer.svelte').default> | null = null;
+  let previewPanePromise: Promise<typeof import('../detail/DetailPreviewPane.svelte').default> | null = null;
+  let protoPanePromise: Promise<typeof import('../detail/DetailProtoPane.svelte').default> | null = null;
+  let streamPanePromise: Promise<typeof import('../detail/DetailStreamPane.svelte').default> | null = null;
+  let diffBarPromise: Promise<typeof import('../detail/DetailDiffBar.svelte').default> | null = null;
+  const loadJsonTree = () => (jsonTreePromise ??= import('../detail/DetailJsonTree.svelte').then((m) => m.default));
+  const loadHexViewer = () => (hexViewerPromise ??= import('../detail/DetailHexViewer.svelte').then((m) => m.default));
+  const loadPreviewPane = () => (previewPanePromise ??= import('../detail/DetailPreviewPane.svelte').then((m) => m.default));
+  const loadProtoPane = () => (protoPanePromise ??= import('../detail/DetailProtoPane.svelte').then((m) => m.default));
+  const loadStreamPane = () => (streamPanePromise ??= import('../detail/DetailStreamPane.svelte').then((m) => m.default));
+  const loadDiffBar = () => (diffBarPromise ??= import('../detail/DetailDiffBar.svelte').then((m) => m.default));
 
   // ---- Storage helpers ----
   function loadInitialHeight(): number {
@@ -517,7 +523,7 @@
   }
 
   function maxWidthForContainer(): number {
-    const parent = inspectorEl?.parentElement;
+    const parent = inspectorEl?.parentElement?.parentElement ?? inspectorEl?.parentElement;
     if (parent && parent.clientWidth > 0) {
       return Math.max(MIN_WIDTH, Math.round(parent.clientWidth * 0.72));
     }
@@ -536,10 +542,14 @@
     const parent = inspectorEl?.parentElement?.parentElement;
     if (!parent || typeof ResizeObserver === 'undefined') return;
     const syncMax = (): void => {
-      maxHeightPx = maxHeightForContainer();
-      maxWidthPx = maxWidthForContainer();
-      if (heightPx > maxHeightPx) heightPx = maxHeightPx;
-      if (widthPx > maxWidthPx) widthPx = maxWidthPx;
+      const mh = maxHeightForContainer();
+      const mw = maxWidthForContainer();
+      maxHeightPx = mh;
+      maxWidthPx = mw;
+      untrack(() => {
+        if (heightPx > mh) heightPx = mh;
+        if (widthPx > mw) widthPx = mw;
+      });
     };
     syncMax();
     const ro = new ResizeObserver(syncMax);
@@ -637,6 +647,7 @@
   $effect(() => {
     if (standalone) return;
     const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === ']' || e.code === 'BracketRight')) {
         e.preventDefault();
         toggleDock();
@@ -1091,7 +1102,7 @@
                     side="req"
                     fallbackText={reqBodyText}
                     totalBytes={reqBodyTotalBytes || effectiveFlow.reqSize}
-                    loadRemote={Boolean(effectiveFlow.reqBodyFile || (effectiveFlow.reqBodySize ?? 0) > 0)}
+                    loadRemote={Boolean(effectiveFlow.reqBodyFile)}
                   />
                 {/await}
               {:else if reqTab === 'raw'}
@@ -1296,7 +1307,7 @@
                     side="resp"
                     fallbackText={respBodyText}
                     totalBytes={respBodyTotalBytes || effectiveFlow.respSize}
-                    loadRemote={Boolean(effectiveFlow.respBodyFile || (effectiveFlow.respBodySize ?? 0) > 0)}
+                    loadRemote={Boolean(effectiveFlow.respBodyFile)}
                   />
                 {/await}
               {:else if respTab === 'raw'}

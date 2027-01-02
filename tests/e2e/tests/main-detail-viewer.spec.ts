@@ -165,7 +165,7 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
 
     const flowRow = page.getByRole('row').filter({ hasText: flowPath }).first();
     await expect(flowRow).toBeVisible({ timeout: 10_000 });
-    await flowRow.click();
+    await flowRow.dblclick();
 
     const inspector = page.getByTestId('wb-detail-inspector');
     await expect(inspector).toBeVisible();
@@ -310,7 +310,7 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
     await gotoBooted(page, '/');
     const rowAfterReload = page.getByRole('row').filter({ hasText: flowPath }).first();
     await expect(rowAfterReload).toBeVisible({ timeout: 10_000 });
-    await rowAfterReload.click();
+    await rowAfterReload.dblclick();
     await expect(page.getByTestId('wb-detail-inspector')).toHaveAttribute(
       'data-height',
       String(afterHeight),

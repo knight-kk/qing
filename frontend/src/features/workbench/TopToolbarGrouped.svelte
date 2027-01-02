@@ -23,6 +23,9 @@
     hiddenIds?: ReadonlySet<ToolId>;
     badgeMeta?: Partial<Record<ToolId, ToolRichBadgeMeta>>;
     onToolContextMenu?: (e: MouseEvent, tool: ToolEntry) => void;
+    onOpenToolPage?: (id: string) => void;
+    onOpenScriptEnv?: () => void;
+    onOpenAccessTokens?: () => void;
   }
 
   let {
@@ -34,6 +37,9 @@
     hiddenIds,
     badgeMeta,
     onToolContextMenu,
+    onOpenToolPage,
+    onOpenScriptEnv,
+    onOpenAccessTokens,
   }: Props = $props();
 
   type ToolbarTone = 'success' | 'warning' | 'error' | 'primary';
@@ -141,7 +147,12 @@
     {/if}
   {/each}
 
-  <LowFreqToolsMenu placement="topbar" />
+  <LowFreqToolsMenu
+    placement="topbar"
+    {onOpenToolPage}
+    {onOpenScriptEnv}
+    {onOpenAccessTokens}
+  />
 </div>
 
 <style>

@@ -267,6 +267,27 @@ test.describe('新主工作台跨窗口主题 / 强调色同步', () => {
     expect(reset.ok()).toBeTruthy();
 
     const context = await browser.newContext({ viewport: VIEWPORT });
+    // Avoid persisting accentExplicit=true onto the shared worker kernel (which cannot be cleared back to false)
+    await context.route('**/api/theme', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON() as Record<string, unknown> | null;
+        if (body && 'accent' in body) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              ok: true,
+              theme: 'light',
+              mode: 'light',
+              accent: body.accent,
+              accentExplicit: true,
+            }),
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
     const main = await context.newPage();
     await gotoBooted(main, '/');
     const settings = await context.newPage();

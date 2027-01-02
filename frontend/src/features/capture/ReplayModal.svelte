@@ -329,7 +329,7 @@
   }
 
   .rp-btn-primary:hover:not(:disabled) {
-    filter: brightness(1.06);
-    background: var(--wb-primary);
+    background: var(--wb-accent-hover, var(--wb-primary));
+    border-color: var(--wb-accent-hover, var(--wb-primary));
   }
 </style>

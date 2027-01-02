@@ -163,7 +163,7 @@ body.motion-reduced .qsel-pop.qm-leaving{animation:qmFadeOut var(--m-exit-menu) 
   transition:background-color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),opacity var(--m-micro) var(--ease-enter);
 }
 .qm-btn:hover:not(:disabled){background:var(--wb-surface-container-highest, var(--hover));border-color:var(--wb-outline, var(--hb))}
-.qm-btn:active:not(:disabled){transform:scale(var(--m-press-scale, 1))}
+.qm-btn:active:not(:disabled){background:var(--btn-hover, var(--bg3))}
 .qm-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--wb-focus-ring, var(--ring))}
 .qm-btn:disabled{opacity:.45;cursor:not-allowed}
 .qm-btn.qm-btn-primary{
