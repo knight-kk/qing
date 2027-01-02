@@ -43,11 +43,28 @@ func injectEmptyDist(srv *Server) {
 }
 
 // 路由登记表钉子：登记路由除主窗 "/"（别名 main）外，必须全部属于壳能力契约包
-// shellapi.Specs 的 25 路独立窗口表；不要照抄 childlibs 裁剪表（那张表漏了 /upstream）。
-// M1 登记 "/"（未切换）与 /qr（试点窗口，未切换）。
+// shellapi.Specs 的独立窗口表；不要照抄 childlibs 裁剪表（那张表漏了 /upstream）。
+// 当前登记 "/"（未切换）、/qr（试点窗口，未切换）与 13 路 M2 规则子窗口（均指向 app/rules.html，未切换）。
+var expectedM2RuleRoutes = []string{
+	"/rewrite",
+	"/rewriteedit",
+	"/modassist",
+	"/dynassist",
+	"/mirror",
+	"/gateway",
+	"/breakpoint",
+	"/bpedit",
+	"/bpexec",
+	"/bpresp",
+	"/script",
+	"/scriptedit",
+	"/scripttpl",
+}
+
 func TestNewUIRoutes_MembershipPin(t *testing.T) {
-	if len(newUIRoutes) != 2 {
-		t.Fatalf("当前应登记 / 与 /qr 两条，实登记 %d 条：%v", len(newUIRoutes), newUIRoutes)
+	wantTotal := 2 + len(expectedM2RuleRoutes)
+	if len(newUIRoutes) != wantTotal {
+		t.Fatalf("当前应登记 %d 条（/、/qr 及 13 路 M2 规则子窗），实登记 %d 条：%v", wantTotal, len(newUIRoutes), newUIRoutes)
 	}
 	mainEntry, ok := newUIRoutes["/"]
 	if !ok {
@@ -60,7 +77,7 @@ func TestNewUIRoutes_MembershipPin(t *testing.T) {
 		t.Fatalf("/ 的别名应为 main，实得 %q", mainEntry.alias)
 	}
 	if mainEntry.switched {
-		t.Fatal("M1 阶段 / 应为未切换（登记 ≠ 默认启用，GLOSSARY「路由切换」）")
+		t.Fatal("M1/M2 阶段 / 应为未切换（登记 ≠ 默认启用，GLOSSARY「路由切换」）")
 	}
 	qrEntry, ok := newUIRoutes["/qr"]
 	if !ok {
@@ -72,14 +89,133 @@ func TestNewUIRoutes_MembershipPin(t *testing.T) {
 	if qrEntry.switched {
 		t.Fatal("Phase 0 的 /qr 应为未切换（登记 ≠ 默认启用，GLOSSARY「路由切换」）")
 	}
+	for _, route := range expectedM2RuleRoutes {
+		e, ok := newUIRoutes[route]
+		if !ok {
+			t.Fatalf("M2 规则子窗路由 %s 必须已登记", route)
+		}
+		if e.entry != "app/rules.html" {
+			t.Fatalf("%s 的入口应为 app/rules.html，实得 %q", route, e.entry)
+		}
+		if e.switched {
+			t.Fatalf("%s 应为未切换（默认通过 Beta 或 QING_NEW_UI 启用）", route)
+		}
+	}
 	for route := range newUIRoutes {
 		if route == "/" {
 			continue
 		}
 		if _, ok := shellapi.ByPath(route); !ok {
-			t.Fatalf("登记路由 %s 不在 shellapi.Specs 25 路独立窗口表内", route)
+			t.Fatalf("登记路由 %s 不在 shellapi.Specs 独立窗口表内", route)
 		}
 	}
+}
+
+// Beta 开关与 QING_NEW_UI 优先级：
+// 1. 非空 QING_NEW_UI 始终高于 Config.NewUIBeta（否定值强制旧前端，列表/all 强制对应新前端）；
+// 2. QING_NEW_UI 为空且 Config.NewUIBeta=true 时，全部 15 条已登记路由走新前端，未登记路由仍走旧前端；
+// 3. 入口产物缺失时无论任何开关取值一律回退旧前端。
+func TestHandleUI_NewUIBeta_PriorityAndFallback(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	injectDist(srv, map[string]string{
+		"app/main.html":  "<!doctype html>NEW-MAIN-MARKER",
+		"app/qr.html":    "<!doctype html>NEW-QR-MARKER",
+		"app/rules.html": "<!doctype html>NEW-RULES-MARKER",
+	})
+	srv.cfgMu.Lock()
+	srv.cfg.NewUIBeta = true
+	srv.cfgMu.Unlock()
+
+	t.Run("Beta开启_未设环境变量_全部已登记走新前端", func(t *testing.T) {
+		t.Setenv(newUIEnv, "")
+		if body := getUI(t, srv, "/").Body.String(); !strings.Contains(body, "NEW-MAIN-MARKER") {
+			t.Fatal("Beta=true 时 / 应返回新主工作台")
+		}
+		if body := getUI(t, srv, "/qr").Body.String(); !strings.Contains(body, "NEW-QR-MARKER") {
+			t.Fatal("Beta=true 时 /qr 应返回新 QR 页面")
+		}
+		for _, route := range expectedM2RuleRoutes {
+			if body := getUI(t, srv, route).Body.String(); !strings.Contains(body, "NEW-RULES-MARKER") {
+				t.Fatalf("Beta=true 时 %s 应返回 app/rules.html", route)
+			}
+		}
+		// 未登记路由仍走旧前端
+		for _, route := range []string{"/settings", "/upstream", "/hosts", "/hostswin"} {
+			if body := getUI(t, srv, route).Body.String(); strings.Contains(body, "NEW-") {
+				t.Fatalf("未登记路由 %s 在 Beta=true 时不得走新前端", route)
+			}
+		}
+	})
+
+	t.Run("环境变量否定值优先于Beta", func(t *testing.T) {
+		for _, env := range []string{"0", "false", "off", "no", "disable", "disabled"} {
+			t.Setenv(newUIEnv, env)
+			for _, route := range append([]string{"/", "/qr"}, expectedM2RuleRoutes...) {
+				if body := getUI(t, srv, route).Body.String(); strings.Contains(body, "NEW-") {
+					t.Fatalf("QING_NEW_UI=%q 应覆盖 Beta=true，%s 必须走旧前端", env, route)
+				}
+			}
+		}
+	})
+
+	t.Run("环境变量定向列表优先于Beta", func(t *testing.T) {
+		t.Setenv(newUIEnv, "qr,rewrite")
+		if body := getUI(t, srv, "/qr").Body.String(); !strings.Contains(body, "NEW-QR-MARKER") {
+			t.Fatal("QING_NEW_UI=qr,rewrite 时 /qr 应走新前端")
+		}
+		if body := getUI(t, srv, "/rewrite").Body.String(); !strings.Contains(body, "NEW-RULES-MARKER") {
+			t.Fatal("QING_NEW_UI=qr,rewrite 时 /rewrite 应走新前端")
+		}
+		if body := getUI(t, srv, "/").Body.String(); strings.Contains(body, "NEW-MAIN-MARKER") {
+			t.Fatal("QING_NEW_UI=qr,rewrite 应覆盖 Beta=true，/ 必须走旧前端")
+		}
+		if body := getUI(t, srv, "/mirror").Body.String(); strings.Contains(body, "NEW-RULES-MARKER") {
+			t.Fatal("QING_NEW_UI=qr,rewrite 应覆盖 Beta=true，/mirror 必须走旧前端")
+		}
+	})
+
+	t.Run("环境变量all优先于Beta关闭", func(t *testing.T) {
+		srvOff := newTestServerWithProxy(t)
+		injectDist(srvOff, map[string]string{
+			"app/main.html":  "<!doctype html>NEW-MAIN-MARKER",
+			"app/rules.html": "<!doctype html>NEW-RULES-MARKER",
+		})
+		srvOff.cfgMu.Lock()
+		srvOff.cfg.NewUIBeta = false
+		srvOff.cfgMu.Unlock()
+		t.Setenv(newUIEnv, "all")
+		if body := getUI(t, srvOff, "/").Body.String(); !strings.Contains(body, "NEW-MAIN-MARKER") {
+			t.Fatal("QING_NEW_UI=all 应覆盖 Beta=false，/ 应走新前端")
+		}
+		if body := getUI(t, srvOff, "/script").Body.String(); !strings.Contains(body, "NEW-RULES-MARKER") {
+			t.Fatal("QING_NEW_UI=all 应覆盖 Beta=false，/script 应走新前端")
+		}
+	})
+
+	t.Run("规则入口产物缺失一律回退旧前端", func(t *testing.T) {
+		srvMissing := newTestServerWithProxy(t)
+		injectEmptyDist(srvMissing)
+		t.Setenv(newUIEnv, "")
+		baselines := map[string]uiResponseSnapshot{}
+		for _, route := range append([]string{"/", "/qr"}, expectedM2RuleRoutes...) {
+			baselines[route] = snapshotUI(t, srvMissing, route)
+		}
+		srvMissing.cfgMu.Lock()
+		srvMissing.cfg.NewUIBeta = true
+		srvMissing.cfgMu.Unlock()
+		injectDist(srvMissing, map[string]string{
+			"app/main.html": "<!doctype html>NEW-MAIN-MARKER",
+		})
+		for _, env := range []string{"", "all", "rewrite"} {
+			t.Setenv(newUIEnv, env)
+			for _, route := range expectedM2RuleRoutes {
+				got := snapshotUI(t, srvMissing, route)
+				if !got.sameAs(baselines[route]) {
+					t.Fatalf("缺失 app/rules.html 时（QING_NEW_UI=%q）%s 必须逐字节回退旧前端", env, route)
+				}
+			}
+		}
+	})
 }
 
 // 命中链：QING_NEW_UI=main / all / main,,qr / / 命中 "/" 并返回 app/main.html；
@@ -321,9 +457,9 @@ func TestHandleUI_ArtifactsAbsent_ByteForByteOldUI(t *testing.T) {
 	}
 }
 
-// 硬契约：产物**存在**时，未迁移的 24 路（含 /rewriteedit、/bpedit、/upstream 三个
-// 保留页内形态入口）在任何开关取值下行为逐字节不变（状态码 + 响应头 + 响应体，
-// 评审 m7）；"/" 与 /qr 仅在开关点名或 all 时才变。
+// 硬契约：产物**存在**（仅 main.html 与 qr.html）时，其余未迁移/无产物路由
+// （含 /rewriteedit、/bpedit、/upstream 等）在任何开关取值下行为逐字节不变
+// （状态码 + 响应头 + 响应体，评审 m7）；"/" 与 /qr 仅在开关点名或 all 时才变。
 func TestHandleUI_UnmigratedRoutes_ByteForByteUnchanged(t *testing.T) {
 	srv := newTestServerWithProxy(t)
 	baseline := map[string]uiResponseSnapshot{}

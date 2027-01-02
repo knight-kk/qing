@@ -1,0 +1,15 @@
+{
+  "desktop.rules.ai_indep.strip": "AI independent rules: {count} active (click to manage)",
+  "desktop.rules.beta.back_legacy": "Back to Legacy",
+  "desktop.rules.beta.badge": "Beta",
+  "desktop.rules.mutex.badge": "Mutex",
+  "desktop.rules.mutex.hint": "At most one rule can be enabled inside a mutex folder",
+  "desktop.rules.mutex.set_mutex": "Mark as Mutex Folder",
+  "desktop.rules.mutex.unset_mutex": "Unmark Mutex Folder",
+  "desktop.rules.toolbar.export": "Export",
+  "desktop.rules.toolbar.help": "Help",
+  "desktop.rules.toolbar.import": "Import",
+  "desktop.rules.toolbar.new": "New",
+  "desktop.rules.toolbar.new_folder": "New Folder",
+  "desktop.rules.toolbar.search_ph": "Search rules…"
+}

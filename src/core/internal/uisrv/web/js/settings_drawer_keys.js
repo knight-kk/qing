@@ -89,6 +89,9 @@ function bindSettingsDrawer(){
       // 需求3：自动调试回填
       const adBox = $('#setAutoDebug');
       if(adBox) adBox.checked = !!cfg.autoDebug;
+      // 新版工作台 Beta 开关回填
+      const betaBox = $('#setNewUiBeta');
+      if(betaBox) betaBox.checked = !!cfg.newUiBeta;
       // 代码配色下拉回填
       const ctSel = $('#setCodeTheme');
       if(ctSel){
@@ -589,7 +592,7 @@ function bindSettingsDrawer(){
   // 排除项 = 已有专门即时处理的开关（自动解密 / 自动调试 / 代理认证总开关）
   // 与纯前端项（代码配色走 localStorage，不发后端）。
   // ：setFontSearch（界面字体下拉的搜索框）同为纯前端项，一并排除。
-  const _skipIds = { setAutoDecrypt:1, setAutoDebug:1, setProxyAuthEnabled:1, setCodeTheme:1, setLocale:1, setFontSearch:1, setJankLevel:1, setHistoryDir:1, btnHistoryDir:1, setLayout:1, setMotion:1, setTokenEnabled:1, aiTokName:1 };
+  const _skipIds = { setAutoDecrypt:1, setAutoDebug:1, setNewUiBeta:1, setProxyAuthEnabled:1, setCodeTheme:1, setLocale:1, setFontSearch:1, setJankLevel:1, setHistoryDir:1, btnHistoryDir:1, setLayout:1, setMotion:1, setTokenEnabled:1, aiTokName:1 };
   const setDrawerEl = $('#setDrawer');
   if(setDrawerEl){
     setDrawerEl.addEventListener('change', (e)=>{
@@ -925,6 +928,28 @@ function bindSettingsDrawer(){
         if(d.ok){
           if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('proxy_config');
           toast(t(enable ? 'settings.auto_debug_on' : 'settings.auto_debug_off'));
+        } else {
+          e.target.checked = !enable;
+          toast(t('settings.save_failed_msg', { msg: (d.error || t('io.unknown_error')) }));
+        }
+      }catch(err){ e.target.checked = !enable; toastError(t('settings.save_failed_msg', { msg: coreErrText(err) }), err); }
+    };
+  }
+
+  // 新版工作台 Beta 开关（持久化到 config.json，刷新/重开窗口生效）
+  const newUiBetaBox = $('#setNewUiBeta');
+  if(newUiBetaBox){
+    newUiBetaBox.onchange = async (e)=>{
+      const enable = e.target.checked;
+      try{
+        const res = await coreFetch(CORE + '/api/proxy/config', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ newUiBeta: enable })
+        });
+        const d = await res.json().catch(()=>({}));
+        if(d.ok){
+          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync('config');
+          toast(t(enable ? 'settings.appearance.new_ui_beta.on_toast' : 'settings.appearance.new_ui_beta.off_toast'));
         } else {
           e.target.checked = !enable;
           toast(t('settings.save_failed_msg', { msg: (d.error || t('io.unknown_error')) }));

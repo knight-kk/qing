@@ -150,6 +150,7 @@ type Server struct {
 	hostClientCertsExplicit   bool
 	dnsCacheExplicit          bool
 	dnsCacheTTLExplicit       bool
+	newUIBetaExplicit         bool
 
 	// sysProxyWasOn 记录"关闭抓包前系统代理是否开着"，用于重新开启抓包时恢复。
 	sysProxyWasOn atomic.Bool

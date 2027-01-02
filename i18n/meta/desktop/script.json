@@ -1,0 +1,6 @@
+{
+  "desktop.script.runtime_python_only": {
+    "desc": "脚本编辑器运行时仅支持 Python 提示",
+    "dynamic": true
+  }
+}

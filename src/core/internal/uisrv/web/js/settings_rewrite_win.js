@@ -501,6 +501,7 @@ function syncSettingsFromConfig(cfg){
     if(el && !busy(el) && el.checked !== !!val) el.checked = !!val;
   };
   syncChk('setAutoDebug', cfg.autoDebug);
+  syncChk('setNewUiBeta', cfg.newUiBeta);
   syncChk('setSSLInsecure', cfg.sslInsecure);
   syncChk('setAllowLegacyTLS', cfg.allowLegacyTls);
   syncChk('setSkipLocalhost', cfg.skipLocalhost);

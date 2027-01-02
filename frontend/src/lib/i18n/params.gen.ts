@@ -732,6 +732,7 @@ export interface I18nParams {
   'rule.state_enabled': { label: string | number };
   'rule.toggle_fail_msg': { msg: string | number };
   'rule.unknown_kind': { kind: string | number };
+  'rules.ai_indep.strip': { count: string | number };
   'rw.exclude_prefix': { v: string | number };
   'rw.mod_n_items': { n: string | number };
   'rw.req_line': { v: string | number };

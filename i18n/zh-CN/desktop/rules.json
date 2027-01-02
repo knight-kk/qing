@@ -1,0 +1,15 @@
+{
+  "desktop.rules.ai_indep.strip": "AI 独立规则：{count} 条生效（点击管理）",
+  "desktop.rules.beta.back_legacy": "切回旧版",
+  "desktop.rules.beta.badge": "Beta",
+  "desktop.rules.mutex.badge": "互斥",
+  "desktop.rules.mutex.hint": "同一互斥文件夹内最多启用一条规则",
+  "desktop.rules.mutex.set_mutex": "设为互斥文件夹",
+  "desktop.rules.mutex.unset_mutex": "取消互斥文件夹",
+  "desktop.rules.toolbar.export": "导出",
+  "desktop.rules.toolbar.help": "帮助",
+  "desktop.rules.toolbar.import": "导入",
+  "desktop.rules.toolbar.new": "新建",
+  "desktop.rules.toolbar.new_folder": "新建文件夹",
+  "desktop.rules.toolbar.search_ph": "搜索规则…"
+}
