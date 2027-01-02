@@ -293,41 +293,33 @@
 
   let wasEditorActive = false;
   let lastInitRuleId: string | null | undefined = undefined;
-  let lastInitRuleObj: RewriteRule | null | undefined = undefined;
   let lastInitTypeVal: RewriteType | undefined = undefined;
-  let lastInitPrefillObj: RewritePrefill | null | undefined = undefined;
 
   $effect(() => {
     const active = mode === 'window' || open;
     const rid = ruleId;
-    const initR = initialRule;
     const initT = initialType;
-    const pf = prefill;
     if (!active) {
       wasEditorActive = false;
       lastInitRuleId = undefined;
-      lastInitRuleObj = undefined;
       lastInitTypeVal = undefined;
-      lastInitPrefillObj = undefined;
       return;
     }
 
     const sameTarget =
       wasEditorActive &&
       rid === lastInitRuleId &&
-      initR === lastInitRuleObj &&
-      initT === lastInitTypeVal &&
-      pf === lastInitPrefillObj;
+      initT === lastInitTypeVal;
     if (sameTarget) return;
 
     wasEditorActive = true;
     lastInitRuleId = rid;
-    lastInitRuleObj = initR;
     lastInitTypeVal = initT;
-    lastInitPrefillObj = pf;
 
     const token = ++initToken;
     untrack(() => {
+      const initR = initialRule;
+      const pf = prefill;
       if (folders.length === 0) {
         void fetchRewriteConfig()
           .then((cfg) => {

@@ -160,18 +160,15 @@
 
   let wasBpEditorActive = false;
   let lastBpTargetId: string | undefined = undefined;
-  let lastBpInitObj: BreakpointItem | null | undefined = undefined;
   let lastBpInitFolder: string | undefined = undefined;
 
   $effect(() => {
     const active = mode === 'window' || open;
     const targetId = ruleId;
-    const initObj = initialItem;
     const initFolder = presetFolder;
     if (!active) {
       wasBpEditorActive = false;
       lastBpTargetId = undefined;
-      lastBpInitObj = undefined;
       lastBpInitFolder = undefined;
       return;
     }
@@ -179,16 +176,15 @@
     const sameTarget =
       wasBpEditorActive &&
       targetId === lastBpTargetId &&
-      initObj === lastBpInitObj &&
       initFolder === lastBpInitFolder;
     if (sameTarget) return;
 
     wasBpEditorActive = true;
     lastBpTargetId = targetId;
-    lastBpInitObj = initObj;
     lastBpInitFolder = initFolder;
 
     untrack(() => {
+      const initObj = initialItem;
       if (initObj && initObj.id === targetId) {
         applyItem(initObj, initFolder);
         return;
