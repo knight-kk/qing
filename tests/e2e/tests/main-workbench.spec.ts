@@ -392,8 +392,17 @@ test.describe('macOS 一体标题栏避让与手势', () => {
     const topbarBox = await page.getByTestId('wb-topbar').boundingBox();
     expect(railBox).not.toBeNull();
     expect(topbarBox).not.toBeNull();
+    // Full-width topbar sits directly under the 36px titlebar and spans above the left rail
     expect(topbarBox!.y).toBeGreaterThanOrEqual(metrics.bottom - 1);
-    expect(topbarBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
+    expect(topbarBox!.x).toBeLessThanOrEqual(railBox!.x + 1);
+    expect(railBox!.y).toBeGreaterThanOrEqual(topbarBox!.y + topbarBox!.height - 1);
+    await expect(page.getByTestId('wb-listen-refresh')).toBeVisible();
+    await expect(page.getByTestId('wb-listen-edit')).toBeVisible();
+    // Classic 3-zone statusbar
+    await expect(page.getByTestId('wb-status-total')).toBeVisible();
+    await expect(page.getByTestId('wb-status-visible')).toBeVisible();
+    await expect(page.getByTestId('wb-status-selected')).toBeVisible();
+    await expect(page.getByTestId('wb-status-ssl')).toBeVisible();
 
     const box = await titlebar.boundingBox();
     expect(box).not.toBeNull();

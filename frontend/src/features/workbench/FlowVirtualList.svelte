@@ -12,6 +12,7 @@
   import { toast } from '../../lib/ui/toast';
   import Icon from '../../lib/ui/Icon.svelte';
   import { computeVirtualWindow, DEFAULT_FLOW_ROW_HEIGHT } from '../../lib/virtual-list';
+  import { getAppIconUrl } from '../../lib/workbench-tree';
   import {
     applyColumnSort,
     buildColumnHeaderMenuItems,
@@ -48,6 +49,8 @@
     hasOlder?: boolean;
     olderBusy?: boolean;
     olderDone?: boolean;
+    appMeta?: Record<string, string>;
+    appMetaRev?: number;
     emptyText?: string;
     onSelect: (flow: FlowSummary) => void;
     onSelectIdsChange?: (ids: Set<string>, primary: FlowSummary | null) => void;
@@ -65,19 +68,19 @@
     flows,
     selectedId,
     selectedIds,
-    favoriteIds,
     rowHeight = DEFAULT_FLOW_ROW_HEIGHT,
     columnState = createDefaultColumnState(),
     diffBaseId = '',
     hasOlder = false,
     olderBusy = false,
     olderDone = false,
+    appMeta = {},
+    appMetaRev = 0,
     emptyText,
     onSelect,
     onSelectIdsChange,
     onOpenDetail,
     onHoverPrefetchFlow,
-    onToggleFavorite,
     onColumnStateChange,
     onRowContextMenu,
     onHighlightShortcut,
@@ -104,6 +107,32 @@
   let sortedCache = $state<FlowSummary[]>([]);
 
   let visibleCols = $derived(getVisibleColumns(columnState));
+  const failedAppIcons = new SvelteSet<string>();
+
+  $effect(() => {
+    void appMetaRev;
+    failedAppIcons.clear();
+  });
+
+  function resolveFlowApp(
+    flow: FlowSummary,
+  ): { value: string; isPkg: boolean; label: string } | null {
+    if (flow.appPackage) {
+      return {
+        value: flow.appPackage,
+        isPkg: true,
+        label: appMeta[flow.appPackage] || flow.appName || flow.appPackage,
+      };
+    }
+    if (flow.appName) {
+      return {
+        value: flow.appName,
+        isPkg: false,
+        label: /\.exe$/i.test(flow.appName) ? flow.appName.slice(0, -4) : flow.appName,
+      };
+    }
+    return null;
+  }
 
   $effect(() => {
     const nextSorted = sortFlowsByColumn(flows, columnState.sort);
@@ -408,6 +437,40 @@
         flow.replay,
     );
   }
+
+  type ResultDotKind = 'tunnel' | 'err' | 'warn' | 'ok' | 'redir' | 'wait';
+
+  function resolveResultDot(flow: FlowSummary): { kind: ResultDotKind; tip: string } {
+    const f = flow as FlowSummary & { tunnel?: boolean; scheme?: string; error?: string; certWarning?: string };
+    let kind: ResultDotKind = 'wait';
+    let tip = t('flow.status_pending');
+    if (f.method === 'CONNECT' || f.tunnel || f.scheme === 'socks5') {
+      kind = 'tunnel';
+      tip = t('flow.status_tunnel');
+    } else if (f.error) {
+      kind = 'err';
+      tip = f.error || t('flow.status_failed');
+    } else {
+      const c = Number(f.statusCode) || 0;
+      if (c >= 200 && c < 300) {
+        kind = 'ok';
+        tip = t('flow.status_ok', { code: c });
+      } else if (c >= 300 && c < 400) {
+        kind = 'redir';
+        tip = t('flow.status_redir', { code: c });
+      } else if (c >= 400) {
+        kind = 'err';
+        tip = t('flow.status_err', { code: c });
+      } else {
+        tip = c ? t('flow.status_code', { code: c }) : t('flow.status_pending');
+      }
+    }
+    if (kind !== 'err' && f.certWarning) {
+      kind = 'warn';
+      tip = f.certWarning;
+    }
+    return { kind, tip };
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -507,7 +570,7 @@
       {#each visibleFlows as flow, vIdx (flow.id)}
         {@const absIdx = win.startIndex + vIdx}
         {@const selected = isRowSelected(flow.id)}
-        {@const fav = favoriteIds.has(flow.id)}
+        {@const dot = resolveResultDot(flow)}
         {@const proto = flowProtocolLabel(flow)}
         {@const stTone = statusTone(flow.statusCode, flow.pending)}
         {@const mTone = methodTone(flow.method)}
@@ -559,20 +622,13 @@
               data-testid={colTestId(col.key)}
             >
               {#if col.key === 'result'}
-                <button
-                  type="button"
-                  class="wb-row-fav"
-                  class:wb-row-fav-on={fav}
-                  data-testid="wb-flow-fav-btn"
-                  aria-label={t('fx.my_favorites')}
-                  aria-pressed={fav}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    onToggleFavorite(flow.id);
-                  }}
-                >
-                  <Icon name="ui_star_fill" size={12} />
-                </button>
+                <span
+                  class={`wb-rdot wb-rdot-${dot.kind}`}
+                  data-testid="wb-flow-result-dot"
+                  data-dot-kind={dot.kind}
+                  data-tip={dot.tip}
+                  aria-label={dot.tip}
+                ></span>
               {:else if col.key === 'icon'}
                 <Icon name={flowContentIconName(flow)} size={13} />
               {:else if col.key === 'method'}
@@ -602,6 +658,30 @@
                     {/if}
                   {/if}
                 </span>
+              {:else if col.key === 'app'}
+                {@const appInfo = resolveFlowApp(flow)}
+                {#if appInfo}
+                  <span
+                    class="wb-app-cell"
+                    data-tip={appInfo.isPkg && appInfo.label !== appInfo.value
+                      ? `${appInfo.label} (${appInfo.value})`
+                      : appInfo.label}
+                  >
+                    {#if !failedAppIcons.has(appInfo.value)}
+                      <img
+                        class="wb-app-cell-ico"
+                        src={getAppIconUrl(appInfo.value, appInfo.isPkg, appMetaRev)}
+                        alt=""
+                        onerror={() => failedAppIcons.add(appInfo.value)}
+                      />
+                    {:else}
+                      <span class="wb-app-cell-fallback" aria-hidden="true">
+                        <Icon name={appInfo.isPkg ? 'ic_device_iphone' : 'ic_device_desktop'} size={14} />
+                      </span>
+                    {/if}
+                    <span class="wb-trunc">{appInfo.label}</span>
+                  </span>
+                {/if}
               {:else}
                 <span class="wb-trunc wb-muted">{flowCellText(col, flow, t)}</span>
               {/if}
@@ -866,25 +946,43 @@
     color: var(--wb-tertiary);
   }
 
-  .wb-row-fav {
-    width: 20px;
-    height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: var(--wb-r-xs);
-    background: transparent;
-    color: var(--wb-outline);
-    opacity: 0.45;
-    padding: 0;
-    cursor: pointer;
+  .wb-rdot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--wb-r-full);
+    display: inline-block;
+    flex-shrink: 0;
+    box-sizing: border-box;
   }
 
-  .wb-row-fav:hover,
-  .wb-row-fav-on {
-    opacity: 1;
-    color: var(--wb-warning);
+  .wb-rdot-ok {
+    background: var(--wb-success);
+  }
+
+  .wb-rdot-redir {
+    background: var(--wb-primary);
+  }
+
+  .wb-rdot-warn {
+    background: var(--wb-warning);
+  }
+
+  .wb-rdot-err {
+    background: var(--wb-error);
+  }
+
+  .wb-rdot-wait {
+    background: var(--wb-outline);
+    opacity: 0.6;
+  }
+
+  .wb-rdot-tunnel {
+    background: transparent;
+    border: 1.5px solid var(--wb-on-surface-variant);
+  }
+
+  .wb-row-selected .wb-rdot-tunnel {
+    border-color: var(--wb-on-primary-container);
   }
 
   .wb-older-row {
@@ -949,4 +1047,31 @@
   .wb-p-sse { background: var(--wb-proto-sse-bg); color: var(--wb-proto-sse-fg); }
   .wb-p-grpc { background: var(--wb-proto-grpc-bg); color: var(--wb-proto-grpc-fg); }
   .wb-p-pb { background: var(--wb-proto-pb-bg); color: var(--wb-proto-pb-fg); }
+
+  .wb-app-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+    color: var(--wb-on-surface);
+  }
+
+  .wb-app-cell-ico {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    object-fit: contain;
+  }
+
+  .wb-app-cell-fallback {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--wb-on-surface-variant);
+  }
 </style>

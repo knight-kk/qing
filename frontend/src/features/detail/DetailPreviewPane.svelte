@@ -1,6 +1,7 @@
 <script lang="ts">
   // Multi-Format Media, Document, Sandbox HTML, Safe Markdown, XML/RSS, Font & Download Preview Pane
   // Lazy-loaded via dynamic import(). Zero {@html} for untrusted content.
+  import type { Snippet } from 'svelte';
   import {
     getHeaderValue,
     sanitizeDownloadFilename,
@@ -29,6 +30,7 @@
     contentType?: string;
     headers?: readonly HeaderPair[];
     totalBytes?: number;
+    leftSlot?: Snippet;
     onSwitchHex?: () => void;
     onSwitchRaw?: () => void;
   }
@@ -41,6 +43,7 @@
     contentType = '',
     headers = [],
     totalBytes = 0,
+    leftSlot,
     onSwitchHex,
     onSwitchRaw,
   }: Props = $props();
@@ -483,28 +486,35 @@
 <div class="dpp" data-testid={`detail-preview-${kind}-${side}`}>
   {#if kind === 'html'}
     <div class="dpp-bar">
-      <button
-        type="button"
-        class="dpp-btn"
-        class:dpp-btn-warn={allowScripts}
-        data-testid="preview-html-scripts-toggle"
-        onclick={() => (allowScripts = !allowScripts)}
-      >
-        {allowScripts ? t('dp.disable_scripts') : t('dp.enable_script_pv')}
-      </button>
-      <span class="dpp-chip">{allowScripts ? t('dp.scripts_on') : t('dp.safe_mode')}</span>
-      <button type="button" class="dpp-btn" onclick={() => htmlLoadSeq++}>
-        {t('dp.refresh')}
-      </button>
-      {#if flow.url}
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
         <button
           type="button"
-          class="dpp-btn dpp-right"
-          onclick={() => flow.url && void openExternalUrl(flow.url)}
+          class="dpp-btn"
+          class:dpp-btn-warn={allowScripts}
+          data-testid="preview-html-scripts-toggle"
+          onclick={() => (allowScripts = !allowScripts)}
         >
-          {t('dp.open_browser')}
+          {allowScripts ? t('dp.disable_scripts') : t('dp.enable_script_pv')}
         </button>
-      {/if}
+        <span class="dpp-chip">{allowScripts ? t('dp.scripts_on') : t('dp.safe_mode')}</span>
+        <button type="button" class="dpp-btn" onclick={() => htmlLoadSeq++}>
+          {t('dp.refresh')}
+        </button>
+        {#if flow.url}
+          <button
+            type="button"
+            class="dpp-btn"
+            onclick={() => flow.url && void openExternalUrl(flow.url)}
+          >
+            {t('dp.open_browser')}
+          </button>
+        {/if}
+      </div>
     </div>
     {#if spaHint && !allowScripts}
       <div class="dpp-banner">{t('dp.spa_banner')}</div>
@@ -524,28 +534,33 @@
 
   {:else if kind === 'image' || kind === 'svg'}
     <div class="dpp-bar">
-      <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'check'} onclick={() => (imgBg = 'check')}>{t('dp.bg_check')}</button>
-      <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'light'} onclick={() => (imgBg = 'light')}>{t('dp.bg_light')}</button>
-      <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'dark'} onclick={() => (imgBg = 'dark')}>{t('dp.bg_dark')}</button>
-      <button type="button" class="dpp-btn" data-tip={t('dp.img_zoom_in')} onclick={() => { imgFit = false; imgZoom = Math.min(16, imgZoom * 1.25); }}>
-        <Icon name="ic_action_zoom_in" />
-      </button>
-      <button type="button" class="dpp-btn" data-tip={t('dp.img_zoom_out')} onclick={() => { imgFit = false; imgZoom = Math.max(0.1, imgZoom / 1.25); }}>
-        <Icon name="ic_action_zoom_out" />
-      </button>
-      <button type="button" class="dpp-btn" onclick={() => { imgFit = !imgFit; imgZoom = 1; imgPanX = 0; imgPanY = 0; }}>
-        {imgFit ? '1:1' : t('dp.img_fit')}
-      </button>
-      <button type="button" class="dpp-btn" data-tip={t('dp.img_rot_l')} onclick={() => (imgRotate = (imgRotate - 90) % 360)}>↺</button>
-      <button type="button" class="dpp-btn" data-tip={t('dp.img_rot_r')} onclick={() => (imgRotate = (imgRotate + 90) % 360)}>↻</button>
-      <button type="button" class="dpp-btn" class:dpp-btn-on={imgBorder} onclick={() => (imgBorder = !imgBorder)}>{t('dp.img_bound')}</button>
-      <button type="button" class="dpp-btn" onclick={resetImageView}><Icon name="ic_action_zoom_reset" /></button>
-      {#if imgNatural}
-        <span class="dpp-meta wb-mono wb-tabular">{imgNatural.w}×{imgNatural.h} · {Math.round(imgZoom * 100)}%</span>
-      {/if}
-      <div class="dpp-right">
-        <button type="button" class="dpp-btn" onclick={() => void copyImageToClipboard()}><Icon name="ic_action_copy" /></button>
-        <button type="button" class="dpp-btn" onclick={() => void saveBinary()}><Icon name="ic_action_download" /></button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'check'} onclick={() => (imgBg = 'check')}>{t('dp.bg_check')}</button>
+        <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'light'} onclick={() => (imgBg = 'light')}>{t('dp.bg_light')}</button>
+        <button type="button" class="dpp-btn" class:dpp-btn-on={imgBg === 'dark'} onclick={() => (imgBg = 'dark')}>{t('dp.bg_dark')}</button>
+        <button type="button" class="dpp-btn" data-tip={t('dp.img_zoom_in')} onclick={() => { imgFit = false; imgZoom = Math.min(16, imgZoom * 1.25); }}>
+          <Icon name="ic_action_zoom_in" />
+        </button>
+        <button type="button" class="dpp-btn" data-tip={t('dp.img_zoom_out')} onclick={() => { imgFit = false; imgZoom = Math.max(0.1, imgZoom / 1.25); }}>
+          <Icon name="ic_action_zoom_out" />
+        </button>
+        <button type="button" class="dpp-btn" onclick={() => { imgFit = !imgFit; imgZoom = 1; imgPanX = 0; imgPanY = 0; }}>
+          {imgFit ? '1:1' : t('dp.img_fit')}
+        </button>
+        <button type="button" class="dpp-btn" data-tip={t('dp.img_rot_l')} onclick={() => (imgRotate = (imgRotate - 90) % 360)}>↺</button>
+        <button type="button" class="dpp-btn" data-tip={t('dp.img_rot_r')} onclick={() => (imgRotate = (imgRotate + 90) % 360)}>↻</button>
+        <button type="button" class="dpp-btn" class:dpp-btn-on={imgBorder} onclick={() => (imgBorder = !imgBorder)}>{t('dp.img_bound')}</button>
+        <button type="button" class="dpp-btn" onclick={resetImageView}><Icon name="ic_action_zoom_reset" /></button>
+        {#if imgNatural}
+          <span class="dpp-meta wb-mono wb-tabular">{imgNatural.w}×{imgNatural.h} · {Math.round(imgZoom * 100)}%</span>
+        {/if}
+        <button type="button" class="dpp-btn" data-tip={t('common.copy')} aria-label={t('common.copy')} onclick={() => void copyImageToClipboard()}><Icon name="ic_action_copy" /></button>
+        <button type="button" class="dpp-btn" data-tip={t('be.download')} aria-label={t('be.download')} onclick={() => void saveBinary()}><Icon name="ic_action_download" /></button>
       </div>
     </div>
 
@@ -596,23 +611,31 @@
 
   {:else if kind === 'audio'}
     <div class="dpp-bar">
-      <span class="dpp-chip">{t('dp.audio')}</span>
-      <select
-        value={playbackRate}
-        aria-label={t('dp.rate_tip')}
-        onchange={(e) => {
-          playbackRate = Number((e.currentTarget as HTMLSelectElement).value);
-          if (audioEl) audioEl.playbackRate = playbackRate;
-        }}
-      >
-        <option value={0.5}>0.5x</option>
-        <option value={1}>1x</option>
-        <option value={1.5}>1.5x</option>
-        <option value={2}>2x</option>
-      </select>
-      <button type="button" class="dpp-btn dpp-right" onclick={() => void saveBinary()}>
-        {t('dp.save_as_btn')}
-      </button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">{t('dp.audio')}</span>
+        <select
+          class="dpp-sel"
+          value={playbackRate}
+          aria-label={t('dp.rate_tip')}
+          onchange={(e) => {
+            playbackRate = Number((e.currentTarget as HTMLSelectElement).value);
+            if (audioEl) audioEl.playbackRate = playbackRate;
+          }}
+        >
+          <option value={0.5}>0.5x</option>
+          <option value={1}>1x</option>
+          <option value={1.5}>1.5x</option>
+          <option value={2}>2x</option>
+        </select>
+        <button type="button" class="dpp-btn" onclick={() => void saveBinary()}>
+          {t('dp.save_as_btn')}
+        </button>
+      </div>
     </div>
     <div class="dpp-media-wrap">
       {#if mediaLoading}
@@ -626,23 +649,31 @@
 
   {:else if kind === 'video'}
     <div class="dpp-bar">
-      <span class="dpp-chip">{t('dp.video')}</span>
-      <select
-        value={playbackRate}
-        aria-label={t('dp.rate_tip')}
-        onchange={(e) => {
-          playbackRate = Number((e.currentTarget as HTMLSelectElement).value);
-          if (videoEl) videoEl.playbackRate = playbackRate;
-        }}
-      >
-        <option value={0.5}>0.5x</option>
-        <option value={1}>1x</option>
-        <option value={1.5}>1.5x</option>
-        <option value={2}>2x</option>
-      </select>
-      <button type="button" class="dpp-btn dpp-right" onclick={() => void saveBinary()}>
-        {t('dp.save_as_btn')}
-      </button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">{t('dp.video')}</span>
+        <select
+          class="dpp-sel"
+          value={playbackRate}
+          aria-label={t('dp.rate_tip')}
+          onchange={(e) => {
+            playbackRate = Number((e.currentTarget as HTMLSelectElement).value);
+            if (videoEl) videoEl.playbackRate = playbackRate;
+          }}
+        >
+          <option value={0.5}>0.5x</option>
+          <option value={1}>1x</option>
+          <option value={1.5}>1.5x</option>
+          <option value={2}>2x</option>
+        </select>
+        <button type="button" class="dpp-btn" onclick={() => void saveBinary()}>
+          {t('dp.save_as_btn')}
+        </button>
+      </div>
     </div>
     <div class="dpp-media-wrap">
       {#if mediaLoading}
@@ -657,10 +688,17 @@
 
   {:else if kind === 'pdf'}
     <div class="dpp-bar">
-      <span class="dpp-chip">{t('dp.pdf_badge')}</span>
-      <button type="button" class="dpp-btn dpp-right" onclick={() => void saveBinary()}>
-        {t('dp.save_as_btn')}
-      </button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">{t('dp.pdf_badge')}</span>
+        <button type="button" class="dpp-btn" onclick={() => void saveBinary()}>
+          {t('dp.save_as_btn')}
+        </button>
+      </div>
     </div>
     {#if mediaLoading}
       <div class="dpp-empty">{t('dp.loading_ell')}</div>
@@ -672,6 +710,16 @@
     {/if}
 
   {:else if kind === 'markdown'}
+    <div class="dpp-bar">
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">Markdown</span>
+      </div>
+    </div>
     <div class="dpp-md" data-testid={`preview-markdown-${side}`}>
       {#if mdBlocks.length === 0}
         <div class="dpp-empty">{t('dp.body_empty_no_pv')}</div>
@@ -716,14 +764,21 @@
 
   {:else if kind === 'xml'}
     <div class="dpp-bar">
-      <span class="dpp-chip">{t('dp.xml_tree')}</span>
-      <input
-        type="text"
-        class="dpp-inp"
-        placeholder={t('dp.xml_filter_ph')}
-        bind:value={xmlFilter}
-      />
-      <button type="button" class="dpp-btn" onclick={() => (xmlCollapsed = new Set())}>{t('dp.expand_all')}</button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">{t('dp.xml_tree')}</span>
+        <input
+          type="text"
+          class="dpp-inp"
+          placeholder={t('dp.xml_filter_ph')}
+          bind:value={xmlFilter}
+        />
+        <button type="button" class="dpp-btn" onclick={() => (xmlCollapsed = new Set())}>{t('dp.expand_all')}</button>
+      </div>
     </div>
     <div class="dpp-xml-scroll">
       {#if xmlParsed.error}
@@ -779,9 +834,16 @@
 
   {:else if kind === 'font'}
     <div class="dpp-bar">
-      <span class="dpp-chip">{t('dp.font_badge')}</span>
-      <input type="text" class="dpp-inp" placeholder={t('dp.font_txt_ph')} bind:value={fontSpecimen} />
-      <button type="button" class="dpp-btn" onclick={() => void saveBinary()}>{t('dp.save_as_btn')}</button>
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        <span class="dpp-chip">{t('dp.font_badge')}</span>
+        <input type="text" class="dpp-inp" placeholder={t('dp.font_txt_ph')} bind:value={fontSpecimen} />
+        <button type="button" class="dpp-btn" onclick={() => void saveBinary()}>{t('dp.save_as_btn')}</button>
+      </div>
     </div>
     <div class="dpp-font-stage">
       {#if mediaLoading}
@@ -798,6 +860,18 @@
     </div>
 
   {:else}
+    <div class="dpp-bar">
+      <div class="dpp-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpp-tools">
+        {#if totalBytes > 0}
+          <span class="dpp-chip wb-mono wb-tabular">{formatBytes(totalBytes)}</span>
+        {/if}
+      </div>
+    </div>
     <!-- Download & 206 Range Card -->
     <div class="dpp-dl" data-testid={`preview-download-${side}`}>
       <div class="dpp-dl-head">
@@ -864,13 +938,41 @@
 
   .dpp-bar {
     flex-shrink: 0;
-    padding: 5px 8px;
+    height: 36px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
     background: var(--wb-surface-container-lowest);
     border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .dpp-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .dpp-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .dpp-sel {
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--wb-outline-variant);
+    border-radius: var(--wb-r-xs);
+    background: var(--wb-surface-container-low);
+    color: var(--wb-on-surface);
+    font-size: 11px;
   }
 
   .dpp-btn,
@@ -931,8 +1033,8 @@
   }
 
   .dpp-inp {
-    flex: 1 1 auto;
-    min-width: 120px;
+    width: 140px;
+    min-width: 90px;
     height: 24px;
     padding: 0 8px;
     border: 1px solid var(--wb-outline-variant);

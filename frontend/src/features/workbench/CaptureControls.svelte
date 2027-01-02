@@ -31,14 +31,14 @@
 
   <button
     type="button"
-    class="wb-cap-btn"
+    class="wb-cap-btn wb-cap-btn-icon"
     data-testid="wb-cap-clear"
+    data-tip={t('tb.clear_flows')}
     aria-label={t('tb.clear_flows')}
     disabled={busy}
     onclick={onClearFlows}
   >
     <Icon name="ic_action_clean" />
-    <span>{t('datatransfer.sel_none')}</span>
   </button>
 </div>
 
@@ -74,6 +74,13 @@
       color var(--wb-dur-state) var(--wb-ease-state),
       border-color var(--wb-dur-state) var(--wb-ease-state),
       box-shadow var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-cap-btn-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
   }
 
   .wb-cap-btn :global(svg) {

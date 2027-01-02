@@ -55,7 +55,6 @@
   import MainTitleBar from '../../features/workbench/MainTitleBar.svelte';
   import RightRail from '../../features/workbench/RightRail.svelte';
   import SysproxyDrawer from '../../features/workbench/SysproxyDrawer.svelte';
-  import ToolLayoutSwitch from '../../features/workbench/ToolLayoutSwitch.svelte';
   import TopToolbarGrouped from '../../features/workbench/TopToolbarGrouped.svelte';
   import {
     clearDnsCache,
@@ -158,6 +157,8 @@
   let detailOpen = $state(false);
   let detailDock = $state<DetailDockMode>(loadInitialDetailDock());
   let detailMaximized = $state(false);
+  let appMeta = $state<Record<string, string>>({});
+  let appMetaRev = $state(0);
   let captureWsRef = $state<ReturnType<typeof CaptureWorkspace> | null>(null);
 
   function loadInitialDetailDock(): DetailDockMode {
@@ -287,7 +288,7 @@
   let portModalOpen = $state(false);
   let quickBarOpen = $state(false);
   let ipPopoverOpen = $state(false);
-  let listenPillEl: HTMLButtonElement | null = $state(null);
+  let listenPillEl: HTMLDivElement | null = $state(null);
   let uncapturedCount = $state(0);
   let searchStatusText = $state('');
   let zenMode = $state(false);
@@ -334,6 +335,7 @@
   let menuState = $derived<MenuStateSnapshot>({
     sidebarOpen: true,
     layout: 'horizontal',
+    toolLayout,
     zen: zenMode,
     turbo: turboMode,
     incognito: incognitoMode,
@@ -521,6 +523,9 @@
       } else {
         handleLayoutChange(toolLayout === 'rail' ? 'topbar' : 'rail');
       }
+    },
+    toggleToolLayout: (mode) => {
+      handleLayoutChange(mode ?? (toolLayout === 'rail' ? 'topbar' : 'rail'));
     },
     toggleZen: () => {
       zenMode = !zenMode;
@@ -862,6 +867,10 @@
   }
 
   function selectView(view: WorkbenchView): void {
+    if (view === 'workbench' && activeView === 'workbench') {
+      captureWsRef?.toggleSidebar();
+      return;
+    }
     activeView = view;
     onViewChange?.(view);
   }
@@ -1327,18 +1336,27 @@
   );
 
   let sslStateText = $derived(
-    `${t('fx.ssl_proxy')} · ${status.sslEnabled ? t('aic.on') : t('di.tcp_closed')}`,
+    status.sslEnabled ? t('status.ssl_on') : t('status.ssl_off'),
   );
 
-  let sysproxyStateText = $derived(
-    `${t('menu.proxy.system')} · ${status.systemProxy ? t('aic.on') : t('di.tcp_closed')}`,
-  );
-
-  let selectionText = $derived(
-    status.selectedCount > 0
-      ? t('aic.selected_n_flows', { n: status.selectedCount })
-      : t('fa.no_flow_selected'),
-  );
+  // Split template `fa.total_selected_html` safely into text/bold segments (no {@html})
+  let selectionParts = $derived.by(() => {
+    const raw = t('fa.total_selected_html', {
+      total: status.visibleCount,
+      sel: status.selectedCount,
+    });
+    const out: Array<{ text: string; bold: boolean }> = [];
+    const re = /<b>(.*?)<\/b>/gi;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > last) out.push({ text: raw.slice(last, m.index), bold: false });
+      out.push({ text: m[1], bold: true });
+      last = m.index + m[0].length;
+    }
+    if (last < raw.length) out.push({ text: raw.slice(last), bold: false });
+    return out;
+  });
 </script>
 
 <div class="wb-shell" class:wb-zen={zenMode} data-testid="wb-root" data-active-view={activeView}>
@@ -1349,7 +1367,111 @@
     {/snippet}
   </MainTitleBar>
 
-  <!-- Main Spatial Body: Left Rail + (Toolbar + Content) -->
+  <!-- Full-Width Action Toolbar (spans above Left Rail + Workspace + Right Rail) -->
+  <header class="wb-topbar" data-testid="wb-topbar">
+    <div class="wb-topbar-left">
+      <div
+        class="wb-listen-pill"
+        data-testid="wb-listen-pill"
+        data-listening={status.listening ? '1' : '0'}
+        bind:this={listenPillEl}
+      >
+        <button
+          type="button"
+          class="wb-listen-main"
+          data-testid="wb-listen-switch"
+          onclick={() => (ipPopoverOpen = !ipPopoverOpen)}
+        >
+          <span
+            class="wb-dot"
+            class:wb-dot-live={status.listening}
+            class:wb-dot-paused={!status.listening && status.capturing}
+            aria-hidden="true"
+          ></span>
+          <span class="wb-listen-label">{listenStateText}</span>
+          {#if status.listenAddr}
+            <span class="wb-listen-addr wb-mono wb-tabular">{status.listenAddr}</span>
+          {/if}
+        </button>
+        <button
+          type="button"
+          class="wb-listen-icon"
+          data-testid="wb-listen-refresh"
+          data-tip={t('tb.refresh_port')}
+          aria-label={t('tb.refresh_port')}
+          onclick={() => {
+            void loadInitialStatus();
+            void loadInitialTools();
+          }}
+        >
+          <Icon name="ui_refresh" size={13} />
+        </button>
+        <button
+          type="button"
+          class="wb-listen-icon"
+          data-testid="wb-listen-edit"
+          data-tip={t('tb.edit_listen_cfg')}
+          aria-label={t('tb.edit_listen_cfg')}
+          onclick={() => {
+            portModalOpen = true;
+          }}
+        >
+          <Icon name="ui_edit" size={13} />
+        </button>
+      </div>
+      <ListenIpPopover
+        bind:open={ipPopoverOpen}
+        anchor={listenPillEl}
+        currentIP={listenIP}
+        currentPort={listenPort}
+        onSelectIP={() => {
+          void loadInitialStatus();
+          void loadInitialTools();
+        }}
+        onOpenPortEditor={() => {
+          portModalOpen = true;
+        }}
+      />
+    </div>
+
+    <div class="wb-topbar-center">
+      {#if !topbarSlot && toolLayout === 'topbar'}
+        <TopToolbarGrouped
+          badges={toolBadges}
+          badgeMeta={toolBadgeMeta}
+          order={quickBarCfg.order}
+          hiddenIds={quickBarHiddenSet}
+          displayMode={quickBarCfg.displayMode}
+          grouped={quickBarCfg.grouped}
+          {openDrawer}
+          onToolClick={(tool) => void handleToolClick(tool)}
+          onToolToggle={(tool) => void handleToolToggle(tool)}
+          onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
+          onCustomize={() => {
+            quickBarOpen = true;
+          }}
+          onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
+          onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
+          onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
+        />
+      {/if}
+    </div>
+
+    <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
+      {#if topbarSlot}
+        {@render topbarSlot()}
+      {:else}
+        <CaptureControls
+          capturing={status.capturing}
+          busy={captureBusy}
+          onToggleCapture={handleToggleCapture}
+          onClearFlows={handleClearFlows}
+        />
+      {/if}
+    </div>
+  </header>
+
+  <!-- Main Spatial Body: Left Rail + Content + Right Rail -->
   <div class="wb-body">
     <!-- Left 5-View Compact Icon Rail (+ bottom settings) -->
     <aside class="wb-rail" data-testid="wb-nav-rail">
@@ -1387,77 +1509,8 @@
       </div>
     </aside>
 
-    <!-- Right Main Column: Action Toolbar + Workspace / Right Rail -->
+    <!-- Right Main Column: Workspace / Right Rail -->
     <div class="wb-main-col">
-      <!-- Compact Action Toolbar (sits below titlebar, right of left rail) -->
-      <header class="wb-topbar" data-testid="wb-topbar">
-        <div class="wb-topbar-left">
-          <button
-            type="button"
-            class="wb-listen-pill"
-            data-testid="wb-listen-pill"
-            data-listening={status.listening ? '1' : '0'}
-            bind:this={listenPillEl}
-            onclick={() => (ipPopoverOpen = !ipPopoverOpen)}
-          >
-            <span
-              class="wb-dot"
-              class:wb-dot-live={status.listening}
-              class:wb-dot-paused={!status.listening && status.capturing}
-              aria-hidden="true"
-            ></span>
-            <span class="wb-listen-label">{listenStateText}</span>
-            {#if status.listenAddr}
-              <span class="wb-listen-addr wb-mono">{status.listenAddr}</span>
-            {/if}
-          </button>
-          <ListenIpPopover
-            bind:open={ipPopoverOpen}
-            anchor={listenPillEl}
-            currentIP={listenIP}
-            currentPort={listenPort}
-            onSelectIP={() => {
-              void loadInitialStatus();
-              void loadInitialTools();
-            }}
-            onOpenPortEditor={() => {
-              portModalOpen = true;
-            }}
-          />
-        </div>
-
-        <div class="wb-topbar-slot" data-testid="wb-topbar-slot">
-          {#if topbarSlot}
-            {@render topbarSlot()}
-          {:else}
-            <CaptureControls
-              capturing={status.capturing}
-              busy={captureBusy}
-              onToggleCapture={handleToggleCapture}
-              onClearFlows={handleClearFlows}
-            />
-            <span class="wb-divider" aria-hidden="true"></span>
-            {#if toolLayout === 'topbar'}
-              <TopToolbarGrouped
-                badges={toolBadges}
-                badgeMeta={toolBadgeMeta}
-                order={quickBarCfg.order}
-                hiddenIds={quickBarHiddenSet}
-                {openDrawer}
-                onToolClick={(tool) => void handleToolClick(tool)}
-                onToolToggle={(tool) => void handleToolToggle(tool)}
-                onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
-                onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
-                onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
-                onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
-              />
-              <span class="wb-divider" aria-hidden="true"></span>
-            {/if}
-            <ToolLayoutSwitch layout={toolLayout} onChange={handleLayoutChange} />
-          {/if}
-        </div>
-      </header>
-
       <div class="wb-content-row">
         <!-- Central Workspace Container (extension slot for #4 / #5) -->
         <main class="wb-workspace" data-testid="wb-workspace">
@@ -1467,6 +1520,8 @@
             {#snippet defaultDetailSlot(flow: FlowSummary)}
               <FlowDetailInspector
                 {flow}
+                {appMeta}
+                {appMetaRev}
                 bind:dockMode={detailDock}
                 bind:maximized={detailMaximized}
                 {neighborFlowIds}
@@ -1514,6 +1569,10 @@
               onLocalMetaPatch={(ids, patch) => captureCtrl.applyLocalMetaPatch(ids, patch)}
               onRemoveFlowsLocal={(ids) => captureCtrl.removeFlowsLocal(ids)}
               onMarkLocalRead={(ids, read) => captureCtrl.markLocalRead(ids, read)}
+              onAppMetaChange={(apps, rev) => {
+                appMeta = apps;
+                appMetaRev = rev;
+              }}
               detailSlot={detailOpen ? (detailSlot ?? defaultDetailSlot) : undefined}
             />
           {:else}
@@ -1566,6 +1625,9 @@
                 onToolClick={(tool) => void handleToolClick(tool)}
                 onToolToggle={(tool) => void handleToolToggle(tool)}
                 onToolContextMenu={(e, tool) => void handleToolContextMenu(e, tool)}
+                onCustomize={() => {
+                  quickBarOpen = true;
+                }}
                 onOpenToolPage={(id) => menuDispatcher.openToolPage?.(id)}
                 onOpenScriptEnv={() => menuDispatcher.openScriptEnv?.()}
                 onOpenAccessTokens={() => menuDispatcher.openAccessTokens?.()}
@@ -1577,47 +1639,21 @@
     </div>
   </div>
 
-  <!-- Compact Bottom Status Bar -->
+  <!-- Classic 3-Zone Bottom Status Bar (matches feat/ui-design-alignment & Stitch) -->
   <footer class="wb-statusbar" data-testid="wb-statusbar">
-    <div class="wb-status-group">
-      <button
-        type="button"
-        class="wb-status-item wb-status-btn"
-        data-testid="wb-status-listen"
-        onclick={() => (portModalOpen = true)}
-      >
-        <span
-          class="wb-dot wb-dot-sm"
-          class:wb-dot-live={status.listening}
-          aria-hidden="true"
-        ></span>
-        <span>{listenStateText}</span>
-        {#if status.listenAddr}
-          <span class="wb-mono wb-muted">{status.listenAddr}</span>
-        {/if}
-      </button>
-      <span class="wb-divider" aria-hidden="true"></span>
-      <button
-        type="button"
-        class="wb-status-item wb-status-ssl wb-status-btn"
-        data-testid="wb-status-ssl"
-        data-ssl={status.sslEnabled ? '1' : '0'}
-        onclick={() => openWindowSafe('openSSLWindow', 'ssl')}
-      >
-        <Icon name="ic_indicator_security" />
-        <span>{sslStateText}</span>
-      </button>
-      <span class="wb-divider" aria-hidden="true"></span>
-      <button
-        type="button"
-        class="wb-status-item wb-status-sysproxy wb-status-btn"
-        data-testid="wb-status-sysproxy"
-        data-sysproxy={status.systemProxy ? '1' : '0'}
-        onclick={() => void handleToolToggle(getToolById('sysproxy'))}
-      >
-        <Icon name={status.systemProxy ? 'ic_state_network_on' : 'ic_state_network_off'} />
-        <span>{sysproxyStateText}</span>
-      </button>
+    <div class="wb-status-group wb-status-left">
+      <span class="wb-status-item wb-tabular" data-testid="wb-status-total">
+        {t('fv.total', { n: status.totalCount })}
+      </span>
+      <span class="wb-status-item wb-tabular" data-testid="wb-status-visible">
+        {t('fv.shown', { n: status.visibleCount })}
+      </span>
+      {#if searchStatusText}
+        <span class="wb-divider" aria-hidden="true"></span>
+        <span id="stFind" class="wb-status-item wb-tabular" data-testid="wb-status-find">
+          {searchStatusText}
+        </span>
+      {/if}
       {#if uncapturedCount > 0}
         <span class="wb-divider" aria-hidden="true"></span>
         <span
@@ -1640,29 +1676,32 @@
           {t('upd.found_new', { ver: updateBanner.latestVersion })}
         </button>
       {/if}
-    </div>
-
-    <div class="wb-status-group">
-      {#if searchStatusText}
-        <span id="stFind" class="wb-status-item wb-tabular" data-testid="wb-status-find">
-          {searchStatusText}
-        </span>
-        <span class="wb-divider" aria-hidden="true"></span>
-      {/if}
       {#if statusSlot}
         {@render statusSlot(status)}
       {/if}
-      <span class="wb-status-item wb-tabular" data-testid="wb-status-total">
-        {t('al.head_total', { n: status.totalCount })}
-      </span>
+    </div>
+
+    <div class="wb-status-center wb-tabular" data-testid="wb-status-selected">
+      {#each selectionParts as part, idx (idx)}{#if part.bold}<b>{part.text}</b>{:else}{part.text}{/if}{/each}
+    </div>
+
+    <div class="wb-status-group wb-status-right">
+      <button
+        type="button"
+        class="wb-status-item wb-status-ssl wb-status-btn"
+        data-testid="wb-status-ssl"
+        data-ssl={status.sslEnabled ? '1' : '0'}
+        onclick={() => openWindowSafe('openSSLWindow', 'ssl')}
+      >
+        <span
+          class="wb-dot wb-dot-sm"
+          class:wb-dot-live={status.sslEnabled}
+          aria-hidden="true"
+        ></span>
+        <span>{sslStateText}</span>
+      </button>
       <span class="wb-divider" aria-hidden="true"></span>
-      <span class="wb-status-item wb-tabular" data-testid="wb-status-visible">
-        {t('fv.shown', { n: status.visibleCount })}
-      </span>
-      <span class="wb-divider" aria-hidden="true"></span>
-      <span class="wb-status-item wb-tabular" data-testid="wb-status-selected">
-        {selectionText}
-      </span>
+      <span class="wb-status-item wb-status-proto wb-mono">HTTP/2 · WebSocket · gRPC</span>
     </div>
   </footer>
 
@@ -1686,7 +1725,9 @@
     <QuickBarModalComp
       bind:open={quickBarOpen}
       config={quickBarCfg}
+      layout={toolLayout}
       onChange={handleQuickBarChange}
+      onLayoutChange={handleLayoutChange}
     />
   {/if}
 </div>
@@ -1706,19 +1747,17 @@
     overflow: hidden;
   }
 
-  /* ---- Action Toolbar (inside main column, right of left rail) ---- */
+  /* ---- Full-Width Action Toolbar (spans above rails & workspace) ---- */
   .wb-topbar {
-    height: 42px;
+    height: 44px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--wb-space-sm);
     padding: 0 var(--wb-space-sm);
-    border-radius: var(--wb-r-lg);
     background: var(--wb-surface-container-low);
-    border: 1px solid var(--wb-outline-variant);
-    box-shadow: var(--wb-shadow-card);
+    border-bottom: 1px solid var(--wb-outline-variant);
   }
 
   .wb-topbar-left {
@@ -1726,19 +1765,60 @@
     align-items: center;
     gap: var(--wb-space-sm);
     min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .wb-topbar-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
   }
 
   .wb-listen-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 4px 0 10px;
     border-radius: var(--wb-r-full);
     background: var(--wb-surface-container-lowest);
     border: 1px solid var(--wb-outline-variant);
     box-shadow: var(--wb-shadow-pill);
     white-space: nowrap;
+  }
+
+  .wb-listen-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 6px 0 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .wb-listen-icon {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--wb-r-full);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .wb-listen-icon:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
   }
 
   .wb-listen-label {
@@ -1991,8 +2071,9 @@
     min-height: 0;
   }
 
-  /* ---- Bottom Status Bar ---- */
+  /* ---- Bottom Status Bar (3-zone classic layout) ---- */
   .wb-statusbar {
+    position: relative;
     height: var(--wb-statusbar-height);
     flex-shrink: 0;
     display: flex;
@@ -2011,8 +2092,28 @@
   .wb-status-group {
     display: flex;
     align-items: center;
-    gap: var(--wb-space-xs);
+    gap: var(--wb-space-sm);
     min-width: 0;
+  }
+
+  .wb-status-center {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    color: var(--wb-on-surface-variant);
+    font-size: var(--wb-fs-xs);
+    white-space: nowrap;
+  }
+
+  .wb-status-center b {
+    font-weight: 600;
+    color: var(--wb-on-surface);
+  }
+
+  .wb-status-proto {
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-on-surface-variant);
   }
 
   .wb-status-item {
@@ -2054,27 +2155,13 @@
     display: none;
   }
 
-  .wb-status-ssl :global(svg),
-  .wb-status-sysproxy :global(svg) {
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-  }
-
-  .wb-status-ssl[data-ssl='0'],
-  .wb-status-sysproxy[data-sysproxy='0'] {
+  .wb-status-ssl[data-ssl='0'] {
     opacity: 0.78;
   }
 
-  .wb-status-ssl[data-ssl='1'],
-  .wb-status-sysproxy[data-sysproxy='1'] {
+  .wb-status-ssl[data-ssl='1'] {
     color: var(--wb-success);
     font-weight: 500;
-  }
-
-  .wb-muted {
-    color: var(--wb-on-surface-variant);
-    opacity: 0.85;
   }
 
   .wb-divider {

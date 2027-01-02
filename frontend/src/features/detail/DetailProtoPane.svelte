@@ -1,6 +1,7 @@
 <script lang="ts">
   // Protocol Decoder Pane: Protobuf / gRPC / gRPC-Web / GraphQL / MessagePack / CBOR / DNS
   // Lazy-loaded via dynamic import().
+  import type { Snippet } from 'svelte';
   import type { FlowDetail } from '../../lib/flow-detail';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
@@ -27,6 +28,7 @@
     mode: ProtoPaneMode;
     text?: string;
     contentType?: string;
+    leftSlot?: Snippet;
     onJumpTool?: (toolId: string, ctx?: Record<string, unknown>) => void;
   }
 
@@ -36,6 +38,7 @@
     mode,
     text = '',
     contentType = '',
+    leftSlot,
     onJumpTool,
   }: Props = $props();
 
@@ -222,19 +225,28 @@
 
 <div class="dpt" data-testid={`detail-proto-${mode}-${side}`}>
   {#if mode === 'graphql'}
+    <div class="dpt-bar">
+      <div class="dpt-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpt-tools">
+        <span class="dpt-chip wb-mono">GraphQL</span>
+        {#if gql?.operationName}
+          <span class="dpt-chip dpp-op wb-mono">{gql.operationName}</span>
+        {/if}
+        {#if gql}
+          <button type="button" class="dpt-btn" onclick={() => copyText(gql.query)}>
+            <Icon name="ic_action_copy" />
+            <span>Query</span>
+          </button>
+        {/if}
+      </div>
+    </div>
     {#if !gql}
       <div class="dpt-empty">{t('detail.graphql_parse_fail')}</div>
     {:else}
-      <div class="dpt-bar">
-        <span class="dpt-chip wb-mono">GraphQL</span>
-        {#if gql.operationName}
-          <span class="dpt-chip dpp-op wb-mono">{gql.operationName}</span>
-        {/if}
-        <button type="button" class="dpt-btn dpt-right" onclick={() => copyText(gql.query)}>
-          <Icon name="ic_action_copy" />
-          <span>Query</span>
-        </button>
-      </div>
       <div class="dpt-scroll">
         <div class="dpt-sec-lbl">Query</div>
         <pre class="dpt-pre wb-mono">{gql.query}</pre>
@@ -247,42 +259,49 @@
 
   {:else if mode === 'proto'}
     <div class="dpt-bar">
-      <select bind:value={protoFormat} onchange={() => void runProtoDecode()} aria-label="Format">
-        <option value="grpc">{t('pb.lab_fmt_grpc')}</option>
-        <option value="raw">{t('pb.lab_fmt_raw')}</option>
-        <option value="grpc-web">{t('pb.lab_fmt_web')}</option>
-        <option value="grpc-web-text">{t('pb.lab_fmt_web_text')}</option>
-      </select>
-      <select
-        bind:value={selectedMessage}
-        onchange={() => void runProtoDecode()}
-        aria-label="Message"
-      >
-        <option value="">{t('pb.lab_auto_msg')}</option>
-        {#each messages as m (m)}
-          <option value={m}>{m}</option>
-        {/each}
-      </select>
-      <input type="text" class="dpt-inp wb-mono" placeholder="host:port" bind:value={reflTarget} />
-      <button type="button" class="dpt-btn" onclick={() => void handleReflectionFetch()}>
-        {t('pb.refl_fetch')}
-      </button>
-      {#if onJumpTool}
-        <button
-          type="button"
-          class="dpt-btn"
-          onclick={() => onJumpTool?.('grpc', { flowId: flow.id, message: selectedMessage })}
+      <div class="dpt-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpt-tools">
+        <select bind:value={protoFormat} onchange={() => void runProtoDecode()} aria-label="Format">
+          <option value="grpc">{t('pb.lab_fmt_grpc')}</option>
+          <option value="raw">{t('pb.lab_fmt_raw')}</option>
+          <option value="grpc-web">{t('pb.lab_fmt_web')}</option>
+          <option value="grpc-web-text">{t('pb.lab_fmt_web_text')}</option>
+        </select>
+        <select
+          bind:value={selectedMessage}
+          onchange={() => void runProtoDecode()}
+          aria-label="Message"
         >
-          {t('pb.open_in_grpc')}
+          <option value="">{t('pb.lab_auto_msg')}</option>
+          {#each messages as m (m)}
+            <option value={m}>{m}</option>
+          {/each}
+        </select>
+        <input type="text" class="dpt-inp wb-mono" placeholder="host:port" bind:value={reflTarget} />
+        <button type="button" class="dpt-btn" onclick={() => void handleReflectionFetch()}>
+          {t('pb.refl_fetch')}
         </button>
-        <button
-          type="button"
-          class="dpt-btn"
-          onclick={() => onJumpTool?.('protobuf', { flowId: flow.id, side, message: selectedMessage })}
-        >
-          {t('pb.open_in_lab')}
-        </button>
-      {/if}
+        {#if onJumpTool}
+          <button
+            type="button"
+            class="dpt-btn"
+            onclick={() => onJumpTool?.('grpc', { flowId: flow.id, message: selectedMessage })}
+          >
+            {t('pb.open_in_grpc')}
+          </button>
+          <button
+            type="button"
+            class="dpt-btn"
+            onclick={() => onJumpTool?.('protobuf', { flowId: flow.id, side, message: selectedMessage })}
+          >
+            {t('pb.open_in_lab')}
+          </button>
+        {/if}
+      </div>
     </div>
 
     <div class="dpt-scroll">
@@ -323,12 +342,19 @@
 
   {:else if mode === 'dns'}
     <div class="dpt-bar">
-      <span class="dpt-chip wb-mono">DNS</span>
-      {#if dnsData}
-        <button type="button" class="dpt-btn dpt-right" onclick={() => copyText(JSON.stringify(dnsData, null, 2))}>
-          <Icon name="ic_action_copy" />
-        </button>
-      {/if}
+      <div class="dpt-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpt-tools">
+        <span class="dpt-chip wb-mono">DNS</span>
+        {#if dnsData}
+          <button type="button" class="dpt-btn" onclick={() => copyText(JSON.stringify(dnsData, null, 2))}>
+            <Icon name="ic_action_copy" />
+          </button>
+        {/if}
+      </div>
     </div>
     <div class="dpt-scroll">
       {#if binLoading}
@@ -345,12 +371,19 @@
   {:else}
     <!-- MessagePack / CBOR -->
     <div class="dpt-bar">
-      <span class="dpt-chip wb-mono">{mode === 'cbor' ? 'CBOR' : 'MessagePack'}</span>
-      {#if binJson}
-        <button type="button" class="dpt-btn dpt-right" onclick={() => copyText(binJson)}>
-          <Icon name="ic_action_copy" />
-        </button>
-      {/if}
+      <div class="dpt-left">
+        {#if leftSlot}
+          {@render leftSlot()}
+        {/if}
+      </div>
+      <div class="dpt-tools">
+        <span class="dpt-chip wb-mono">{mode === 'cbor' ? 'CBOR' : 'MessagePack'}</span>
+        {#if binJson}
+          <button type="button" class="dpt-btn" onclick={() => copyText(binJson)}>
+            <Icon name="ic_action_copy" />
+          </button>
+        {/if}
+      </div>
     </div>
     <div class="dpt-scroll">
       {#if binLoading}
@@ -376,13 +409,41 @@
     background: var(--wb-surface-container-low);
   }
 
-  .dpt-bar,
-  .dpt-subbar {
+  .dpt-bar {
     flex-shrink: 0;
-    padding: 5px 8px;
+    height: 36px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    background: var(--wb-surface-container-lowest);
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .dpt-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .dpt-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .dpt-subbar {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 5px;
     background: var(--wb-surface-container-lowest);
     border-bottom: 1px solid var(--wb-outline-variant);
@@ -427,10 +488,6 @@
     background: var(--wb-primary-container);
     color: var(--wb-on-primary-container);
     font-weight: 600;
-  }
-
-  .dpt-right {
-    margin-left: auto;
   }
 
   .dpt-scroll {

@@ -412,3 +412,122 @@ func TestListUI_QuickBarAndShortcuts(t *testing.T) {
 		t.Fatalf("shortcuts.bindings[tools.ipquery] 解绑异常: %+v", doc.Shortcuts.Bindings)
 	}
 }
+
+// TestListUI_QuickBarDisplayModeAndGrouped 验证快捷栏 displayMode 与 grouped 字段：
+// 1. 兼容旧版仅含 {order, hidden} 的 JSON（落盘与请求均省略新字段，grouped 为 nil）；
+// 2. displayMode 支持 "" / "auto" / "icon" / "text" 往返与重启持久化；
+// 3. grouped (*bool) 区分省略(nil)与显式 false / true，且显式 false 必须原样保留；
+// 4. 非法 displayMode 在写入与读盘时均被干净规整为 ""。
+func TestListUI_QuickBarDisplayModeAndGrouped(t *testing.T) {
+	readQB := func(t *testing.T, s *Server) (*ListUIQuickBar, map[string]json.RawMessage) {
+		t.Helper()
+		rec := jsonReq(t, s, http.MethodGet, "/api/listui", "")
+		if rec.Code != 200 {
+			t.Fatalf("GET /api/listui = %d, body=%s", rec.Code, rec.Body.String())
+		}
+		var doc struct {
+			QuickBar *ListUIQuickBar `json:"quickbar"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatalf("parse quickbar: %v", err)
+		}
+		var rawDoc struct {
+			QuickBar map[string]json.RawMessage `json:"quickbar"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &rawDoc); err != nil {
+			t.Fatalf("parse raw quickbar: %v", err)
+		}
+		return doc.QuickBar, rawDoc.QuickBar
+	}
+
+	// 1. 兼容磁盘上的旧版 listui.json（仅有 order 与 hidden）
+	legacyDir := t.TempDir()
+	legacyJSON := `{"quickbar":{"order":["tbAI","tbSsl"],"hidden":["tbQr"]}}`
+	if err := os.WriteFile(filepath.Join(legacyDir, listUIFileName), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy listui.json: %v", err)
+	}
+	legacySrv := listUINewServer(t, legacyDir)
+	qb, rawQB := readQB(t, legacySrv)
+	if qb == nil || len(qb.Order) != 2 || qb.Order[0] != "tbAI" || len(qb.Hidden) != 1 || qb.Hidden[0] != "tbQr" {
+		t.Fatalf("旧版 quickbar 读取异常: %+v", qb)
+	}
+	if qb.DisplayMode != "" || qb.Grouped != nil {
+		t.Fatalf("旧版 quickbar 不应填充新字段，得到 displayMode=%q grouped=%v", qb.DisplayMode, qb.Grouped)
+	}
+	if _, hasMode := rawQB["displayMode"]; hasMode {
+		t.Errorf("空 displayMode 应被 omitempty 省略，实际=%s", rawQB["displayMode"])
+	}
+	if _, hasGrouped := rawQB["grouped"]; hasGrouped {
+		t.Errorf("nil grouped 应被 omitempty 省略，实际=%s", rawQB["grouped"])
+	}
+
+	// 2. 合法 displayMode ("auto", "icon", "text", "") 与 grouped (false / true / 省略) 往返 + 重启持久化
+	dir := t.TempDir()
+	srv := listUINewServer(t, dir)
+
+	for _, mode := range []string{"auto", "icon", "text"} {
+		listUIPut(t, srv, `{"quickbar":{"order":["tbSsl"],"hidden":[],"displayMode":"`+mode+`","grouped":false}}`)
+		got, rawGot := readQB(t, srv)
+		if got == nil || got.DisplayMode != mode {
+			t.Fatalf("displayMode=%q 往返失败: %+v", mode, got)
+		}
+		if got.Grouped == nil || *got.Grouped != false {
+			t.Fatalf("显式 grouped=false 必须原样保留，得到 %v", got.Grouped)
+		}
+		if string(rawGot["grouped"]) != "false" {
+			t.Fatalf("JSON 中 grouped 应为 false，得到 %s", rawGot["grouped"])
+		}
+	}
+
+	// 重启后 text + grouped=false 仍在
+	srvRestart1 := listUINewServer(t, dir)
+	got1, _ := readQB(t, srvRestart1)
+	if got1 == nil || got1.DisplayMode != "text" || got1.Grouped == nil || *got1.Grouped != false {
+		t.Fatalf("重启后 quickbar(text, grouped=false) 未保留: %+v", got1)
+	}
+
+	// 显式 grouped=true + displayMode="auto" 往返与重启持久化
+	listUIPut(t, srvRestart1, `{"quickbar":{"order":["tbRewrite","tbSsl"],"hidden":["tbMcp"],"displayMode":"auto","grouped":true}}`)
+	srvRestart2 := listUINewServer(t, dir)
+	got2, rawGot2 := readQB(t, srvRestart2)
+	if got2 == nil || got2.DisplayMode != "auto" || got2.Grouped == nil || *got2.Grouped != true {
+		t.Fatalf("重启后 quickbar(auto, grouped=true) 未保留: %+v", got2)
+	}
+	if string(rawGot2["grouped"]) != "true" {
+		t.Fatalf("JSON 中 grouped 应为 true，得到 %s", rawGot2["grouped"])
+	}
+
+	// 3. 非法 displayMode 在 PUT 时被规整为 ""（不返回 400，且不污染持久化）
+	rec := jsonReq(t, srvRestart2, http.MethodPut, "/api/listui", `{"quickbar":{"order":["tbSsl"],"hidden":[],"displayMode":"compact_bogus","grouped":false}}`)
+	if rec.Code != 200 {
+		t.Fatalf("非法 displayMode 应被规整而非报错，得到 %d body=%s", rec.Code, rec.Body.String())
+	}
+	got3, rawGot3 := readQB(t, srvRestart2)
+	if got3 == nil || got3.DisplayMode != "" {
+		t.Fatalf("非法 displayMode 应规整为空串，得到 %+v", got3)
+	}
+	if _, hasMode := rawGot3["displayMode"]; hasMode {
+		t.Errorf("规整后的空 displayMode 应在 JSON 中省略，实际=%s", rawGot3["displayMode"])
+	}
+	if got3.Grouped == nil || *got3.Grouped != false {
+		t.Fatalf("规整 displayMode 不应影响 grouped，得到 %v", got3.Grouped)
+	}
+
+	// 4. 磁盘上若残留非法 displayMode，重启读盘同样被规整为 ""
+	corruptDir := t.TempDir()
+	corruptJSON := `{"quickbar":{"order":["tbSsl"],"hidden":[],"displayMode":"invalid_value","grouped":true}}`
+	if err := os.WriteFile(filepath.Join(corruptDir, listUIFileName), []byte(corruptJSON), 0o644); err != nil {
+		t.Fatalf("write corrupt listui.json: %v", err)
+	}
+	corruptSrv := listUINewServer(t, corruptDir)
+	got4, rawGot4 := readQB(t, corruptSrv)
+	if got4 == nil || got4.DisplayMode != "" {
+		t.Fatalf("磁盘非法 displayMode 应规整为空串，得到 %+v", got4)
+	}
+	if _, hasMode := rawGot4["displayMode"]; hasMode {
+		t.Errorf("磁盘非法 displayMode 规整后应在 JSON 中省略，实际=%s", rawGot4["displayMode"])
+	}
+	if got4.Grouped == nil || *got4.Grouped != true {
+		t.Fatalf("磁盘 grouped=true 应保留，得到 %v", got4.Grouped)
+	}
+}

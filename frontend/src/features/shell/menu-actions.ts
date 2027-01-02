@@ -25,6 +25,7 @@ export interface RecentFileEntry {
 export interface MenuStateSnapshot {
   sidebarOpen: boolean;
   layout: 'horizontal' | 'vertical';
+  toolLayout?: 'rail' | 'topbar';
   zen: boolean;
   turbo: boolean;
   incognito: boolean;
@@ -118,6 +119,7 @@ export interface MenuActionDispatcher {
   switchToolRail?: (pane: 'workbench' | 'collections' | 'envs' | 'history' | 'devices') => void | Promise<void>;
   toggleSidebar?: () => void | Promise<void>;
   toggleLayout?: () => void | Promise<void>;
+  toggleToolLayout?: (mode?: 'rail' | 'topbar') => void | Promise<void>;
   toggleZen?: () => void | Promise<void>;
   openQuickBar?: () => void | Promise<void>;
   openShortcuts?: () => void | Promise<void>;
@@ -312,6 +314,7 @@ export const MENU_ACTIONS: readonly MenuActionDef[] = [
   { id: 'view.toolbox', group: 'view', label: () => t('menu.view.toolbox'), shortcutId: 'view.toolbox', keywords: ['codec', 'toolbox', 'f6'] },
   { id: 'view.toggleSidebar', group: 'view', label: (s) => t(s.sidebarOpen ? 'menu.view.collapse_sidebar' : 'menu.view.expand_sidebar'), shortcutId: 'view.sidebar', keywords: ['sidebar'] },
   { id: 'view.toggleLayout', group: 'view', label: (s) => t(s.layout === 'horizontal' ? 'menu.view.layout_v' : 'menu.view.layout_h'), shortcutId: 'view.layout', keywords: ['layout', 'split'] },
+  { id: 'view.toggleToolLayout', group: 'view', label: (s) => t(s.toolLayout === 'topbar' ? 'menu.view.tool_layout_rail' : 'menu.view.tool_layout_topbar'), keywords: ['toolbar', 'rail', 'dock', 'topbar'] },
   { id: 'view.toggleZen', group: 'view', label: () => t('menu.view.zen'), shortcutId: 'view.zen', checked: (s) => s.zen, keywords: ['zen', 'fullscreen', 'f11'] },
   { id: 'view.quickbar', group: 'view', label: () => t('menu.view.quickbar'), shortcutId: 'view.quickbar', keywords: ['quickbar', 'toolbar', 'customize'] },
   { id: 'view.shortcuts', group: 'view', label: () => t('menu.view.shortcuts'), shortcutId: 'view.shortcuts', keywords: ['shortcuts', 'hotkey', 'keymap'] },
@@ -518,6 +521,8 @@ export function executeMenuAction(
     case 'view.toggleLayout':
     case 'view.layout':
       return d.toggleLayout?.();
+    case 'view.toggleToolLayout':
+      return d.toggleToolLayout?.();
     case 'view.toggleZen':
     case 'view.zen':
       return d.toggleZen?.();
@@ -759,6 +764,7 @@ export function buildMenuGroupItems(
       { kind: 'separator' },
       { id: 'view.toggleSidebar', label: t(state.sidebarOpen ? 'menu.view.collapse_sidebar' : 'menu.view.expand_sidebar'), shortcut: sc('view.sidebar'), action: run('view.toggleSidebar') },
       { id: 'view.toggleLayout', label: t(state.layout === 'horizontal' ? 'menu.view.layout_v' : 'menu.view.layout_h'), shortcut: sc('view.layout'), action: run('view.toggleLayout') },
+      { id: 'view.toggleToolLayout', label: t(state.toolLayout === 'topbar' ? 'menu.view.tool_layout_rail' : 'menu.view.tool_layout_topbar'), action: run('view.toggleToolLayout'), testId: 'wb-mi-view-tool-layout' },
       { id: 'view.toggleZen', label: t('menu.view.zen'), shortcut: sc('view.zen'), checked: state.zen, action: run('view.toggleZen') },
       { kind: 'separator' },
       { id: 'view.quickbar', label: t('menu.view.quickbar'), action: run('view.quickbar'), testId: 'wb-mi-view-quickbar' },

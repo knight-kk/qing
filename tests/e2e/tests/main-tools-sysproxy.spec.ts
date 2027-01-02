@@ -47,9 +47,7 @@ test.describe('双布局工具注册表与系统代理停靠抽屉 (#3)', () => 
       const errors = await gotoBooted(page, '/');
       expect(errors).toEqual([]);
 
-      // Default layout = rail
-      const layoutSwitch = page.locator('[data-testid="wb-layout-switch"]');
-      await expect(layoutSwitch).toHaveAttribute('data-layout', 'rail');
+      // Default layout = rail; layout switcher lives in QuickBarCustomizeModal
       await expect(page.locator('[data-testid="wb-right-rail"]')).toBeVisible();
       await expect(page.locator('[data-testid="wb-topbar-grouped"]')).toHaveCount(0);
 
@@ -58,9 +56,13 @@ test.describe('双布局工具注册表与系统代理停靠抽屉 (#3)', () => 
       }
       await expect(page.locator('[data-testid="wb-tool-rewrite"]')).toHaveAttribute('data-active', '1');
 
-      // Switch to grouped topbar
+      // Open customize modal from right rail bottom tune button and switch to grouped topbar
+      await page.locator('[data-testid="wb-rail-customize"]').click();
+      const layoutSwitch = page.locator('[data-testid="wb-layout-switch"]');
+      await expect(layoutSwitch).toHaveAttribute('data-layout', 'rail');
       await page.locator('[data-testid="wb-layout-opt-topbar"]').click();
       await expect(layoutSwitch).toHaveAttribute('data-layout', 'topbar');
+      await page.locator('[data-testid="quickbar-done"]').click();
       await expect(page.locator('[data-testid="wb-topbar-grouped"]')).toBeVisible();
       await expect(page.locator('[data-testid="wb-right-rail"]')).toHaveCount(0);
 
@@ -72,16 +74,22 @@ test.describe('双布局工具注册表与系统代理停靠抽屉 (#3)', () => 
       // Reload persists topbar layout and live badge state
       const reloadErrors = await gotoBooted(page, '/');
       expect(reloadErrors).toEqual([]);
-      await expect(page.locator('[data-testid="wb-layout-switch"]')).toHaveAttribute('data-layout', 'topbar');
       await expect(page.locator('[data-testid="wb-topbar-grouped"]')).toBeVisible();
       await expect(page.locator('[data-testid="wb-tool-rewrite"]')).toHaveAttribute('data-active', '1');
 
-      // Switch back to rail and verify reload persistence
+      // Re-open customize modal from topbar tune button, test displayMode & grouped, then switch back to rail
+      await page.locator('[data-testid="wb-toolbar-customize"]').click();
+      await expect(page.locator('[data-testid="wb-layout-switch"]')).toHaveAttribute('data-layout', 'topbar');
+      await page.locator('[data-testid="quickbar-mode-icon"]').click();
+      await page.locator('[data-testid="quickbar-grouped"]').click();
+      await expect(page.locator('[data-testid="wb-topbar-grouped"]')).toHaveAttribute('data-display-mode', 'icon');
+      await expect(page.locator('[data-testid="wb-topbar-grouped"]')).toHaveAttribute('data-grouped', 'false');
       await page.locator('[data-testid="wb-layout-opt-rail"]').click();
+      await page.locator('[data-testid="quickbar-done"]').click();
       await expect(page.locator('[data-testid="wb-right-rail"]')).toBeVisible();
       const reloadErrors2 = await gotoBooted(page, '/');
       expect(reloadErrors2).toEqual([]);
-      await expect(page.locator('[data-testid="wb-layout-switch"]')).toHaveAttribute('data-layout', 'rail');
+      await expect(page.locator('[data-testid="wb-right-rail"]')).toBeVisible();
     } finally {
       await putJSON(`${base}/api/rewrite/config`, { enabled: Boolean(origRewrite?.enabled) });
     }

@@ -4,9 +4,11 @@
   // Supports: key/value/regex search with match stepping, expand depth (1/2/3/all/0),
   // copy JSONPath/value, inline smart decode badges (JWT/Unix ts/URL/Base64),
   // #qdJsonMenu right-click menu, and double-click opening KvOverlay.
-  import { untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { sanitizeDownloadFilename } from '../../lib/flow-detail';
   import { t } from '../../lib/i18n.svelte';
+  import { downloadFile } from '../../lib/save';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
   import { openJsonNodeContextMenu } from './detail-ctx-menu';
@@ -26,10 +28,11 @@
   interface Props {
     content: string;
     side?: 'req' | 'resp';
+    leftSlot?: Snippet;
     onInspectKv?: (title: string, value: string, format?: 'auto' | 'json' | 'text') => void;
   }
 
-  let { content, side = 'resp', onInspectKv }: Props = $props();
+  let { content, side = 'resp', leftSlot, onInspectKv }: Props = $props();
 
   const ROW_HEIGHT = 24;
   const OVERSCAN = 14;
@@ -37,7 +40,9 @@
 
   let deepMode = $state(false);
   let sortMode = $state<'none' | 'asc' | 'desc'>('none');
+  let findOpen = $state(false);
   let searchQuery = $state('');
+  let searchInputEl: HTMLInputElement | null = $state(null);
   let useRegex = $state(false);
   let caseSensitive = $state(false);
   let activeMatchIdx = $state(0);
@@ -45,6 +50,8 @@
   let scrollEl: HTMLDivElement | null = $state(null);
   let scrollTop = $state(0);
   let viewportHeight = $state(320);
+
+  let showFindDrawer = $derived(findOpen || searchQuery.length > 0);
 
   let parsed = $derived.by(() => {
     if (!content) return null;
@@ -256,6 +263,38 @@
     }
   }
 
+  function openFindDrawer(): void {
+    findOpen = true;
+    void tick().then(() => searchInputEl?.focus());
+  }
+
+  function closeFindDrawer(): void {
+    searchQuery = '';
+    activeMatchIdx = 0;
+    findOpen = false;
+  }
+
+  function toggleFindDrawer(): void {
+    if (showFindDrawer) closeFindDrawer();
+    else openFindDrawer();
+  }
+
+  function onContainerKeydown(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFindDrawer();
+    } else if (e.key === 'Escape' && findOpen && searchQuery.length === 0) {
+      findOpen = false;
+    }
+  }
+
+  async function handleDownload(): Promise<void> {
+    if (rootValue === null) return;
+    const text = stringifyQJson(rootValue, 2);
+    const safeName = sanitizeDownloadFilename('payload', 'json', true);
+    await downloadFile(safeName, new Blob([text], { type: 'application/json;charset=utf-8' }));
+  }
+
   function onRowContextMenu(e: MouseEvent, node: FlatNode): void {
     e.preventDefault();
     e.stopPropagation();
@@ -273,33 +312,16 @@
   }
 </script>
 
-<div class="djt" data-testid={`detail-json-tree-${side}`}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="djt" data-testid={`detail-json-tree-${side}`} onkeydown={onContainerKeydown}>
   <div class="djt-bar">
-    <label class="djt-search" class:djt-search-err={Boolean(matchSet.error)}>
-      <Icon name="ui_search" />
-      <input
-        type="text"
-        placeholder={t('common.find_placeholder')}
-        aria-label={t('common.find_placeholder')}
-        bind:value={searchQuery}
-        onkeydown={(e) => {
-          if (e.key === 'Enter') stepMatch(e.shiftKey ? -1 : 1);
-        }}
-      />
-      {#if matchSet.indices.length > 0}
-        <span class="djt-cnt wb-mono wb-tabular">{safeMatchIdx + 1}/{matchSet.indices.length}</span>
-        <button type="button" class="djt-mini" aria-label={t('common.prev_match')} onclick={() => stepMatch(-1)}>
-          <Icon name="ui_arrow_up" />
-        </button>
-        <button type="button" class="djt-mini" aria-label={t('common.next_match')} onclick={() => stepMatch(1)}>
-          <Icon name="ui_arrow_down" />
-        </button>
+    <div class="djt-left">
+      {#if leftSlot}
+        {@render leftSlot()}
       {/if}
-    </label>
+    </div>
 
     <div class="djt-tools">
-      <button type="button" class="djt-btn" class:djt-btn-on={caseSensitive} data-tip={t('common.case_sensitive')} onclick={() => (caseSensitive = !caseSensitive)}>Aa</button>
-      <button type="button" class="djt-btn" class:djt-btn-on={useRegex} data-tip={t('common.regex')} onclick={() => (useRegex = !useRegex)}>.*</button>
       <button type="button" class="djt-btn" class:djt-btn-on={deepMode} data-tip={t('df.kv_deep_fmt_tip')} onclick={() => (deepMode = !deepMode)}>
         {t('df.kv_deep_short')}
       </button>
@@ -308,6 +330,7 @@
         class="djt-btn"
         class:djt-btn-on={sortMode !== 'none'}
         data-tip={sortMode === 'asc' ? t('df.sort_asc') : sortMode === 'desc' ? t('df.sort_desc') : t('df.sort_default')}
+        aria-label={sortMode === 'asc' ? t('df.sort_asc') : sortMode === 'desc' ? t('df.sort_desc') : t('df.sort_default')}
         onclick={() => (sortMode = sortMode === 'none' ? 'asc' : sortMode === 'asc' ? 'desc' : 'none')}
       >
         <Icon name={sortMode === 'asc' ? 'ic_action_sort_up' : sortMode === 'desc' ? 'ic_action_sort_down' : 'ic_action_sort'} />
@@ -329,14 +352,78 @@
       <button
         type="button"
         class="djt-btn"
-        data-tip={t('common.copy')}
-        aria-label={t('common.copy')}
+        class:djt-btn-on={showFindDrawer}
+        data-testid="djt-find-toggle"
+        data-tip={t('detail.find_tip')}
+        aria-label={t('detail.find_tip')}
+        aria-pressed={showFindDrawer}
+        onclick={toggleFindDrawer}
+      >
+        <Icon name="ui_search" />
+      </button>
+      <button
+        type="button"
+        class="djt-btn"
+        data-tip={t('df.copy_as_json')}
+        aria-label={t('df.copy_as_json')}
+        disabled={rootValue === null}
         onclick={() => rootValue !== null && copyText(stringifyQJson(rootValue, 2))}
       >
         <Icon name="ic_action_copy" />
       </button>
+      <button
+        type="button"
+        class="djt-btn"
+        data-tip={t('be.download')}
+        aria-label={t('be.download')}
+        disabled={rootValue === null}
+        onclick={() => void handleDownload()}
+      >
+        <Icon name="ic_action_download" />
+      </button>
     </div>
   </div>
+
+  {#if showFindDrawer}
+    <div class="djt-find-drawer">
+      <label class="djt-search" class:djt-search-err={Boolean(matchSet.error)}>
+        <Icon name="ui_search" />
+        <input
+          type="text"
+          bind:this={searchInputEl}
+          placeholder={t('common.find_placeholder')}
+          aria-label={t('common.find_placeholder')}
+          bind:value={searchQuery}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') stepMatch(e.shiftKey ? -1 : 1);
+            else if (e.key === 'Escape' && !searchQuery) {
+              e.stopPropagation();
+              findOpen = false;
+            }
+          }}
+        />
+        {#if matchSet.indices.length > 0}
+          <span class="djt-cnt wb-mono wb-tabular">{safeMatchIdx + 1}/{matchSet.indices.length}</span>
+          <button type="button" class="djt-mini" data-tip={t('common.prev_match')} aria-label={t('common.prev_match')} onclick={() => stepMatch(-1)}>
+            <Icon name="ui_arrow_up" />
+          </button>
+          <button type="button" class="djt-mini" data-tip={t('common.next_match')} aria-label={t('common.next_match')} onclick={() => stepMatch(1)}>
+            <Icon name="ui_arrow_down" />
+          </button>
+        {/if}
+        {#if searchQuery}
+          <button type="button" class="djt-mini" data-tip={t('common.clear_search')} aria-label={t('common.clear_search')} onclick={() => (searchQuery = '')}>
+            <Icon name="ic_close" />
+          </button>
+        {/if}
+      </label>
+      <button type="button" class="djt-btn" class:djt-btn-on={caseSensitive} data-tip={t('common.case_sensitive')} aria-pressed={caseSensitive} onclick={() => (caseSensitive = !caseSensitive)}>Aa</button>
+      <button type="button" class="djt-btn" class:djt-btn-on={useRegex} data-tip={t('common.regex')} aria-pressed={useRegex} onclick={() => (useRegex = !useRegex)}>.*</button>
+      <button type="button" class="djt-btn" data-tip={t('common.close_esc')} aria-label={t('common.close_esc')} onclick={closeFindDrawer}>
+        <Icon name="ic_close" />
+      </button>
+    </div>
+  {/if}
 
   {#if parsed && parsed.ok && (parsed.bigIntCount > 0 || parsed.strippedBom || parsed.strippedXssi || parsed.tolerantFixes > 0)}
     <div class="djt-meta">
@@ -414,10 +501,14 @@
                   type="button"
                   class="djt-smart"
                   data-tip={node.smart.decoded.slice(0, 160)}
-                  onclick={() =>
-                    onInspectKv
-                      ? onInspectKv(`${node.path} (${node.smart!.label})`, node.smart!.decoded, 'auto')
-                      : copyText(node.smart!.decoded)}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    if (onInspectKv) {
+                      onInspectKv(`${node.path} (${node.smart!.label})`, node.smart!.decoded, 'auto');
+                    } else {
+                      copyText(node.smart!.decoded);
+                    }
+                  }}
                 >
                   {node.smart.label}
                 </button>
@@ -442,10 +533,29 @@
 
   .djt-bar {
     flex-shrink: 0;
-    padding: 5px 8px;
+    height: 36px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--wb-surface-container-lowest);
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .djt-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .djt-find-drawer {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
     background: var(--wb-surface-container-lowest);
     border-bottom: 1px solid var(--wb-outline-variant);
   }
@@ -522,9 +632,14 @@
     height: 13px;
   }
 
-  .djt-btn:hover {
+  .djt-btn:hover:not(:disabled) {
     background: var(--wb-surface-container);
     color: var(--wb-on-surface);
+  }
+
+  .djt-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .djt-btn-on {

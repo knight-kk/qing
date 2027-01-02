@@ -4,6 +4,8 @@ import {
   DEFAULT_DETAIL_TAB_PREFS,
   detectPreviewKind,
   detectProtoMode,
+  getSubViewCategory,
+  getSubViewsForTab,
   getVisibleSideTabs,
 } from './detail-tabs';
 
@@ -61,29 +63,83 @@ describe('detail-tabs', () => {
       notes: ['warn'],
       interceptors: ['rewrite'],
     });
-    const reqTabs = getVisibleSideTabs(flow, 'req', {
+    const opts = {
       reqContentType: 'application/x-www-form-urlencoded',
       respContentType: 'application/json',
       reqBodyText: 'a=1',
       respBodyText: '{"ok":true}',
       prefs: DEFAULT_DETAIL_TAB_PREFS,
-    });
+    };
+    const reqTabs = getVisibleSideTabs(flow, 'req', opts);
+    expect(reqTabs).toContain('overview');
+    expect(reqTabs).toContain('raw');
     expect(reqTabs).toContain('query');
+    expect(reqTabs).toContain('headers');
+    expect(reqTabs).toContain('body');
     expect(reqTabs).toContain('cookies');
-    expect(reqTabs).toContain('form');
+    expect(reqTabs).toContain('notices');
+    expect(reqTabs).toContain('interceptor');
     expect(reqTabs).not.toContain('stream');
+    expect(reqTabs).not.toContain('form');
+    expect(reqTabs).not.toContain('hex');
 
-    const respTabs = getVisibleSideTabs(flow, 'resp', {
-      reqContentType: 'application/x-www-form-urlencoded',
-      respContentType: 'application/json',
-      reqBodyText: 'a=1',
-      respBodyText: '{"ok":true}',
-      prefs: DEFAULT_DETAIL_TAB_PREFS,
-    });
+    expect(DEFAULT_DETAIL_TAB_PREFS.headerBadgeNames).toEqual([]);
+
+    const reqBodySubs = getSubViewsForTab(flow, 'req', 'body', opts);
+    expect(reqBodySubs).toEqual(['form', 'text', 'hex']);
+
+    const reqRawSubs = getSubViewsForTab(flow, 'req', 'raw', opts);
+    expect(reqRawSubs).toEqual(['text', 'hex']);
+
+    const respTabs = getVisibleSideTabs(flow, 'resp', opts);
+    expect(respTabs).not.toContain('overview');
+    expect(respTabs).not.toContain('timing');
+    expect(respTabs).toContain('raw');
+    expect(respTabs).toContain('headers');
+    expect(respTabs).toContain('body');
+    expect(respTabs).toContain('cookies');
     expect(respTabs).toContain('stream');
-    expect(respTabs).toContain('json');
     expect(respTabs).toContain('early-hints');
     expect(respTabs).toContain('notices');
     expect(respTabs).toContain('interceptor');
+    expect(respTabs).not.toContain('json');
+
+    const respBodySubs = getSubViewsForTab(flow, 'resp', 'body', opts);
+    expect(respBodySubs).toEqual(['json', 'tree', 'text', 'hex']);
+  });
+
+  it('supports form and multipart sub-views on both req and resp sides', () => {
+    const flow = baseFlow();
+    const formOpts = {
+      reqContentType: 'application/x-www-form-urlencoded',
+      respContentType: 'application/x-www-form-urlencoded',
+      reqBodyText: 'a=1',
+      respBodyText: 'b=2',
+      prefs: DEFAULT_DETAIL_TAB_PREFS,
+    };
+    expect(getSubViewsForTab(flow, 'req', 'body', formOpts)).toEqual(['form', 'text', 'hex']);
+    expect(getSubViewsForTab(flow, 'resp', 'body', formOpts)).toEqual(['form', 'text', 'hex']);
+
+    const mpOpts = {
+      reqContentType: 'multipart/form-data; boundary=---abc',
+      respContentType: 'multipart/form-data; boundary=---xyz',
+      reqBodyText: '-----abc--',
+      respBodyText: '-----xyz--',
+      prefs: DEFAULT_DETAIL_TAB_PREFS,
+    };
+    expect(getSubViewsForTab(flow, 'req', 'body', mpOpts)).toEqual(['multipart', 'text', 'hex']);
+    expect(getSubViewsForTab(flow, 'resp', 'body', mpOpts)).toEqual(['multipart', 'text', 'hex']);
+  });
+
+  it('classifies sub-view categories for per-category preference memory', () => {
+    expect(getSubViewCategory(['json', 'tree', 'text', 'hex'], null)).toBe('json');
+    expect(getSubViewCategory(['form', 'text', 'hex'], null)).toBe('form');
+    expect(getSubViewCategory(['multipart', 'text', 'hex'], null)).toBe('multipart');
+    expect(getSubViewCategory(['preview', 'text', 'hex'], 'image')).toBe('image');
+    expect(getSubViewCategory(['preview', 'text', 'hex'], 'svg')).toBe('image');
+    expect(getSubViewCategory(['preview', 'text', 'hex'], 'download')).toBe('download');
+    expect(getSubViewCategory(['preview', 'text', 'hex'], 'html')).toBe('preview');
+    expect(getSubViewCategory(['proto', 'text', 'hex'], null)).toBe('proto');
+    expect(getSubViewCategory(['text', 'hex'], null)).toBe('text');
   });
 });

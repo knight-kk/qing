@@ -853,6 +853,7 @@ export interface I18nParams {
   'tab.close_all_confirm_ws': { n: string | number; ws: string | number };
   'tab.close_all_confirm_ws_dirty': { dirty: string | number; n: string | number; ws: string | number };
   'tab.close_batch_confirm_ws': { dirty: string | number; n: string | number; ws: string | number };
+  'tb.tip_enabled_rules': { count: string | number };
   'tm.added_n_devs': { n: string | number };
   'tm.ai_banner_touched': { n: string | number };
   'tm.ai_banner_txt': { n: string | number };

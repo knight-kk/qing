@@ -160,6 +160,7 @@
     ) => void;
     onRemoveFlowsLocal?: (ids: readonly string[]) => void;
     onMarkLocalRead?: (ids: readonly string[], read: boolean) => void;
+    onAppMetaChange?: (apps: Record<string, string>, rev: number) => void;
     detailSlot?: Snippet<[FlowSummary]>;
   }
 
@@ -184,6 +185,7 @@
     onLocalMetaPatch,
     onRemoveFlowsLocal,
     onMarkLocalRead,
+    onAppMetaChange,
     detailSlot,
   }: Props = $props();
 
@@ -295,6 +297,7 @@
     if (!data) return;
     appMeta = data.apps;
     appMetaRev = data.rev;
+    onAppMetaChange?.(data.apps, data.rev);
   }
 
   async function refreshDevices(): Promise<void> {
@@ -394,7 +397,16 @@
   function openFavFolderTab(folderId: string): void {
     const tid = favTabIdOf(folderId);
     if (tid === 'fav') {
-      switchTab('favorites');
+      addOrFocusDynamicTab({
+        meta: {
+          key: 'favorites',
+          kind: 'favorites',
+          label: t('fx.my_favorites'),
+          count: treePersisted.favFolders[0]?.items.length ?? treeModel.favorites.count,
+          closable: true,
+        },
+        flows: [],
+      });
       return;
     }
     const fo = treePersisted.favFolders.find((f) => f.id === folderId);
@@ -1109,6 +1121,9 @@
 
   function handleClearAll(): void {
     filter = clearAllFilters(filter);
+    searchRules = [createSearchRule()];
+    searchOrMode = false;
+    scheduleServerSearch(true);
   }
 
   function handleSavePreset(name: string): void {
@@ -1525,6 +1540,7 @@
         }}
         {onClearLive}
         onOpenMergeHar={(key) => void openMergeHarModal(key)}
+        onNewTab={() => void openEditResendModal(null, true)}
         onToggleProtocol={handleToggleProtocol}
         onToggleContentType={handleToggleContentType}
         onToggleStatus={handleToggleStatus}
@@ -1564,6 +1580,8 @@
           favoriteIds={favoriteSet}
           {columnState}
           {diffBaseId}
+          {appMeta}
+          {appMetaRev}
           hasOlder={activeTabKey === 'debug' && Boolean(onLoadOlder) && (!olderDone || olderLoaded > 0)}
           {olderBusy}
           {olderDone}
@@ -1649,7 +1667,7 @@
     border: 0;
     border-radius: 0;
     overflow: visible;
-    gap: 0;
+    gap: var(--wb-space-xs);
   }
 
   .wb-cap-list-card {

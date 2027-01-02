@@ -36,7 +36,6 @@ export type SideTabId =
   | 'trailers'
   | 'early-hints'
   | 'stream'
-  | 'timing'
   | 'notices'
   | 'interceptor';
 
@@ -49,7 +48,7 @@ export interface DetailTabPrefs {
 export const DEFAULT_DETAIL_TAB_PREFS: DetailTabPrefs = {
   hiddenTabs: [],
   alwaysShowHex: true,
-  headerBadgeNames: ['cache-control', 'content-encoding'],
+  headerBadgeNames: [],
 };
 
 function stripMime(ct: string): string {
@@ -182,45 +181,50 @@ export function getVisibleSideTabs(
   },
 ): SideTabId[] {
   const hidden = new Set(opts.prefs.hiddenTabs);
-  const ct = side === 'req' ? opts.reqContentType : opts.respContentType;
-  const body = side === 'req' ? opts.reqBodyText : opts.respBodyText;
   const headers = side === 'req' ? flow.reqHeaders : flow.respHeaders;
   const trailers = side === 'req' ? flow.reqTrailers : flow.respTrailers;
-  const mime = stripMime(ct || '');
 
-  const tabs: SideTabId[] = ['overview', 'headers'];
+  const tabs: SideTabId[] =
+    side === 'req'
+      ? ['overview', 'raw']
+      : ['raw'];
 
   if (side === 'req') {
     if (parseQueryString(flow.url || flow.path || '').length > 0) tabs.push('query');
-    if (getHeaderValue(headers, 'cookie')) tabs.push('cookies');
-    if (mime === 'application/x-www-form-urlencoded') tabs.push('form');
-    if (mime === 'multipart/form-data' && extractMultipartBoundary(ct)) tabs.push('multipart');
-    const hasReqBody = Boolean(body || (flow.reqBodySize ?? 0) > 0 || (flow.reqBodyBase64 ?? '').length > 0);
-    if (hasReqBody) tabs.push('body');
-    if (looksLikeJson(ct, body)) tabs.push('json');
-    if (detectProtoMode(flow, 'req', ct, body)) tabs.push('proto');
-    if (!opts.forceText && detectPreviewKind(ct, flow.path || flow.url || '', body, headers, flow.statusCode)) {
-      tabs.push('preview');
-    }
-    if (opts.prefs.alwaysShowHex || hasReqBody) tabs.push('hex');
-    tabs.push('raw');
+    tabs.push('headers');
     if (trailers && trailers.length > 0) tabs.push('trailers');
+    tabs.push('body');
+    if (getHeaderValue(headers, 'cookie')) tabs.push('cookies');
+    if (
+      flow.error ||
+      flow.tls?.handshakeError ||
+      flow.tls?.certWarning ||
+      (flow.notes && flow.notes.length > 0)
+    ) {
+      tabs.push('notices');
+    }
+    if (
+      (flow.interceptors && flow.interceptors.length > 0) ||
+      (flow.interceptorHits && flow.interceptorHits.length > 0)
+    ) {
+      tabs.push('interceptor');
+    }
   } else {
+    if (flow.earlyHints && flow.earlyHints.length > 0) tabs.push('early-hints');
+    tabs.push('headers');
+    tabs.push('body');
     if (getHeaderValue(headers, 'set-cookie')) tabs.push('cookies');
+    if (trailers && trailers.length > 0) tabs.push('trailers');
     if (flow.isWebSocket || flow.isSSE || (flow.tcpChunkCount ?? 0) > 0 || flow.scheme === 'tcp') {
       tabs.push('stream');
     }
-    tabs.push('body');
-    if (looksLikeJson(ct, body)) tabs.push('json');
-    if (!opts.forceText && detectPreviewKind(ct, flow.path || flow.url || '', body, headers, flow.statusCode)) {
-      tabs.push('preview');
+    if (
+      (flow.interceptors && flow.interceptors.length > 0) ||
+      (flow.interceptorHits && flow.interceptorHits.length > 0) ||
+      Boolean(flow.gatewayAction)
+    ) {
+      tabs.push('interceptor');
     }
-    if (detectProtoMode(flow, 'resp', ct, body)) tabs.push('proto');
-    if (opts.prefs.alwaysShowHex || (flow.respBodySize ?? 0) > 0 || body.length > 0) tabs.push('hex');
-    tabs.push('raw');
-    if (trailers && trailers.length > 0) tabs.push('trailers');
-    if (flow.earlyHints && flow.earlyHints.length > 0) tabs.push('early-hints');
-    tabs.push('timing');
     if (
       flow.error ||
       flow.tls?.handshakeError ||
@@ -230,14 +234,78 @@ export function getVisibleSideTabs(
     ) {
       tabs.push('notices');
     }
-    if (
-      (flow.interceptors && flow.interceptors.length > 0) ||
-      (flow.interceptorHits && flow.interceptorHits.length > 0) ||
-      Boolean(flow.gatewayAction)
-    ) {
-      tabs.push('interceptor');
-    }
   }
 
   return tabs.filter((id) => id === 'overview' || id === 'headers' || !hidden.has(id));
+}
+
+export type DetailSubViewId = 'json' | 'tree' | 'text' | 'hex' | 'preview' | 'proto' | 'form' | 'multipart';
+
+export function getSubViewCategory(
+  subViews: readonly DetailSubViewId[],
+  previewKind: PreviewKind | null,
+): string {
+  if (subViews.includes('preview')) {
+    if (previewKind === 'image' || previewKind === 'svg') return 'image';
+    if (previewKind === 'download') return 'download';
+    return 'preview';
+  }
+  if (subViews.includes('json')) return 'json';
+  if (subViews.includes('proto')) return 'proto';
+  if (subViews.includes('form')) return 'form';
+  if (subViews.includes('multipart')) return 'multipart';
+  return 'text';
+}
+
+export function getSubViewsForTab(
+  flow: FlowDetail,
+  side: 'req' | 'resp',
+  primaryTab: SideTabId,
+  opts: {
+    reqContentType: string;
+    respContentType: string;
+    reqBodyText: string;
+    respBodyText: string;
+    prefs: DetailTabPrefs;
+    forceText?: boolean;
+  },
+): DetailSubViewId[] {
+  const hidden = new Set(opts.prefs.hiddenTabs);
+  const ct = side === 'req' ? opts.reqContentType : opts.respContentType;
+  const body = side === 'req' ? opts.reqBodyText : opts.respBodyText;
+  const headers = side === 'req' ? flow.reqHeaders : flow.respHeaders;
+  const mime = stripMime(ct || '');
+
+  if (primaryTab === 'raw') {
+    const out: DetailSubViewId[] = ['text'];
+    if (opts.prefs.alwaysShowHex || body.length > 0 || !hidden.has('hex')) out.push('hex');
+    return out;
+  }
+
+  if (primaryTab === 'body') {
+    const out: DetailSubViewId[] = [];
+    if (!opts.forceText && !hidden.has('preview') && detectPreviewKind(ct, flow.path || flow.url || '', body, headers, flow.statusCode)) {
+      out.push('preview');
+    }
+    if (!hidden.has('json') && looksLikeJson(ct, body)) {
+      out.push('json', 'tree');
+    }
+    if (!hidden.has('proto') && detectProtoMode(flow, side, ct, body)) {
+      out.push('proto');
+    }
+    if (mime === 'application/x-www-form-urlencoded') {
+      out.push('form');
+    }
+    if (mime === 'multipart/form-data' && extractMultipartBoundary(ct)) {
+      out.push('multipart');
+    }
+    out.push('text');
+    const size = side === 'req' ? (flow.reqBodySize ?? flow.reqSize ?? 0) : (flow.respBodySize ?? flow.respSize ?? 0);
+    if (!hidden.has('hex') && (opts.prefs.alwaysShowHex || size > 0 || body.length > 0)) {
+      out.push('hex');
+    }
+    return out;
+  }
+
+  return [];
 }

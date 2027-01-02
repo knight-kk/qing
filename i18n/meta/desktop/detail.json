@@ -38,6 +38,12 @@
   "desktop.detail.next_tip": {
     "desc": "下一个提示"
   },
+  "desktop.detail.popout": {
+    "desc": "详情卡片更多菜单：在独立窗口中打开详情",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.detail.prev_tip": {
     "desc": "上一个提示"
   },
@@ -64,6 +70,12 @@
   },
   "desktop.detail.tab_overview": {
     "desc": "总览标签"
+  },
+  "desktop.detail.tab_prefs": {
+    "desc": "详情卡片更多菜单：打开标签页与状态徽章自定义弹窗",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.detail.tab_query": {
     "desc": "参数标签"

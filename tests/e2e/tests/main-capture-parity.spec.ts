@@ -217,8 +217,10 @@ test.describe('Precision Workbench M1-Parity (#20)', () => {
       await page.locator('[data-testid="replay-cancel"]').click();
       await expect(page.locator('#rpDlg')).toHaveCount(0);
 
-      // 6. Auto-Highlight Modal (#ahDlg)
-      await page.locator('[data-testid="wb-autohl-btn"]').click();
+      // 6. Auto-Highlight Modal (#ahDlg) via row context menu -> Highlight -> Auto
+      await targetRow.click({ button: 'right' });
+      await page.locator('[data-testid="ctx-highlight"]').hover();
+      await page.locator('[data-testid="ctx-highlight-auto"]').click();
       await expect(page.locator('#ahDlg')).toBeVisible();
       await page.locator('[data-testid="ah-enabled-checkbox"]').click();
       await page.locator('[data-testid="ah-add-status"]').click();
@@ -253,8 +255,10 @@ test.describe('Precision Workbench M1-Parity (#20)', () => {
       const favFolder = page.locator('[data-testid="wb-tree-item-fav-folder"]').filter({ hasText: 'ParityFavs' });
       await expect(favFolder).toBeVisible();
 
-      // Add star on first flow into My Favorites, verify Clear preserves snapshot in Favorites tab
-      await rows.first().locator('[data-testid="wb-flow-fav-btn"]').click();
+      // Add first flow into My Favorites via row context menu, verify Clear preserves snapshot in dynamic Favorites tab
+      await rows.first().click({ button: 'right' });
+      await page.locator('[data-testid="ctx-addto"]').hover();
+      await page.locator('[data-testid="ctx-addto-fav-root"]').click();
       await page.locator('[data-testid="wb-bm-new-folder"]').click();
       await expect(page.locator('#nameDlg')).toBeVisible();
       await page.locator('[data-testid="name-dlg-input"]').fill('ParityBMs');
@@ -271,16 +275,17 @@ test.describe('Precision Workbench M1-Parity (#20)', () => {
       await page.locator('[data-testid="name-dlg-ok"]').click();
       await expect(page.locator('[data-testid="wb-tree-item-devices"]').first()).toContainText('MyTestDevice');
 
-      // Open dynamic Favorite Folder tab & verify tab close works
+      // Open dynamic Favorite Folder tab & verify tab close works (debug + ParityFavs = 2 tabs)
       await favFolder.click();
-      await expect(page.locator('[data-testid="wb-flow-tabs"] [role="tab"]')).toHaveCount(3);
+      await expect(page.locator('[data-testid="wb-flow-tabs"] [role="tab"]')).toHaveCount(2);
 
       // Clear live flows -> Debug is empty, Favorites snapshot survives!
       await page.locator('[data-testid="wb-tab-debug"]').click();
       await page.locator('[data-testid="wb-cap-clear"]').click();
       await expect(page.locator('[data-testid="wb-flow-empty"]')).toBeVisible();
 
-      await page.locator('[data-testid="wb-tab-favorites"]').click();
+      await page.locator('[data-testid="wb-tree-item-favorites-all"]').click();
+      await expect(page.locator('[data-testid="wb-tab-favorites"]')).toBeVisible();
       await expect(rows).toHaveCount(1);
 
       // Reload verifies device alias + folder persistence

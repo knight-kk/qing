@@ -193,7 +193,7 @@ describe('bypass domain list helpers', () => {
 });
 
 describe('quickbar customize config', () => {
-  it('normalizes legacy tb* IDs, persists to qing.quickbar, and reorders/hides tools', () => {
+  it('normalizes legacy tb* IDs, displayMode, grouped, persists to qing.quickbar, and reorders/hides tools', () => {
     const storage = createMemoryStorage();
     const norm = normalizeQuickBarConfig({
       order: ['tbSsl', 'tbRewrite', 'invalidId'],
@@ -202,13 +202,36 @@ describe('quickbar customize config', () => {
     expect(norm.order.slice(0, 2)).toEqual(['ssl', 'rewrite']);
     expect(norm.order).toHaveLength(12);
     expect(norm.hidden).toEqual(['ai']);
+    expect(norm.displayMode).toBe('auto');
+    expect(norm.grouped).toBe(true);
 
-    writeQuickBarConfig(norm, storage);
-    expect(JSON.parse(storage.getItem(QUICKBAR_STORAGE_KEY) || '{}').hidden).toEqual(['tbAI']);
-    expect(readQuickBarConfig(storage)).toEqual(norm);
+    const custom = normalizeQuickBarConfig({
+      order: ['tbSsl'],
+      hidden: [],
+      displayMode: 'icon',
+      grouped: false,
+    });
+    expect(custom.displayMode).toBe('icon');
+    expect(custom.grouped).toBe(false);
+
+    const bogus = normalizeQuickBarConfig({
+      order: [],
+      hidden: [],
+      displayMode: 'unknown_mode',
+    });
+    expect(bogus.displayMode).toBe('auto');
+    expect(bogus.grouped).toBe(true);
+
+    writeQuickBarConfig(custom, storage);
+    const saved = JSON.parse(storage.getItem(QUICKBAR_STORAGE_KEY) || '{}');
+    expect(saved.displayMode).toBe('icon');
+    expect(saved.grouped).toBe(false);
+    expect(readQuickBarConfig(storage)).toEqual(custom);
 
     const legacy = toLegacyQuickBarDoc(norm);
     expect(legacy.order.slice(0, 2)).toEqual(['tbSsl', 'tbRewrite']);
+    expect(legacy.displayMode).toBe('auto');
+    expect(legacy.grouped).toBe(true);
 
     const ordered = applyQuickBarToTools(
       TOOL_GROUPS[0].items,

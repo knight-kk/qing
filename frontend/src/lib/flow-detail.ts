@@ -208,6 +208,7 @@ export type JsonTransformResult =
 
 export interface BodyPreviewMeta {
   isPreview: boolean;
+  isTruncated?: boolean;
   totalBytes: number;
   contentType: string;
 }
@@ -501,8 +502,21 @@ export function sanitizeDownloadFilename(
 
 export function parseBodyPreviewHeaders(headers: Headers): BodyPreviewMeta {
   const isPreview = headers.get('X-Qing-Body-Preview') === '1';
+  const isTruncated = headers.get('X-Qing-Body-Truncated') === '1';
   const rawTotal = Number(headers.get('X-Qing-Body-Total') || '0');
   const totalBytes = Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 0;
   const contentType = headers.get('Content-Type') || '';
-  return { isPreview, totalBytes, contentType };
+  return { isPreview, isTruncated, totalBytes, contentType };
+}
+
+export function resolveFlowBodyTruncated(opts: {
+  flowTruncated?: boolean;
+  hasBodyFile?: boolean;
+  bodyFileCapped?: boolean;
+  previewMeta?: Pick<BodyPreviewMeta, 'isPreview' | 'isTruncated'> | null;
+}): boolean {
+  const captureTruncated = opts.hasBodyFile
+    ? Boolean(opts.bodyFileCapped)
+    : Boolean(opts.flowTruncated);
+  return Boolean(opts.previewMeta?.isPreview || opts.previewMeta?.isTruncated || captureTruncated);
 }

@@ -60,12 +60,21 @@ export interface ToolRichBadgeMeta {
   tip?: string;
 }
 
+export type QuickBarDisplayMode = 'auto' | 'icon' | 'text';
+
 export interface QuickBarConfig {
   order: ToolId[];
   hidden: ToolId[];
+  displayMode: QuickBarDisplayMode;
+  grouped: boolean;
 }
 
 export const QUICKBAR_STORAGE_KEY = 'qing.quickbar';
+
+export function normalizeQuickBarDisplayMode(raw: unknown): QuickBarDisplayMode {
+  if (raw === 'icon' || raw === 'text' || raw === 'auto') return raw;
+  return 'auto';
+}
 
 const LEGACY_QB_ID_TO_TOOL: Record<string, ToolId> = {
   tbAI: 'ai',
@@ -404,11 +413,16 @@ function normalizeOneQbId(raw: string): ToolId | null {
 }
 
 export function createDefaultQuickBarConfig(): QuickBarConfig {
-  return { order: [...DEFAULT_TOOL_ORDER], hidden: [] };
+  return { order: [...DEFAULT_TOOL_ORDER], hidden: [], displayMode: 'auto', grouped: true };
 }
 
 export function normalizeQuickBarConfig(
-  raw: { order?: readonly string[]; hidden?: readonly string[] } | null | undefined,
+  raw: {
+    order?: readonly string[];
+    hidden?: readonly string[];
+    displayMode?: string;
+    grouped?: boolean;
+  } | null | undefined,
 ): QuickBarConfig {
   const rawOrder = Array.isArray(raw?.order) ? raw.order : [];
   const rawHidden = Array.isArray(raw?.hidden) ? raw.hidden : [];
@@ -432,13 +446,25 @@ export function normalizeQuickBarConfig(
     const id = normalizeOneQbId(String(r));
     if (id) hiddenSet.add(id);
   }
-  return { order, hidden: [...hiddenSet] };
+  return {
+    order,
+    hidden: [...hiddenSet],
+    displayMode: normalizeQuickBarDisplayMode(raw?.displayMode),
+    grouped: raw?.grouped !== false,
+  };
 }
 
-export function toLegacyQuickBarDoc(cfg: QuickBarConfig): { order: string[]; hidden: string[] } {
+export function toLegacyQuickBarDoc(cfg: QuickBarConfig): {
+  order: string[];
+  hidden: string[];
+  displayMode: QuickBarDisplayMode;
+  grouped: boolean;
+} {
   return {
     order: cfg.order.map((id) => TOOL_TO_LEGACY_QB_ID[id]),
     hidden: cfg.hidden.map((id) => TOOL_TO_LEGACY_QB_ID[id]),
+    displayMode: normalizeQuickBarDisplayMode(cfg.displayMode),
+    grouped: cfg.grouped !== false,
   };
 }
 
@@ -447,7 +473,14 @@ export function readQuickBarConfig(storage: StorageLike | null = defaultStorage(
   try {
     const raw = storage.getItem(QUICKBAR_STORAGE_KEY);
     if (!raw) return createDefaultQuickBarConfig();
-    return normalizeQuickBarConfig(JSON.parse(raw) as { order?: string[]; hidden?: string[] });
+    return normalizeQuickBarConfig(
+      JSON.parse(raw) as {
+        order?: string[];
+        hidden?: string[];
+        displayMode?: string;
+        grouped?: boolean;
+      },
+    );
   } catch {
     return createDefaultQuickBarConfig();
   }

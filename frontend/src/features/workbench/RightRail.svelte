@@ -27,6 +27,7 @@
     badgeMeta?: Partial<Record<ToolId, ToolRichBadgeMeta>>;
     /** Optional cascading context menu handler; defaults to onToolToggle for backward compat */
     onToolContextMenu?: (e: MouseEvent, tool: ToolEntry) => void;
+    onCustomize?: () => void;
     onOpenToolPage?: (id: string) => void;
     onOpenScriptEnv?: () => void;
     onOpenAccessTokens?: () => void;
@@ -41,6 +42,7 @@
     hiddenIds,
     badgeMeta,
     onToolContextMenu,
+    onCustomize,
     onOpenToolPage,
     onOpenScriptEnv,
     onOpenAccessTokens,
@@ -255,6 +257,18 @@
       {onOpenScriptEnv}
       {onOpenAccessTokens}
     />
+    {#if onCustomize}
+      <button
+        type="button"
+        class="wb-rr-btn"
+        data-testid="wb-rail-customize"
+        data-tip={t('qb.title')}
+        aria-label={t('qb.title')}
+        onclick={onCustomize}
+      >
+        <Icon name="ic_action_tune" />
+      </button>
+    {/if}
   </div>
 </aside>
 

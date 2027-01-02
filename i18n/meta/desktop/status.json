@@ -5,6 +5,12 @@
   "desktop.status.shown_0": {
     "desc": "状态栏显示数初始"
   },
+  "desktop.status.ssl_off": {
+    "desc": "底部状态栏：SSL 解密未开启"
+  },
+  "desktop.status.ssl_on": {
+    "desc": "底部状态栏：SSL 解密已开启"
+  },
   "desktop.status.total_0": {
     "desc": "状态栏总流量初始"
   }

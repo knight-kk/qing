@@ -185,32 +185,92 @@ test.describe('Detail Inspector M1 Parity (#21)', () => {
     const inspector = page.getByTestId('wb-detail-inspector');
     await expect(inspector).toBeVisible();
 
-    // Independent Req=Query + Resp=JSON Tree
+    // Independent Req=Query + Resp=Body->JSON 4-way capsule (json | tree | text | hex)
     await page.getByTestId('wb-req-tab-query').click();
-    await expect(page.getByTestId('detail-structured-query')).toContainText('env');
-    await expect(page.getByTestId('detail-structured-query')).toContainText('prod');
+    const queryPane = page.getByTestId('detail-structured-query');
+    await expect(queryPane).toContainText('env');
+    await expect(queryPane).toContainText('prod');
 
-    await page.getByTestId('wb-resp-tab-json').click();
+    // Form/Query on-demand search drawer toggle (collapsed by default)
+    const dspFindToggle = queryPane.getByTestId('dsp-find-toggle');
+    await expect(dspFindToggle).toHaveAttribute('aria-pressed', 'false');
+    await dspFindToggle.click();
+    await expect(dspFindToggle).toHaveAttribute('aria-pressed', 'true');
+    const querySearchInput = queryPane.getByRole('textbox');
+    await expect(querySearchInput).toBeVisible();
+    await querySearchInput.fill('env');
+    await expect(queryPane).toContainText('prod');
+    await querySearchInput.fill('nonexistent_key_xyz');
+    await expect(queryPane).not.toContainText('prod');
+    await querySearchInput.fill('');
+    await dspFindToggle.click();
+    await expect(dspFindToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // No default cache-control: / content-encoding: header badges
+    const respPane = page.getByTestId('wb-detail-pane-resp');
+    const reqPane = page.getByTestId('wb-detail-pane-req');
+    await expect(respPane).not.toContainText(/cache-control:/i);
+    await expect(respPane).not.toContainText(/content-encoding:/i);
+    await expect(reqPane).not.toContainText(/cache-control:/i);
+    await expect(reqPane).not.toContainText(/content-encoding:/i);
+
+    await page.getByTestId('wb-resp-tab-body').click();
+    // JSON body defaults to formatted JSON code sub-tab (wb-resp-subtab-json)
+    await expect(page.getByTestId('wb-resp-subtab-json')).toHaveAttribute('aria-selected', 'true');
+    const respCodeViewer = page.getByTestId('wb-code-viewer-resp');
+    await expect(respCodeViewer.getByRole('textbox')).toBeVisible({ timeout: 10_000 });
+    await expect(respCodeViewer.getByRole('textbox')).toContainText('"userId": 9007199254740993');
+    await expect(page.getByTestId('wb-cv-format-resp')).toHaveCount(0);
+
+    // Switch to JSON Tree sub-tab
+    await page.getByTestId('wb-resp-subtab-tree').click();
     const jsonTree = page.getByTestId('detail-json-tree-resp');
     await expect(jsonTree).toBeVisible({ timeout: 10_000 });
     // Lossless 64-bit integer preserved as exact digits
     await expect(jsonTree).toContainText('9007199254740993');
-    expect(await inspector.getAttribute('data-active-tab')).toBe('query|json');
+    expect(await inspector.getAttribute('data-active-tab')).toBe('query|body');
 
-    // Interactive Hex viewer on Response side
-    await page.getByTestId('wb-resp-tab-hex').click();
+    // JSON Tree on-demand search drawer toggle (collapsed by default)
+    const djtFindToggle = jsonTree.getByTestId('djt-find-toggle');
+    await expect(djtFindToggle).toHaveAttribute('aria-pressed', 'false');
+    await djtFindToggle.click();
+    await expect(djtFindToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(jsonTree.getByRole('textbox')).toBeVisible();
+    await djtFindToggle.click();
+    await expect(djtFindToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Switch to raw text sub-tab -> shows unformatted raw JSON
+    await page.getByTestId('wb-resp-subtab-text').click();
+    await expect(respCodeViewer.getByRole('textbox')).toContainText(
+      '{"userId":9007199254740993,"nested":"{\\"inner\\":42}","ok":true}',
+    );
+
+    // Interactive Hex viewer sub-view on Response side
+    await page.getByTestId('wb-resp-subtab-hex').click();
     const hexViewer = page.getByTestId('detail-hex-viewer-resp');
     await expect(hexViewer).toBeVisible({ timeout: 10_000 });
     await expect(hexViewer).toContainText('00000000');
 
-    // Dual dock toggle (Shift+Ctrl+]) & Maximize/Restore
+    // Hex on-demand search drawer toggle (collapsed by default)
+    const dhxFindToggle = hexViewer.getByTestId('dhx-find-toggle');
+    await expect(dhxFindToggle).toHaveAttribute('aria-pressed', 'false');
+    await dhxFindToggle.click();
+    await expect(dhxFindToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(hexViewer.getByRole('textbox', { name: 'Jump offset' })).toBeVisible();
+    await dhxFindToggle.click();
+    await expect(dhxFindToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Dual dock toggle (via ⋮ more menu + Shift+Ctrl+]) & Maximize/Restore
+    await page.getByTestId('wb-detail-resp-more').click();
     await page.getByTestId('wb-detail-dock-toggle').click();
     await expect(inspector).toHaveAttribute('data-dock', 'right');
     await page.keyboard.press('Control+Shift+BracketRight');
     await expect(inspector).toHaveAttribute('data-dock', 'bottom');
 
+    await page.getByTestId('wb-detail-resp-more').click();
     await page.getByTestId('wb-detail-maximize').click();
     await expect(inspector).toHaveAttribute('data-maximized', '1');
+    await page.getByTestId('wb-detail-resp-more').click();
     await page.getByTestId('wb-detail-maximize').click();
     await expect(inspector).toHaveAttribute('data-maximized', '0');
 
@@ -227,22 +287,24 @@ test.describe('Detail Inspector M1 Parity (#21)', () => {
       expect(splitSaved).toBeGreaterThan(50);
     }
 
-    // 2. HTML Sandbox Preview + allow-scripts toggle
+    // 2. HTML Sandbox Preview sub-view + allow-scripts toggle
     const htmlRow = page.getByRole('row').filter({ hasText: htmlPath }).first();
     await htmlRow.click();
-    await page.getByTestId('wb-resp-tab-preview').click();
+    await page.getByTestId('wb-resp-tab-body').click();
+    await page.getByTestId('wb-resp-subtab-preview').click();
     const iframe = page.getByTestId('preview-html-iframe');
     await expect(iframe).toBeVisible({ timeout: 10_000 });
     await expect(iframe).toHaveAttribute('sandbox', '');
     await page.getByTestId('preview-html-scripts-toggle').click();
     await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
 
-    // 3. >256KB Full Body Load
+    // 3. >256KB Full Body Load (and no duplicate TEXT language badge)
     const largeRow = page.getByRole('row').filter({ hasText: largePath }).first();
     await largeRow.click();
     await page.getByTestId('wb-resp-tab-body').click();
     const loadFullBtn = page.getByTestId('wb-cv-load-full-resp');
     await expect(loadFullBtn).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('wb-code-viewer-resp')).not.toContainText(/\bTEXT\b/);
     const fullRespPromise = page.waitForResponse(
       (r) => r.url().includes('/body/decoded') && !r.url().includes('maxBytes='),
       { timeout: 10_000 },

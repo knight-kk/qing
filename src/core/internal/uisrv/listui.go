@@ -59,17 +59,29 @@ type ListUI struct {
 	// nil = 从未存过；合并语义：每个 PUT 只覆盖自己那几个 id，不会把别的表冲掉。
 	Tables map[string]ListUITable `json:"tables,omitempty"`
 
-	// QuickBar 是主窗口右上角快捷操作栏的排序与显隐配置。
+	// QuickBar 是主窗口右上角快捷操作栏的排序、显隐与展示样式配置。
 	QuickBar *ListUIQuickBar `json:"quickbar,omitempty"`
 
 	// Shortcuts 是主窗口快捷键自定义配置（高亮修饰键 + 覆盖映射）。
 	Shortcuts *ListUIShortcuts `json:"shortcuts,omitempty"`
 }
 
-// ListUIQuickBar 是主窗口右上角快捷操作栏的排序与显隐配置。
+// ListUIQuickBar 是主窗口右上角快捷操作栏的排序、显隐与展示样式配置。
 type ListUIQuickBar struct {
-	Order  []string `json:"order"`
-	Hidden []string `json:"hidden"`
+	Order       []string `json:"order"`
+	Hidden      []string `json:"hidden"`
+	DisplayMode string   `json:"displayMode,omitempty"`
+	Grouped     *bool    `json:"grouped,omitempty"`
+}
+
+// sanitizeQuickBarDisplayMode 校验并规整快捷栏展示模式（仅允许 "" / "auto" / "icon" / "text"）。
+func sanitizeQuickBarDisplayMode(mode string) string {
+	switch mode {
+	case "", "auto", "icon", "text":
+		return mode
+	default:
+		return ""
+	}
 }
 
 // ShortcutBinding 是一条可自定义快捷键的按键定义；Key 为空串表示显式解绑。
@@ -188,6 +200,9 @@ func (a *Server) listUILocked() *ListUI {
 		log.Printf("列表视图配置解析失败(%s): %v", p, uerr)
 		return a.listui
 	}
+	if cfg.QuickBar != nil {
+		cfg.QuickBar.DisplayMode = sanitizeQuickBarDisplayMode(cfg.QuickBar.DisplayMode)
+	}
 	a.listui = &cfg
 	return a.listui
 }
@@ -251,10 +266,16 @@ func (a *Server) listUISnapshot() *ListUI {
 		out.Columns = &cols
 	}
 	if cur.QuickBar != nil {
-		out.QuickBar = &ListUIQuickBar{
-			Order:  append([]string{}, cur.QuickBar.Order...),
-			Hidden: append([]string{}, cur.QuickBar.Hidden...),
+		qb := &ListUIQuickBar{
+			Order:       append([]string{}, cur.QuickBar.Order...),
+			Hidden:      append([]string{}, cur.QuickBar.Hidden...),
+			DisplayMode: sanitizeQuickBarDisplayMode(cur.QuickBar.DisplayMode),
 		}
+		if cur.QuickBar.Grouped != nil {
+			g := *cur.QuickBar.Grouped
+			qb.Grouped = &g
+		}
+		out.QuickBar = qb
 	}
 	if cur.Shortcuts != nil {
 		sc := &ListUIShortcuts{HlMod: cur.Shortcuts.HlMod}
@@ -360,6 +381,11 @@ func (a *Server) handleListUI(w http.ResponseWriter, r *http.Request) {
 			}
 			if qb.Hidden == nil {
 				qb.Hidden = []string{}
+			}
+			qb.DisplayMode = sanitizeQuickBarDisplayMode(qb.DisplayMode)
+			if qb.Grouped != nil {
+				g := *qb.Grouped
+				qb.Grouped = &g
 			}
 			cur.QuickBar = &qb
 		}

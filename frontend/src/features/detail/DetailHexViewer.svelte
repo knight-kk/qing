@@ -6,6 +6,7 @@
   // - Live Data Inspector bar (u8, i8, u16/i16/u32/i32/u64/f32/f64 LE+BE, ASCII/UTF-8)
   // - Hex / Text / Regex search & copy
   // - Supports loading Range header chunk from /api/flow/{id}/body
+  import { tick, type Snippet } from 'svelte';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -19,7 +20,9 @@
     bytes?: Uint8Array | null;
     fallbackText?: string;
     totalBytes?: number;
+    truncated?: boolean;
     loadRemote?: boolean;
+    leftSlot?: Snippet;
   }
 
   let {
@@ -28,7 +31,9 @@
     bytes = null,
     fallbackText = '',
     totalBytes = 0,
+    truncated = false,
     loadRemote = false,
+    leftSlot,
   }: Props = $props();
 
   const ROW_H = 22;
@@ -36,7 +41,6 @@
 
   let remoteBytes = $state<Uint8Array | null>(null);
   let remoteTotal = $state(0);
-  let remotePartial = $state(false);
   let loading = $state(false);
   let errorMsg = $state('');
   let offsetStart = $state(0);
@@ -45,12 +49,16 @@
   let selStart = $state<number>(0);
   let selEnd = $state<number>(0);
   let dragging = $state(false);
+  let findOpen = $state(false);
+  let searchInputEl: HTMLInputElement | null = $state(null);
   let jumpInput = $state('');
   let searchMode = $state<'hex' | 'text' | 'regex'>('hex');
   let searchQuery = $state('');
   let searchError = $state('');
   let hitOffsets = $state<number[]>([]);
   let activeHit = $state(0);
+
+  let showFindDrawer = $derived(findOpen || searchQuery.length > 0 || jumpInput.length > 0);
 
   let scrollEl: HTMLDivElement | null = $state(null);
   let scrollTop = $state(0);
@@ -60,7 +68,6 @@
     if (!loadRemote || !flowId) {
       remoteBytes = null;
       remoteTotal = 0;
-      remotePartial = false;
       loading = false;
       errorMsg = '';
       return;
@@ -77,14 +84,12 @@
         if (ctrl.signal.aborted) return;
         remoteBytes = res.bytes;
         remoteTotal = res.totalBytes;
-        remotePartial = res.isPartial;
         loading = false;
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
         remoteBytes = null;
         remoteTotal = 0;
-        remotePartial = false;
         const status = (err as { status?: number })?.status;
         if (status !== 404 || !fallbackText) {
           errorMsg = err instanceof Error ? err.message : String(err);
@@ -101,7 +106,18 @@
     return new Uint8Array(0);
   });
 
-  let effectiveTotal = $derived(remoteTotal || totalBytes || activeBytes.byteLength);
+  let effectiveTotal = $derived(
+    remoteBytes
+      ? remoteTotal || activeBytes.byteLength
+      : truncated && totalBytes > activeBytes.byteLength
+        ? totalBytes
+        : activeBytes.byteLength,
+  );
+  let isTruncated = $derived(
+    remoteBytes
+      ? effectiveTotal > activeBytes.byteLength || offsetStart > 0
+      : Boolean(truncated),
+  );
   let rowCount = $derived(Math.ceil(activeBytes.byteLength / 16));
   let startRow = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
   let endRow = $derived(Math.min(rowCount, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN));
@@ -251,58 +267,158 @@
     activeHit = (activeHit + delta + hitOffsets.length) % hitOffsets.length;
     jumpToOffset(hitOffsets[activeHit]);
   }
+
+  function openFindDrawer(): void {
+    findOpen = true;
+    void tick().then(() => searchInputEl?.focus());
+  }
+
+  function closeFindDrawer(): void {
+    searchQuery = '';
+    jumpInput = '';
+    hitOffsets = [];
+    searchError = '';
+    activeHit = 0;
+    findOpen = false;
+  }
+
+  function toggleFindDrawer(): void {
+    if (showFindDrawer) closeFindDrawer();
+    else openFindDrawer();
+  }
+
+  function onContainerKeydown(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFindDrawer();
+    } else if (e.key === 'Escape' && findOpen && searchQuery.length === 0 && jumpInput.length === 0) {
+      findOpen = false;
+    }
+  }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="dhx"
   data-testid={`detail-hex-viewer-${side}`}
   role="region"
   aria-label="Hex viewer"
   onpointerup={() => (dragging = false)}
+  onkeydown={onContainerKeydown}
 >
   <div class="dhx-bar">
-    <select bind:value={searchMode} aria-label="Search mode">
-      <option value="hex">HEX</option>
-      <option value="text">TXT</option>
-      <option value="regex">RE</option>
-    </select>
-    <input
-      type="text"
-      class="dhx-inp wb-mono"
-      placeholder={t('detail.find_hex_tip')}
-      bind:value={searchQuery}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') {
-          if (hitOffsets.length > 0) stepHit(e.shiftKey ? -1 : 1);
-          else runSearch();
-        }
-      }}
-    />
-    <button type="button" class="dhx-btn" onclick={runSearch}>
-      <Icon name="ui_search" />
-    </button>
-    {#if hitOffsets.length > 0}
-      <span class="dhx-cnt wb-mono wb-tabular">{activeHit + 1}/{hitOffsets.length}</span>
-    {/if}
+    <div class="dhx-left">
+      {#if leftSlot}
+        {@render leftSlot()}
+      {/if}
+    </div>
 
-    <input
-      type="text"
-      class="dhx-jump wb-mono"
-      placeholder="0x00"
-      aria-label="Jump offset"
-      bind:value={jumpInput}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') handleJump();
-      }}
-    />
-    <button type="button" class="dhx-btn" onclick={handleJump}>Go</button>
-    <button type="button" class="dhx-btn" data-tip={t('common.copy')} onclick={copySelectedHex}>
-      <Icon name="ic_action_copy" />
-    </button>
-    <button type="button" class="dhx-btn wb-mono" onclick={() => (endian = endian === 'le' ? 'be' : 'le')}>
-      {endian.toUpperCase()}
-    </button>
+    <div class="dhx-tools">
+      {#if loadRemote && effectiveTotal > HEX_RANGE_BYTES}
+        <div class="dhx-range-nav">
+          <button
+            type="button"
+            class="dhx-btn"
+            aria-label="Previous chunk"
+            disabled={offsetStart <= 0}
+            onclick={() => (offsetStart = Math.max(0, offsetStart - HEX_RANGE_BYTES))}
+          >←</button>
+          <span class="dhx-range-lbl wb-mono wb-tabular">{formatBytes(offsetStart)}</span>
+          <button
+            type="button"
+            class="dhx-btn"
+            aria-label="Next chunk"
+            disabled={offsetStart + HEX_RANGE_BYTES >= effectiveTotal}
+            onclick={() => (offsetStart = offsetStart + HEX_RANGE_BYTES)}
+          >→</button>
+        </div>
+      {/if}
+      <button
+        type="button"
+        class="dhx-btn wb-mono"
+        onclick={() => (endian = endian === 'le' ? 'be' : 'le')}
+      >
+        {endian.toUpperCase()}
+      </button>
+      <button
+        type="button"
+        class="dhx-tbtn"
+        class:dhx-tbtn-on={showFindDrawer}
+        data-testid="dhx-find-toggle"
+        data-tip={t('detail.find_tip')}
+        aria-label={t('detail.find_tip')}
+        aria-pressed={showFindDrawer}
+        onclick={toggleFindDrawer}
+      >
+        <Icon name="ui_search" />
+      </button>
+      <button
+        type="button"
+        class="dhx-tbtn"
+        data-tip={t('common.copy')}
+        aria-label={t('common.copy')}
+        onclick={copySelectedHex}
+      >
+        <Icon name="ic_action_copy" />
+      </button>
+    </div>
   </div>
+
+  {#if showFindDrawer}
+    <div class="dhx-find-drawer">
+      <select bind:value={searchMode} aria-label="Search mode">
+        <option value="hex">HEX</option>
+        <option value="text">TXT</option>
+        <option value="regex">RE</option>
+      </select>
+      <input
+        type="text"
+        class="dhx-inp wb-mono"
+        bind:this={searchInputEl}
+        placeholder={t('detail.find_hex_tip')}
+        bind:value={searchQuery}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') {
+            if (hitOffsets.length > 0) stepHit(e.shiftKey ? -1 : 1);
+            else runSearch();
+          } else if (e.key === 'Escape' && !searchQuery && !jumpInput) {
+            e.stopPropagation();
+            findOpen = false;
+          }
+        }}
+      />
+      <button type="button" class="dhx-btn" aria-label={t('detail.find_tip')} onclick={runSearch}>
+        <Icon name="ui_search" />
+      </button>
+      {#if hitOffsets.length > 0}
+        <span class="dhx-cnt wb-mono wb-tabular">{activeHit + 1}/{hitOffsets.length}</span>
+        <button type="button" class="dhx-btn" aria-label={t('common.prev_match')} onclick={() => stepHit(-1)}>
+          <Icon name="ui_arrow_up" />
+        </button>
+        <button type="button" class="dhx-btn" aria-label={t('common.next_match')} onclick={() => stepHit(1)}>
+          <Icon name="ui_arrow_down" />
+        </button>
+      {/if}
+      <input
+        type="text"
+        class="dhx-jump wb-mono"
+        placeholder="0x00"
+        aria-label="Jump offset"
+        bind:value={jumpInput}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') handleJump();
+          else if (e.key === 'Escape' && !searchQuery && !jumpInput) {
+            e.stopPropagation();
+            findOpen = false;
+          }
+        }}
+      />
+      <button type="button" class="dhx-btn" onclick={handleJump}>Go</button>
+      <button type="button" class="dhx-tbtn" data-tip={t('common.close_esc')} aria-label={t('common.close_esc')} onclick={closeFindDrawer}>
+        <Icon name="ic_close" />
+      </button>
+    </div>
+  {/if}
 
   {#if searchError}
     <div class="dhx-err">{searchError}</div>
@@ -311,26 +427,9 @@
     <div class="dhx-err">{t('ds.load_fail', { msg: errorMsg })}</div>
   {/if}
 
-  {#if remotePartial || effectiveTotal > activeBytes.byteLength}
+  {#if isTruncated}
     <div class="dhx-range">
-      <span>{t('detail.hex_truncated', { shown: Math.round(activeBytes.byteLength / 1024), total: Math.round(effectiveTotal / 1024) })}</span>
-      {#if effectiveTotal > HEX_RANGE_BYTES}
-        <div class="dhx-range-nav">
-          <button
-            type="button"
-            class="dhx-btn"
-            disabled={offsetStart <= 0}
-            onclick={() => (offsetStart = Math.max(0, offsetStart - HEX_RANGE_BYTES))}
-          >←</button>
-          <span class="wb-mono wb-tabular">{formatBytes(offsetStart)}</span>
-          <button
-            type="button"
-            class="dhx-btn"
-            disabled={offsetStart + HEX_RANGE_BYTES >= effectiveTotal}
-            onclick={() => (offsetStart = offsetStart + HEX_RANGE_BYTES)}
-          >→</button>
-        </div>
-      {/if}
+      <span>{t('detail.hex_truncated', { shown: Math.max(1, Math.round(activeBytes.byteLength / 1024)), total: Math.max(1, Math.round(effectiveTotal / 1024)) })}</span>
     </div>
   {/if}
 
@@ -413,7 +512,33 @@
 
   .dhx-bar {
     flex-shrink: 0;
-    padding: 5px 8px;
+    height: 36px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--wb-surface-container-lowest);
+    border-bottom: 1px solid var(--wb-outline-variant);
+  }
+
+  .dhx-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .dhx-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .dhx-find-drawer {
+    flex-shrink: 0;
+    padding: 4px 10px;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -421,7 +546,7 @@
     border-bottom: 1px solid var(--wb-outline-variant);
   }
 
-  .dhx-bar select,
+  .dhx-find-drawer select,
   .dhx-inp,
   .dhx-jump {
     height: 24px;
@@ -441,6 +566,40 @@
 
   .dhx-jump {
     width: 68px;
+  }
+
+  .dhx-range-lbl {
+    font-size: 11px;
+    color: var(--wb-on-surface-variant);
+  }
+
+  .dhx-tbtn {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .dhx-tbtn :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .dhx-tbtn:hover {
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface);
+  }
+
+  .dhx-tbtn-on {
+    background: var(--wb-primary-container);
+    color: var(--wb-on-primary-container);
   }
 
   .dhx-btn {

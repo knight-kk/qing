@@ -4,7 +4,9 @@
   import { t } from '../../lib/i18n.svelte';
   import {
     TOOL_GROUPS,
+    TOOL_REGISTRY,
     applyQuickBarToTools,
+    type QuickBarDisplayMode,
     type ToolBadgeState,
     type ToolDrawerId,
     type ToolEntry,
@@ -21,8 +23,11 @@
     onToolToggle: (tool: ToolEntry) => void;
     order?: readonly ToolId[];
     hiddenIds?: ReadonlySet<ToolId>;
+    displayMode?: QuickBarDisplayMode;
+    grouped?: boolean;
     badgeMeta?: Partial<Record<ToolId, ToolRichBadgeMeta>>;
     onToolContextMenu?: (e: MouseEvent, tool: ToolEntry) => void;
+    onCustomize?: () => void;
     onOpenToolPage?: (id: string) => void;
     onOpenScriptEnv?: () => void;
     onOpenAccessTokens?: () => void;
@@ -35,12 +40,17 @@
     onToolToggle,
     order,
     hiddenIds,
+    displayMode = 'auto',
+    grouped = true,
     badgeMeta,
     onToolContextMenu,
+    onCustomize,
     onOpenToolPage,
     onOpenScriptEnv,
     onOpenAccessTokens,
   }: Props = $props();
+
+  let flatTools = $derived(applyQuickBarToTools(TOOL_REGISTRY, order, hiddenIds));
 
   type ToolbarTone = 'success' | 'warning' | 'error' | 'primary';
 
@@ -73,79 +83,98 @@
   }
 </script>
 
-<div class="wb-topbar-groups" data-testid="wb-topbar-grouped" role="toolbar" aria-label={t('menu.tools')}>
-  {#each TOOL_GROUPS as group (group.id)}
-    {@const items = applyQuickBarToTools(group.items, order, hiddenIds)}
-    {#if items.length > 0}
-      <div class="wb-tb-cluster" data-testid="wb-tb-group-{group.id}">
-        {#each items as tool (tool.id)}
-          {@const badge = badges[tool.id]}
-          {@const meta = badgeMeta?.[tool.id]}
-          {@const active = badge?.active ?? false}
-          {@const tone = resolveTone(tool, badge, meta)}
-          {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
-          {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
-          <button
-            type="button"
-            class="wb-tb-btn"
-            class:wb-tb-btn-on={active && tone === 'success'}
-            class:wb-tb-btn-warn={(active && tone === 'warning') || meta?.alert === 'warning'}
-            class:wb-tb-btn-err={(active && tone === 'error') || meta?.alert === 'error'}
-            class:wb-tb-btn-primary={active && tone === 'primary'}
-            class:wb-tb-btn-drawer={drawerOpen && !active}
-            data-testid="wb-tool-{tool.id}"
-            data-tool-id={tool.id}
-            data-tool-layout="topbar"
-            data-active={active ? '1' : '0'}
-            data-alert={meta?.alert ?? ''}
-            data-upstream-state={meta?.upstreamState ?? ''}
-            data-tip={toolTip(tool, active, meta)}
-            aria-label={t(tool.labelKey)}
-            aria-pressed={tool.toggleable ? active : drawerOpen}
-            onclick={() => onToolClick(tool)}
-            oncontextmenu={(e) => handleContextMenu(e, tool)}
-          >
-            <span class="wb-tb-icon" aria-hidden="true">
-              <Icon name={iconName} />
-            </span>
-            <span class="wb-tb-label">{t(tool.labelKey)}</span>
-            {#if tool.id === 'breakpoint' && meta?.count && meta.count > 0}
-              <span id="bpPause" class="wb-tb-count wb-tb-count-err show" data-testid="wb-bp-pause">
-                <span class="n">{meta.count > 99 ? '99+' : meta.count}</span>
-              </span>
-            {:else if tool.id === 'ssl' && meta?.count && meta.count > 0}
-              <span
-                id="sslMainAbWatch"
-                class="wb-tb-count"
-                class:wb-tb-count-warn={tone === 'warning'}
-                class:wb-tb-count-err={tone === 'error'}
-                data-testid="wb-ssl-ab-watch"
-              >
-                {meta.count > 99 ? '99+' : meta.count}
-              </span>
-            {:else if meta?.count && meta.count > 0}
-              <span
-                class="wb-tb-count"
-                class:wb-tb-count-warn={tone === 'warning'}
-                class:wb-tb-count-err={tone === 'error'}
-                data-testid="wb-badge-count-{tool.id}"
-              >
-                {meta.count > 99 ? '99+' : meta.count}
-              </span>
-            {:else if active || meta?.alert}
-              <span
-                class="wb-tb-dot"
-                class:wb-tb-dot-warn={tone === 'warning'}
-                class:wb-tb-dot-err={tone === 'error'}
-                class:wb-tb-dot-primary={tone === 'primary'}
-                aria-hidden="true"
-              ></span>
-            {/if}
-          </button>
-        {/each}
-      </div>
+{#snippet renderToolButton(tool: ToolEntry)}
+  {@const badge = badges[tool.id]}
+  {@const meta = badgeMeta?.[tool.id]}
+  {@const active = badge?.active ?? false}
+  {@const tone = resolveTone(tool, badge, meta)}
+  {@const drawerOpen = tool.drawerId !== undefined && openDrawer === tool.drawerId}
+  {@const iconName = !active && tool.inactiveIcon ? tool.inactiveIcon : tool.icon}
+  <button
+    type="button"
+    class="wb-tb-btn"
+    class:wb-tb-btn-on={active && tone === 'success'}
+    class:wb-tb-btn-warn={(active && tone === 'warning') || meta?.alert === 'warning'}
+    class:wb-tb-btn-err={(active && tone === 'error') || meta?.alert === 'error'}
+    class:wb-tb-btn-primary={active && tone === 'primary'}
+    class:wb-tb-btn-drawer={drawerOpen && !active}
+    data-testid="wb-tool-{tool.id}"
+    data-tool-id={tool.id}
+    data-tool-layout="topbar"
+    data-active={active ? '1' : '0'}
+    data-alert={meta?.alert ?? ''}
+    data-upstream-state={meta?.upstreamState ?? ''}
+    data-tip={toolTip(tool, active, meta)}
+    aria-label={t(tool.labelKey)}
+    aria-pressed={tool.toggleable ? active : drawerOpen}
+    onclick={() => onToolClick(tool)}
+    oncontextmenu={(e) => handleContextMenu(e, tool)}
+  >
+    <span class="wb-tb-icon" aria-hidden="true">
+      <Icon name={iconName} />
+    </span>
+    <span class="wb-tb-label">{t(tool.labelKey)}</span>
+    {#if tool.id === 'breakpoint' && meta?.count && meta.count > 0}
+      <span id="bpPause" class="wb-tb-count wb-tb-count-err show" data-testid="wb-bp-pause">
+        <span class="n">{meta.count > 99 ? '99+' : meta.count}</span>
+      </span>
+    {:else if tool.id === 'ssl' && meta?.count && meta.count > 0}
+      <span
+        id="sslMainAbWatch"
+        class="wb-tb-count"
+        class:wb-tb-count-warn={tone === 'warning'}
+        class:wb-tb-count-err={tone === 'error'}
+        data-testid="wb-ssl-ab-watch"
+      >
+        {meta.count > 99 ? '99+' : meta.count}
+      </span>
+    {:else if meta?.count && meta.count > 0}
+      <span
+        class="wb-tb-count"
+        class:wb-tb-count-warn={tone === 'warning'}
+        class:wb-tb-count-err={tone === 'error'}
+        data-testid="wb-badge-count-{tool.id}"
+      >
+        {meta.count > 99 ? '99+' : meta.count}
+      </span>
+    {:else if active || meta?.alert}
+      <span
+        class="wb-tb-dot"
+        class:wb-tb-dot-warn={tone === 'warning'}
+        class:wb-tb-dot-err={tone === 'error'}
+        class:wb-tb-dot-primary={tone === 'primary'}
+        aria-hidden="true"
+      ></span>
     {/if}
-  {/each}
+  </button>
+{/snippet}
+
+<div
+  class="wb-topbar-groups"
+  data-testid="wb-topbar-grouped"
+  data-display-mode={displayMode}
+  data-grouped={grouped ? 'true' : 'false'}
+  role="toolbar"
+  aria-label={t('menu.tools')}
+>
+  {#if grouped}
+    {#each TOOL_GROUPS as group (group.id)}
+      {@const items = applyQuickBarToTools(group.items, order, hiddenIds)}
+      {#if items.length > 0}
+        <div class="wb-tb-cluster" data-testid="wb-tb-group-{group.id}">
+          {#each items as tool (tool.id)}
+            {@render renderToolButton(tool)}
+          {/each}
+        </div>
+      {/if}
+    {/each}
+  {:else if flatTools.length > 0}
+    <div class="wb-tb-cluster wb-tb-flat" data-testid="wb-tb-group-flat">
+      {#each flatTools as tool (tool.id)}
+        {@render renderToolButton(tool)}
+      {/each}
+    </div>
+  {/if}
 
   <LowFreqToolsMenu
     placement="topbar"
@@ -153,6 +182,19 @@
     {onOpenScriptEnv}
     {onOpenAccessTokens}
   />
+
+  {#if onCustomize}
+    <button
+      type="button"
+      class="wb-tb-tune"
+      data-testid="wb-toolbar-customize"
+      data-tip={t('qb.title')}
+      aria-label={t('qb.title')}
+      onclick={onCustomize}
+    >
+      <Icon name="ic_action_tune" />
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -295,24 +337,73 @@
     color: var(--wb-on-error);
   }
 
+  .wb-tb-tune {
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: var(--wb-r-sm);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .wb-tb-tune :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .wb-tb-tune:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
+  }
+
+  .wb-topbar-groups[data-display-mode='icon'] .wb-tb-label {
+    display: none;
+  }
+
+  .wb-topbar-groups[data-display-mode='icon'] .wb-tb-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .wb-topbar-groups[data-display-mode='icon'] .wb-tb-icon :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .wb-topbar-groups[data-display-mode='icon'] .wb-tb-dot {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 1.5px var(--wb-surface-container);
+  }
+
   @media (max-width: 1360px) {
-    .wb-tb-label {
+    .wb-topbar-groups[data-display-mode='auto'] .wb-tb-label {
       display: none;
     }
 
-    .wb-tb-btn {
+    .wb-topbar-groups[data-display-mode='auto'] .wb-tb-btn {
       width: 28px;
       height: 28px;
       padding: 0;
       gap: 0;
     }
 
-    .wb-tb-icon :global(svg) {
+    .wb-topbar-groups[data-display-mode='auto'] .wb-tb-icon :global(svg) {
       width: 16px;
       height: 16px;
     }
 
-    .wb-tb-dot {
+    .wb-topbar-groups[data-display-mode='auto'] .wb-tb-dot {
       position: absolute;
       top: -1px;
       right: -1px;

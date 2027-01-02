@@ -14,6 +14,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { showContextMenu, type ContextMenuItem } from '../../lib/ui/context-menu-types';
   import Icon from '../../lib/ui/Icon.svelte';
+  import Popover from '../../lib/ui/Popover.svelte';
   import Qsel, { type QselOption } from '../../lib/ui/Qsel.svelte';
 
   export interface DynamicTabItem {
@@ -49,6 +50,7 @@
     onSaveTabHar?: (key: string) => void;
     onClearLive?: () => void;
     onOpenMergeHar?: (key: string) => void;
+    onNewTab?: () => void;
     onToggleProtocol: (p: ProtocolFilter) => void;
     onToggleContentType: (c: ContentTypeFilter) => void;
     onToggleStatus: (s: StatusFilter) => void;
@@ -70,7 +72,6 @@
     favoritesCount,
     chips,
     presets,
-    capturing,
     dynamicTabs = [],
     activeTabKey,
     structuredOpen = false,
@@ -85,22 +86,22 @@
     onSaveTabHar,
     onClearLive,
     onOpenMergeHar,
+    onNewTab,
     onToggleProtocol,
     onToggleContentType,
     onToggleStatus,
-    onKeywordChange,
     onRemoveChip,
     onClearAll,
     onApplyPreset,
     onSavePreset,
     onDeletePreset,
     onToggleStructuredSearch,
-    onImportFile,
-    onExportAll,
-    onOpenAutoHighlight,
   }: Props = $props();
 
   let activeFacetPanel = $state<'none' | 'protocol' | 'contentType' | 'status'>('none');
+  let protoBtnEl: HTMLElement | null = $state(null);
+  let ctypeBtnEl: HTMLElement | null = $state(null);
+  let statusBtnEl: HTMLElement | null = $state(null);
   let savingPreset = $state(false);
   let presetName = $state('');
   let selectedPresetId = $state('');
@@ -117,14 +118,9 @@
       label: t('fv.debug_tab', { n: debugCount }),
       closable: false,
     },
-    {
-      key: 'favorites',
-      kind: 'favorites',
-      label: t('fx.my_favorites'),
-      count: favoritesCount,
-      closable: false,
-    },
-    ...dynamicTabs,
+    ...dynamicTabs.map((item) =>
+      item.key === 'favorites' ? { ...item, count: favoritesCount } : item,
+    ),
   ]);
 
   let presetOptions = $derived<QselOption[]>([
@@ -350,66 +346,41 @@
           {/if}
         </div>
       {/each}
-    </div>
-
-    <div class="wb-ftb-right">
-      {#if onImportFile}
+      {#if onNewTab}
         <button
           type="button"
-          class="wb-mini-action"
-          data-testid="wb-import-btn"
-          data-tip={t('htmlui.import_ctrl_i')}
-          aria-label={t('htmlui.import_ctrl_i')}
-          onclick={onImportFile}
+          class="wb-tab-add"
+          data-testid="wb-tab-add"
+          data-tip={t('hw.new_api_tab')}
+          aria-label={t('hw.new_api_tab')}
+          onclick={onNewTab}
         >
-          <Icon name="ic_action_import" size={13} />
+          <Icon name="ic_action_add" size={14} />
         </button>
       {/if}
-      {#if onExportAll}
-        <button
-          type="button"
-          class="wb-mini-action"
-          data-testid="wb-export-btn"
-          data-tip={t('htmlui.export_ctrl_e')}
-          aria-label={t('htmlui.export_ctrl_e')}
-          onclick={onExportAll}
-        >
-          <Icon name="ic_action_export" size={13} />
-        </button>
-      {/if}
-      {#if onOpenAutoHighlight}
-        <button
-          type="button"
-          class="wb-mini-action"
-          data-testid="wb-autohl-btn"
-          data-tip={t('htmlui.ah_config_title')}
-          aria-label={t('htmlui.ah_config_title')}
-          onclick={onOpenAutoHighlight}
-        >
-          <Icon name="ic_action_tune" size={13} />
-        </button>
-      {/if}
-      <span class="wb-live-badge wb-mono" data-capturing={capturing ? '1' : '0'}>
-        <span class="wb-live-dot" class:wb-live-dot-on={capturing} aria-hidden="true"></span>
-        <span>{capturing ? t('cap.listening') : t('cap.paused')}</span>
-      </span>
     </div>
   </div>
 
-  <!-- Row 2: Keyword search + Structured Filter Triggers + Advanced Search Toggle + Saved Presets -->
+  <!-- Row 2: Single Search Toggle + Pill Facet Popovers + Clear + Saved Presets -->
   <div class="wb-ftb-bar">
-    <div class="wb-search-box">
-      <Icon name="ui_search" />
-      <input
-        type="search"
-        class="wb-search-input"
-        data-testid="wb-filter-keyword"
-        placeholder={t('da.filter_url_ph')}
+    {#if onToggleStructuredSearch}
+      <button
+        type="button"
+        class="wb-search-toggle"
+        class:wb-search-toggle-on={structuredOpen || structuredActiveCount > 0}
+        data-testid="wb-ss-toggle"
+        data-tip={t('common.search')}
         aria-label={t('common.search')}
-        value={filter.keyword}
-        oninput={(e) => onKeywordChange((e.currentTarget as HTMLInputElement).value)}
-      />
-    </div>
+        aria-expanded={structuredOpen}
+        onclick={onToggleStructuredSearch}
+      >
+        <Icon name="ui_search" size={14} />
+        {#if structuredActiveCount > 0}
+          <span class="wb-search-badge wb-tabular">{structuredActiveCount}</span>
+        {/if}
+      </button>
+      <span class="wb-bar-sep" aria-hidden="true"></span>
+    {/if}
 
     <div class="wb-facet-triggers">
       <button
@@ -418,12 +389,14 @@
         class:wb-pill-btn-on={activeFacetPanel === 'protocol' || filter.protocols.length > 0}
         data-testid="wb-filter-toggle-proto"
         aria-expanded={activeFacetPanel === 'protocol'}
+        bind:this={protoBtnEl}
         onclick={() => togglePanel('protocol')}
       >
         <span>{t('col.proto')}</span>
         {#if filter.protocols.length > 0}
           <span class="wb-pill-count wb-tabular">{filter.protocols.length}</span>
         {/if}
+        <Icon name="ui_chevron_down" size={12} />
       </button>
 
       <button
@@ -432,12 +405,14 @@
         class:wb-pill-btn-on={activeFacetPanel === 'contentType' || filter.contentTypes.length > 0}
         data-testid="wb-filter-toggle-ctype"
         aria-expanded={activeFacetPanel === 'contentType'}
+        bind:this={ctypeBtnEl}
         onclick={() => togglePanel('contentType')}
       >
         <span>{t('ms.content_type')}</span>
         {#if filter.contentTypes.length > 0}
           <span class="wb-pill-count wb-tabular">{filter.contentTypes.length}</span>
         {/if}
+        <Icon name="ui_chevron_down" size={12} />
       </button>
 
       <button
@@ -446,31 +421,26 @@
         class:wb-pill-btn-on={activeFacetPanel === 'status' || filter.statuses.length > 0}
         data-testid="wb-filter-toggle-status"
         aria-expanded={activeFacetPanel === 'status'}
+        bind:this={statusBtnEl}
         onclick={() => togglePanel('status')}
       >
         <span>{t('fl.find_status')}</span>
         {#if filter.statuses.length > 0}
           <span class="wb-pill-count wb-tabular">{filter.statuses.length}</span>
         {/if}
+        <Icon name="ui_chevron_down" size={12} />
       </button>
     </div>
 
-    {#if onToggleStructuredSearch}
-      <button
-        type="button"
-        class="wb-pill-btn"
-        class:wb-pill-btn-on={structuredOpen || structuredActiveCount > 0}
-        data-testid="wb-ss-toggle"
-        aria-expanded={structuredOpen}
-        onclick={onToggleStructuredSearch}
-      >
-        <Icon name="ic_action_dig" size={12} />
-        <span>{t('common.search')}</span>
-        {#if structuredActiveCount > 0}
-          <span class="wb-pill-count wb-tabular">{structuredActiveCount}</span>
-        {/if}
-      </button>
-    {/if}
+    <button
+      type="button"
+      class="wb-clear-inline"
+      class:wb-clear-inline-dim={chips.length === 0 && structuredActiveCount === 0}
+      data-testid="wb-filter-clear-all"
+      onclick={onClearAll}
+    >
+      {t('ms.clear_filter')}
+    </button>
 
     {#if searchProgressText}
       <span
@@ -483,6 +453,7 @@
     {/if}
 
     <div class="wb-preset-controls">
+      <span class="wb-bar-sep" aria-hidden="true"></span>
       <div class="wb-preset-sel">
         <Qsel
           options={presetOptions}
@@ -545,7 +516,7 @@
       {:else}
         <button
           type="button"
-          class="wb-pill-btn"
+          class="wb-pill-btn wb-preset-save"
           data-testid="wb-preset-save"
           onclick={() => (savingPreset = true)}
         >
@@ -555,9 +526,19 @@
     </div>
   </div>
 
-  <!-- Row 3 (expandable): Structured pill options -->
-  {#if activeFacetPanel === 'protocol'}
-    <div class="wb-facet-tray" data-testid="wb-facet-tray-proto">
+  <!-- Floating Facet Popovers (do not push list height) -->
+  <Popover
+    open={activeFacetPanel === 'protocol'}
+    anchor={protoBtnEl}
+    testId="wb-facet-tray-proto"
+    ariaLabel={t('col.proto')}
+    minWidth="200px"
+    maxWidth="360px"
+    onClose={() => {
+      if (activeFacetPanel === 'protocol') activeFacetPanel = 'none';
+    }}
+  >
+    <div class="wb-facet-pop">
       {#each PROTOCOL_FILTERS as proto (proto)}
         {@const active = filter.protocols.includes(proto)}
         <button
@@ -572,8 +553,20 @@
         </button>
       {/each}
     </div>
-  {:else if activeFacetPanel === 'contentType'}
-    <div class="wb-facet-tray" data-testid="wb-facet-tray-ctype">
+  </Popover>
+
+  <Popover
+    open={activeFacetPanel === 'contentType'}
+    anchor={ctypeBtnEl}
+    testId="wb-facet-tray-ctype"
+    ariaLabel={t('ms.content_type')}
+    minWidth="200px"
+    maxWidth="360px"
+    onClose={() => {
+      if (activeFacetPanel === 'contentType') activeFacetPanel = 'none';
+    }}
+  >
+    <div class="wb-facet-pop">
       {#each CONTENT_TYPE_FILTERS as ctype (ctype)}
         {@const active = filter.contentTypes.includes(ctype)}
         <button
@@ -588,8 +581,20 @@
         </button>
       {/each}
     </div>
-  {:else if activeFacetPanel === 'status'}
-    <div class="wb-facet-tray" data-testid="wb-facet-tray-status">
+  </Popover>
+
+  <Popover
+    open={activeFacetPanel === 'status'}
+    anchor={statusBtnEl}
+    testId="wb-facet-tray-status"
+    ariaLabel={t('fl.find_status')}
+    minWidth="180px"
+    maxWidth="320px"
+    onClose={() => {
+      if (activeFacetPanel === 'status') activeFacetPanel = 'none';
+    }}
+  >
+    <div class="wb-facet-pop">
       {#each STATUS_FILTERS as st (st)}
         {@const active = filter.statuses.includes(st)}
         <button
@@ -604,9 +609,9 @@
         </button>
       {/each}
     </div>
-  {/if}
+  </Popover>
 
-  <!-- Row 4 (conditional): Active stacked filter chips + clear all -->
+  <!-- Row 3 (conditional): Active stacked filter chips -->
   {#if chips.length > 0}
     <div class="wb-chips-row" data-testid="wb-filter-chips">
       <div class="wb-chips-list">
@@ -624,14 +629,6 @@
           </span>
         {/each}
       </div>
-      <button
-        type="button"
-        class="wb-clear-all"
-        data-testid="wb-filter-clear-all"
-        onclick={onClearAll}
-      >
-        {t('ms.clear_filter')}
-      </button>
     </div>
   {/if}
 </div>
@@ -768,15 +765,6 @@
     font-weight: 600;
   }
 
-  .wb-ftb-right {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    align-self: center;
-    margin-bottom: 4px;
-    flex-shrink: 0;
-  }
-
   .wb-mini-action {
     width: 24px;
     height: 24px;
@@ -799,29 +787,26 @@
     color: var(--wb-error);
   }
 
-  .wb-live-badge {
+  .wb-tab-add {
+    width: 24px;
+    height: 24px;
+    align-self: center;
+    margin-left: 2px;
+    margin-bottom: 2px;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 2px 8px;
-    border-radius: var(--wb-r-full);
-    background: var(--wb-surface-container);
-    border: 1px solid var(--wb-outline-variant);
-    font-size: var(--wb-fs-xs);
-    line-height: 1.25;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
     color: var(--wb-on-surface-variant);
-    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
-  .wb-live-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--wb-r-full);
-    background: var(--wb-warning);
-  }
-
-  .wb-live-dot-on {
-    background: var(--wb-success);
+  .wb-tab-add:hover {
+    background: var(--wb-surface-container-high);
+    color: var(--wb-on-surface);
   }
 
   .wb-ftb-bar {
@@ -830,58 +815,104 @@
     gap: 8px;
     padding: 6px 10px;
     background: var(--wb-surface-container-lowest);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
 
-  .wb-search-box {
+  .wb-search-toggle {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    flex: 1 1 170px;
-    min-width: 130px;
-    max-width: 280px;
-    height: 28px;
-    padding: 0 9px;
+    justify-content: center;
+    border: 1px solid var(--wb-outline-variant);
     border-radius: var(--wb-r-sm);
     background: var(--wb-surface-container-lowest);
-    border: 1px solid var(--wb-outline-variant);
     color: var(--wb-on-surface-variant);
+    cursor: pointer;
     transition:
-      border-color var(--wb-dur-state) var(--wb-ease-state),
-      box-shadow var(--wb-dur-state) var(--wb-ease-state);
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state),
+      border-color var(--wb-dur-state) var(--wb-ease-state);
   }
 
-  .wb-search-box:focus-within {
-    border-color: var(--wb-primary);
-    box-shadow: 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-search-box :global(svg) {
-    width: 13px;
-    height: 13px;
-    flex-shrink: 0;
-  }
-
-  .wb-search-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
+  .wb-search-toggle:hover {
+    background: var(--wb-surface-container-high);
     color: var(--wb-on-surface);
-    font-family: var(--wb-font-mono);
-    font-size: var(--wb-fs-xs);
+  }
+
+  .wb-search-toggle-on,
+  .wb-search-toggle-on:hover {
+    background: var(--wb-primary-container);
+    color: var(--wb-primary);
+    border-color: color-mix(in srgb, var(--wb-primary) 50%, transparent);
+  }
+
+  .wb-search-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: var(--wb-r-full);
+    background: var(--wb-primary);
+    color: var(--wb-on-primary);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+  }
+
+  .wb-bar-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--wb-outline-variant);
+    flex-shrink: 0;
   }
 
   .wb-facet-triggers {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .wb-clear-inline {
+    border: 0;
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    font-size: var(--wb-fs-xs);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    padding: 4px 8px;
     border-radius: var(--wb-r-full);
+    flex-shrink: 0;
+  }
+
+  .wb-clear-inline-dim {
+    opacity: 0.65;
+  }
+
+  .wb-clear-inline:hover {
+    opacity: 1;
+    color: var(--wb-on-surface);
     background: var(--wb-surface-container);
-    border: 1px solid var(--wb-outline-variant);
+  }
+
+  .wb-facet-pop {
+    display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .wb-preset-save {
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface);
   }
 
   .wb-pill-btn {
@@ -917,22 +948,23 @@
   }
 
   .wb-facet-triggers .wb-pill-btn {
-    height: 22px;
-    padding: 0 9px;
+    height: 26px;
+    padding: 0 10px;
     border-color: transparent;
-    background: transparent;
+    background: var(--wb-surface-container);
+    color: var(--wb-on-surface);
   }
 
   .wb-facet-triggers .wb-pill-btn:hover {
-    background: color-mix(in srgb, var(--wb-surface-container-lowest) 70%, transparent);
+    background: var(--wb-surface-container-high);
     color: var(--wb-on-surface);
   }
 
   .wb-facet-triggers .wb-pill-btn-on,
   .wb-facet-triggers .wb-pill-btn-on:hover {
-    background: var(--wb-surface-container-lowest);
+    background: var(--wb-primary-container);
     color: var(--wb-on-primary-container);
-    border-color: color-mix(in srgb, var(--wb-primary) 35%, transparent);
+    border-color: color-mix(in srgb, var(--wb-primary) 40%, transparent);
     box-shadow: var(--wb-shadow-pill);
   }
 
@@ -994,16 +1026,6 @@
   .wb-preset-input:focus {
     border-color: var(--wb-primary);
     box-shadow: 0 0 0 2px var(--wb-focus-ring);
-  }
-
-  .wb-facet-tray {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-    padding: 6px 10px;
-    background: var(--wb-surface-container-low);
-    border-top: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
   }
 
   .wb-opt-pill {
@@ -1095,21 +1117,5 @@
 
   .wb-chip-rm:hover {
     opacity: 1;
-  }
-
-  .wb-clear-all {
-    border: 0;
-    background: transparent;
-    color: var(--wb-primary);
-    font-size: var(--wb-fs-xs);
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    padding: 2px 6px;
-    border-radius: var(--wb-r-xs);
-  }
-
-  .wb-clear-all:hover {
-    background: var(--wb-primary-container);
   }
 </style>

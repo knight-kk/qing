@@ -120,7 +120,7 @@
   "src/core/internal/uisrv/ai_tools_proto_stream.go": 144,
   "src/core/internal/uisrv/ai_tools_script.go": 34,
   "src/core/internal/uisrv/ai_tools_search.go": 40,
-  "src/core/internal/uisrv/config.go": 5,
+  "src/core/internal/uisrv/config.go": 4,
   "src/core/internal/uisrv/history_api.go": 1,
   "src/core/internal/uisrv/listui.go": 3,
   "src/core/internal/uisrv/mcp_bridge.go": 4,

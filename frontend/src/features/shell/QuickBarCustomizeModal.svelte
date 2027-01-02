@@ -13,7 +13,9 @@
     toLegacyQuickBarDoc,
     writeQuickBarConfig,
     type QuickBarConfig,
+    type QuickBarDisplayMode,
     type ToolId,
+    type ToolLayoutMode,
   } from '../../lib/tool-registry';
   import Icon from '../../lib/ui/Icon.svelte';
   import ModalShell from '../../lib/ui/ModalShell.svelte';
@@ -23,11 +25,20 @@
   interface Props {
     open?: boolean;
     config?: QuickBarConfig;
+    layout?: ToolLayoutMode;
     onChange?: (next: QuickBarConfig) => void;
+    onLayoutChange?: (next: ToolLayoutMode) => void;
     onClose?: () => void;
   }
 
-  let { open = $bindable(false), config, onChange, onClose }: Props = $props();
+  let {
+    open = $bindable(false),
+    config,
+    layout = 'rail',
+    onChange,
+    onLayoutChange,
+    onClose,
+  }: Props = $props();
 
   const sc = getShortcutRegistry();
 
@@ -71,7 +82,7 @@
     const order = [...stateCfg.order];
     order.splice(i, 1);
     order.splice(j, 0, id);
-    commit({ order, hidden: [...stateCfg.hidden] });
+    commit({ ...stateCfg, order, hidden: [...stateCfg.hidden] });
   }
 
   function toggleVisible(id: ToolId, checked: boolean): void {
@@ -80,7 +91,15 @@
       : stateCfg.hidden.includes(id)
         ? [...stateCfg.hidden]
         : [...stateCfg.hidden, id];
-    commit({ order: [...stateCfg.order], hidden });
+    commit({ ...stateCfg, order: [...stateCfg.order], hidden });
+  }
+
+  function setDisplayMode(mode: QuickBarDisplayMode): void {
+    commit({ ...stateCfg, displayMode: mode });
+  }
+
+  function setGrouped(checked: boolean): void {
+    commit({ ...stateCfg, grouped: checked });
   }
 
   function resetDefaults(): void {
@@ -104,6 +123,92 @@
       {t('qb.shown_count', { vis: visibleCount, total: TOOL_REGISTRY.length })}
     </span>
   {/snippet}
+
+  <div class="qb-prefs">
+    <div class="qb-pref-row">
+      <span class="qb-pref-label">{t('qb.layout_label')}</span>
+      <div
+        class="qb-seg"
+        data-testid="wb-layout-switch"
+        data-layout={layout}
+        role="group"
+        aria-label={t('qb.layout_label')}
+      >
+        <button
+          type="button"
+          class="qb-seg-btn"
+          class:is-active={layout === 'rail'}
+          data-testid="wb-layout-opt-rail"
+          aria-pressed={layout === 'rail'}
+          onclick={() => onLayoutChange?.('rail')}
+        >
+          <Icon name="ic_bar_state_layout" size={13} />
+          <span>{t('qb.layout_rail')}</span>
+        </button>
+        <button
+          type="button"
+          class="qb-seg-btn"
+          class:is-active={layout === 'topbar'}
+          data-testid="wb-layout-opt-topbar"
+          aria-pressed={layout === 'topbar'}
+          onclick={() => onLayoutChange?.('topbar')}
+        >
+          <Icon name="ic_state_list_table" size={13} />
+          <span>{t('qb.layout_topbar')}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="qb-pref-row">
+      <span class="qb-pref-label">{t('menu.view.toolbar_display')}</span>
+      <div class="qb-seg" role="group" aria-label={t('menu.view.toolbar_display')}>
+        <button
+          type="button"
+          class="qb-seg-btn"
+          class:is-active={stateCfg.displayMode === 'auto'}
+          data-testid="quickbar-mode-auto"
+          aria-pressed={stateCfg.displayMode === 'auto'}
+          onclick={() => setDisplayMode('auto')}
+        >
+          {t('qb.mode_auto')}
+        </button>
+        <button
+          type="button"
+          class="qb-seg-btn"
+          class:is-active={stateCfg.displayMode === 'icon'}
+          data-testid="quickbar-mode-icon"
+          aria-pressed={stateCfg.displayMode === 'icon'}
+          onclick={() => setDisplayMode('icon')}
+        >
+          {t('qb.mode_icon')}
+        </button>
+        <button
+          type="button"
+          class="qb-seg-btn"
+          class:is-active={stateCfg.displayMode === 'text'}
+          data-testid="quickbar-mode-text"
+          aria-pressed={stateCfg.displayMode === 'text'}
+          onclick={() => setDisplayMode('text')}
+        >
+          {t('qb.mode_text')}
+        </button>
+      </div>
+    </div>
+
+    <div class="qb-pref-row qb-pref-check-row">
+      <label class="qb-check-label">
+        <input
+          type="checkbox"
+          class="qb-toggle"
+          checked={stateCfg.grouped}
+          data-testid="quickbar-grouped"
+          onchange={(e) => setGrouped((e.currentTarget as HTMLInputElement).checked)}
+        />
+        <span>{t('qb.group_pills')}</span>
+      </label>
+      <span class="qb-pref-hint">{t('qb.mode_desc')}</span>
+    </div>
+  </div>
 
   <div class="qb-list" data-testid="quickbar-list">
     {#each stateCfg.order as id, idx (id)}
@@ -190,6 +295,92 @@
     color: var(--wb-on-surface-variant);
     margin-right: 8px;
     white-space: nowrap;
+  }
+
+  .qb-prefs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-radius: var(--wb-r-sm);
+    border: 1px solid var(--wb-outline-variant);
+    background: var(--wb-surface-container-low);
+  }
+
+  .qb-pref-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .qb-pref-check-row {
+    padding-top: 4px;
+    border-top: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .qb-pref-label {
+    font-size: var(--wb-fs-sm);
+    font-weight: 500;
+    color: var(--wb-on-surface);
+    white-space: nowrap;
+  }
+
+  .qb-pref-hint {
+    font-size: var(--wb-fs-xs);
+    color: var(--wb-on-surface-variant);
+    margin-left: auto;
+  }
+
+  .qb-check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--wb-fs-sm);
+    color: var(--wb-on-surface);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .qb-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--wb-r-sm);
+    background: var(--wb-surface-container);
+    border: 1px solid var(--wb-outline-variant);
+  }
+
+  .qb-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--wb-r-xs);
+    background: transparent;
+    color: var(--wb-on-surface-variant);
+    font-size: var(--wb-fs-xs);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .qb-seg-btn:hover {
+    color: var(--wb-on-surface);
+    background: var(--wb-surface-container-high);
+  }
+
+  .qb-seg-btn.is-active,
+  .qb-seg-btn.is-active:hover {
+    background: var(--wb-surface-container-lowest);
+    color: var(--wb-primary);
+    box-shadow: var(--wb-shadow-pill);
   }
 
   .qb-list {

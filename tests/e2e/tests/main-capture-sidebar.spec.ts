@@ -173,9 +173,16 @@ test.describe('实时抓包虚拟列表、多页签筛选与工作台 7 分组�
       expect(rowStyle.borderLeftWidth).toBe('2px');
       expect(rowStyle.fontVariantNumeric).toContain('tabular-nums');
 
-      // Favorite the first row and verify favorites tab & sidebar favorites group
-      await firstRow.locator('[data-testid="wb-flow-fav-btn"]').click();
-      await page.locator('[data-testid="wb-tab-favorites"]').click();
+      // First column renders status resultDot (no permanent star button)
+      await expect(firstRow.locator('[data-testid="wb-flow-result-dot"]')).toBeVisible();
+      await expect(firstRow.locator('[data-testid="wb-flow-fav-btn"]')).toHaveCount(0);
+
+      // Favorite the first row via row context menu, then open dynamic Favorites tab from sidebar
+      await firstRow.click({ button: 'right' });
+      await page.locator('[data-testid="ctx-addto"]').hover();
+      await page.locator('[data-testid="ctx-addto-fav-root"]').click();
+      await page.locator('[data-testid="wb-tree-item-favorites-all"]').click();
+      await expect(page.locator('[data-testid="wb-tab-favorites"]')).toBeVisible();
       await expect(rows).toHaveCount(1);
       await expect(page.locator('[data-testid="wb-status-visible"]')).toContainText('1');
 
@@ -224,11 +231,13 @@ test.describe('实时抓包虚拟列表、多页签筛选与工作台 7 分组�
       await page.locator('[data-testid="wb-preset-name"]').fill('RateLimit');
       await page.locator('[data-testid="wb-preset-confirm"]').click();
 
-      // Stack content-type pill (JSON) + keyword -> still 1
+      // Stack content-type pill (JSON) + structured search toggle -> still 1
       await page.locator('[data-testid="wb-filter-toggle-ctype"]').click();
       await page.locator('[data-testid="wb-filter-ctype-JSON"]').click();
-      await page.locator('[data-testid="wb-filter-keyword"]').fill('/api/rate');
-      await expect(page.locator('[data-testid="wb-filter-chip"]')).toHaveCount(3);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-testid="wb-filter-chip"]')).toHaveCount(2);
+      await page.locator('[data-testid="wb-ss-toggle"]').click();
+      await page.locator('[data-testid="wb-ss-val-0"]').fill('/api/rate');
       await expect(rows).toHaveCount(1);
 
       // One-click clear all restores all 5 flows
@@ -236,9 +245,10 @@ test.describe('实时抓包虚拟列表、多页签筛选与工作台 7 分组�
       await expect(rows).toHaveCount(5);
       await expect(page.locator('[data-testid="wb-filter-chips"]')).toHaveCount(0);
 
-      // Protocol filter tray opens & filters cleanly
+      // Protocol filter popover opens & filters cleanly
       await page.locator('[data-testid="wb-filter-toggle-proto"]').click();
       await page.locator('[data-testid="wb-filter-proto-HTTP/1.1"]').click();
+      await page.keyboard.press('Escape');
       await expect(rows).toHaveCount(5);
       await page.locator('[data-testid="wb-filter-clear-all"]').click();
 
@@ -250,18 +260,19 @@ test.describe('实时抓包虚拟列表、多页签筛选与工作台 7 分组�
       await page.locator('[data-testid="wb-cap-toggle"]').click();
       await expect(page.locator('[data-testid="wb-cap-toggle"]')).toHaveAttribute('data-capturing', '1');
 
-      // Sidebar collapse/expand persistence across reload
-      await page.locator('[data-testid="wb-sidebar-toggle"]').click();
-      await expect(page.locator('[data-testid="wb-sidebar"]')).toHaveAttribute('data-collapsed', '1');
+      // Sidebar collapse/expand via clicking already-active workbench nav rail icon
+      await page.locator('[data-testid="wb-rail-workbench"]').click();
+      await expect(page.locator('[data-testid="wb-sidebar"]')).toHaveCount(0);
       await page.reload();
       await page.waitForFunction(() => !document.body.classList.contains('booting'), undefined, {
         timeout: 15_000,
       });
-      await expect(page.locator('[data-testid="wb-sidebar"]')).toHaveAttribute('data-collapsed', '1');
+      await expect(page.locator('[data-testid="wb-sidebar"]')).toHaveCount(0);
 
       // Expand sidebar again and test drag resize persistence
-      await page.locator('[data-testid="wb-sidebar-toggle"]').click();
+      await page.locator('[data-testid="wb-rail-workbench"]').click();
       const sidebar = page.locator('[data-testid="wb-sidebar"]');
+      await expect(sidebar).toBeVisible();
       await expect(sidebar).toHaveAttribute('data-collapsed', '0');
       const handle = page.locator('[data-testid="wb-sidebar-resize"]');
       const box = await handle.boundingBox();

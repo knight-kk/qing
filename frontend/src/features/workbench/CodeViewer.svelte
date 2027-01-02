@@ -2,14 +2,13 @@
   // Read-only lazy-loaded CodeMirror 6 viewer (Spec #1 / Ticket #5).
   // All @codemirror/* modules are dynamically imported inside code-viewer-loader.ts
   // so main.html's first-screen bundle excludes CM6 and every language mode.
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import {
-    formatJsonSafe,
     languageExtension,
-    minifyJsonSafe,
     sanitizeDownloadFilename,
     type CodeLanguage,
   } from '../../lib/flow-detail';
+  import { parseQJson, stringifyQJson } from '../detail/qjson-core';
   import { t } from '../../lib/i18n.svelte';
   import { downloadFile } from '../../lib/save';
   import { copyText } from '../../lib/ui/clipboard';
@@ -38,6 +37,9 @@
     onSaveRawBinary?: () => void;
     onOpenKv?: (val: string) => void;
     onSwitchHex?: () => void;
+    leftSlot?: Snippet;
+    autoFormatJson?: boolean;
+    hideJsonFormatControls?: boolean;
   }
 
   let {
@@ -55,6 +57,9 @@
     onSaveRawBinary,
     onOpenKv,
     onSwitchHex,
+    leftSlot,
+    autoFormatJson = false,
+    hideJsonFormatControls = false,
   }: Props = $props();
 
   let hostEl = $state<HTMLDivElement | null>(null);
@@ -64,16 +69,29 @@
   let cmLoading = $state(false);
   let cmError = $state('');
   let wordWrap = $state(true);
-  let transform = $state<{ source: string; text: string; mode: 'pretty' | 'minified' } | null>(null);
+  let transform = $state<{ source: string; text: string; mode: 'raw' | 'pretty' | 'minified' } | null>(null);
 
+  let isJson = $derived(lang === 'json');
   let activeTransform = $derived(transform && transform.source === content ? transform : null);
-  let displayText = $derived(activeTransform ? activeTransform.text : content);
+  let autoFormatted = $derived.by(() => {
+    if (!autoFormatJson || !isJson || !content) return null;
+    const res = parseQJson(content, { tolerant: false });
+    return res.ok ? stringifyQJson(res.value, 2) : null;
+  });
+  let displayText = $derived(activeTransform ? activeTransform.text : autoFormatted ?? content);
   let transformMode = $derived<'raw' | 'pretty' | 'minified'>(
-    activeTransform ? activeTransform.mode : 'raw',
+    activeTransform ? activeTransform.mode : autoFormatted !== null ? 'pretty' : 'raw',
   );
   let giantLine = $derived(hasGiantLine(displayText));
-  let isJson = $derived(lang === 'json');
-  let shownKb = $derived(Math.max(1, Math.round(content.length / 1024)));
+  let showTruncated = $derived(Boolean(truncated && !loading));
+  let shownKb = $derived.by(() => {
+    if (!showTruncated) return 1;
+    const byteLen =
+      typeof TextEncoder !== 'undefined'
+        ? new TextEncoder().encode(content).byteLength
+        : content.length;
+    return Math.max(1, Math.round(byteLen / 1024));
+  });
 
   function destroyController(): void {
     if (controller) {
@@ -141,25 +159,25 @@
   }
 
   function handleFormat(): void {
-    const res = formatJsonSafe(content);
+    const res = parseQJson(content, { tolerant: false });
     if (!res.ok) {
       toast(t('be.json_err_no_fmt'));
       return;
     }
-    transform = { source: content, text: res.text, mode: 'pretty' };
+    transform = { source: content, text: stringifyQJson(res.value, 2), mode: 'pretty' };
   }
 
   function handleMinify(): void {
-    const res = minifyJsonSafe(content);
+    const res = parseQJson(content, { tolerant: false });
     if (!res.ok) {
       toast(t('be.json_err_no_min'));
       return;
     }
-    transform = { source: content, text: res.text, mode: 'minified' };
+    transform = { source: content, text: stringifyQJson(res.value, 0), mode: 'minified' };
   }
 
   function handleReset(): void {
-    transform = null;
+    transform = autoFormatJson ? { source: content, text: content, mode: 'raw' } : null;
   }
 
   function handleFind(): void {
@@ -217,7 +235,10 @@
 >
   <div class="wb-cv-bar">
     <div class="wb-cv-meta">
-      {#if isJson && displayText}
+      {#if leftSlot}
+        {@render leftSlot()}
+      {/if}
+      {#if !hideJsonFormatControls && isJson && displayText}
         <div class="wb-cv-seg" role="group" aria-label={lang.toUpperCase()}>
           <button
             type="button"
@@ -257,8 +278,7 @@
           </button>
         </div>
       {/if}
-      <span class="wb-cv-lang wb-mono">{lang.toUpperCase()}</span>
-      {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
+      {#if showTruncated}
         <span class="wb-cv-badge" data-testid={`wb-cv-truncated-${side}`}>
           {t('di.truncated_tag')}
         </span>
@@ -266,6 +286,18 @@
     </div>
 
     <div class="wb-cv-actions">
+      <button
+        type="button"
+        class="wb-cv-btn"
+        data-testid={`wb-cv-find-${side}`}
+        data-tip={t('detail.find_tip')}
+        aria-label={t('detail.find_tip')}
+        disabled={!displayText || loading}
+        onclick={handleFind}
+      >
+        <Icon name="ui_search" />
+      </button>
+
       <button
         type="button"
         class="wb-cv-btn"
@@ -277,18 +309,6 @@
         onclick={toggleWrap}
       >
         <Icon name="ic_action_word_wrap" />
-      </button>
-
-      <button
-        type="button"
-        class="wb-cv-btn"
-        data-testid={`wb-cv-find-${side}`}
-        data-tip={t('detail.find_tip')}
-        aria-label={t('detail.find_tip')}
-        disabled={!displayText || loading}
-        onclick={handleFind}
-      >
-        <Icon name="ui_search" />
       </button>
 
       <button
@@ -317,7 +337,7 @@
     </div>
   </div>
 
-  {#if truncated || (totalBytes > 0 && totalBytes > content.length)}
+  {#if showTruncated}
     <div class="wb-cv-banner wb-cv-banner-row" data-testid={`wb-cv-banner-${side}`}>
       <span>{t('df.kv_large_clip', { shown: shownKb })}</span>
       <div class="wb-cv-banner-acts">
@@ -397,7 +417,7 @@
 
   .wb-cv-bar {
     flex-shrink: 0;
-    height: 34px;
+    height: 36px;
     padding: 0 10px;
     display: flex;
     align-items: center;
@@ -460,21 +480,6 @@
     color: var(--wb-on-surface);
     font-weight: 600;
     box-shadow: var(--wb-shadow-pill, 0 1px 2px rgba(0, 0, 0, 0.2));
-  }
-
-  .wb-cv-lang {
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    font-size: var(--wb-fs-xs);
-    font-weight: 600;
-    line-height: 1;
-    color: var(--wb-on-surface-variant);
-    padding: 0 6px;
-    border-radius: var(--wb-r-xs);
-    background: var(--wb-surface-container);
-    border: 1px solid var(--wb-outline-variant);
-    flex-shrink: 0;
   }
 
   .wb-cv-badge {

@@ -10,6 +10,7 @@ import {
   parseBodyPreviewHeaders,
   parseRequestCookies,
   parseResponseSetCookies,
+  resolveFlowBodyTruncated,
   sanitizeDownloadFilename,
   type FlowDetail,
 } from './flow-detail';
@@ -213,7 +214,7 @@ describe('sanitizeDownloadFilename', () => {
 });
 
 describe('parseBodyPreviewHeaders', () => {
-  it('reads X-Qing-Body-Preview, X-Qing-Body-Total, and Content-Type', () => {
+  it('reads X-Qing-Body-Preview, X-Qing-Body-Truncated, X-Qing-Body-Total, and Content-Type', () => {
     const h = new Headers({
       'Content-Type': 'application/json; charset=utf-8',
       'X-Qing-Body-Preview': '1',
@@ -221,8 +222,92 @@ describe('parseBodyPreviewHeaders', () => {
     });
     expect(parseBodyPreviewHeaders(h)).toEqual({
       isPreview: true,
+      isTruncated: false,
       totalBytes: 524288,
       contentType: 'application/json; charset=utf-8',
     });
+
+    const t = new Headers({
+      'Content-Type': 'application/octet-stream',
+      'X-Qing-Body-Truncated': '1',
+      'X-Qing-Body-Total': '1048576',
+    });
+    expect(parseBodyPreviewHeaders(t)).toEqual({
+      isPreview: false,
+      isTruncated: true,
+      totalBytes: 1048576,
+      contentType: 'application/octet-stream',
+    });
+  });
+});
+
+describe('resolveFlowBodyTruncated', () => {
+  it('returns false for small gzipped or multi-byte inline responses', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: false,
+        hasBodyFile: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('clears memory-cap truncation when a spooled medium body is returned in full', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: true,
+        hasBodyFile: true,
+        bodyFileCapped: false,
+        previewMeta: { isPreview: false, isTruncated: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('returns true while previewing a large spooled body and clears after full load', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: true,
+        hasBodyFile: true,
+        bodyFileCapped: false,
+        previewMeta: { isPreview: true, isTruncated: false },
+      }),
+    ).toBe(true);
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: true,
+        hasBodyFile: true,
+        bodyFileCapped: false,
+        previewMeta: { isPreview: false, isTruncated: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('returns true when memory capture is truncated without a spool file', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: true,
+        hasBodyFile: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('returns true when a spooled file hit the per-file cap', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: false,
+        hasBodyFile: true,
+        bodyFileCapped: true,
+        previewMeta: { isPreview: false, isTruncated: false },
+      }),
+    ).toBe(true);
+  });
+
+  it('returns true when the backend sets X-Qing-Body-Truncated', () => {
+    expect(
+      resolveFlowBodyTruncated({
+        flowTruncated: false,
+        hasBodyFile: false,
+        previewMeta: { isPreview: false, isTruncated: true },
+      }),
+    ).toBe(true);
   });
 });

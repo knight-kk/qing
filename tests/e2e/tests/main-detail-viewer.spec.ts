@@ -169,30 +169,50 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
 
     const inspector = page.getByTestId('wb-detail-inspector');
     await expect(inspector).toBeVisible();
-    await expect(page.getByTestId('wb-detail-url')).toContainText(flowPath);
+    await expect(page.getByTestId('wb-detail-pane-req')).toBeVisible();
+    await expect(page.getByTestId('wb-detail-pane-resp')).toBeVisible();
 
-    // 1. Overview
-    await expect(page.getByTestId('wb-detail-panel-overview')).toBeVisible();
-    await expect(page.getByTestId('wb-detail-panel-overview')).toContainText('POST');
-    await expect(page.getByTestId('wb-detail-panel-overview')).toContainText('application/json');
+    // 1. Overview (Request card default) — unified Req+Resp overview incl. timing waterfall, server IP, status
+    const reqPane = page.getByTestId('wb-detail-pane-req');
+    const respPane = page.getByTestId('wb-detail-pane-resp');
+    const overviewPane = page.getByTestId('detail-overview-req');
+    await expect(overviewPane).toBeVisible();
+    await expect(overviewPane).toContainText(flowPath);
+    await expect(overviewPane).toContainText('POST');
+    await expect(overviewPane).toContainText('application/json');
+    await expect(overviewPane).toContainText('200 OK');
+    await expect(overviewPane.getByTestId('detail-server-ip-btn')).toBeVisible();
+    await expect(overviewPane.getByTestId('detail-gantt-waterfall')).toBeVisible();
+    await expect(overviewPane.getByTestId('detail-gantt-waterfall')).toContainText('ms');
 
-    // 2. Headers
-    await page.getByTestId('wb-detail-tab-headers').click();
-    const hdrPanel = page.getByTestId('wb-detail-panel-headers');
-    await expect(hdrPanel).toBeVisible();
-    await expect(hdrPanel).toContainText(/x-e2e-req/i);
-    await expect(hdrPanel).toContainText('req-val-99');
-    await expect(hdrPanel).toContainText(/x-e2e-resp/i);
-    await expect(hdrPanel).toContainText('resp-val-42');
+    // No default cache-control: / content-encoding: header badges
+    await expect(reqPane).not.toContainText(/cache-control:/i);
+    await expect(reqPane).not.toContainText(/content-encoding:/i);
+    await expect(respPane).not.toContainText(/cache-control:/i);
+    await expect(respPane).not.toContainText(/content-encoding:/i);
 
-    // 3. Body — lazily loads CodeMirror 6 + JSON chunk
-    await page.getByTestId('wb-detail-tab-body').click();
-    const bodyPanel = page.getByTestId('wb-detail-panel-body');
-    await expect(bodyPanel).toBeVisible();
+    // Timing tab removed
+    await expect(page.getByTestId('wb-resp-tab-timing')).toHaveCount(0);
 
+    // 2. Headers (independent per card)
+    await page.getByTestId('wb-req-tab-headers').click();
+    await page.getByTestId('wb-resp-tab-headers').click();
+    await expect(reqPane).toContainText(/x-e2e-req/i);
+    await expect(reqPane).toContainText('req-val-99');
+    await expect(respPane).toContainText(/x-e2e-resp/i);
+    await expect(respPane).toContainText('resp-val-42');
+
+    // 3. Body — lazily loads CodeMirror 6 + JSON chunk; defaults to formatted JSON 4-tab capsule
+    await page.getByTestId('wb-req-tab-body').click();
+    await page.getByTestId('wb-resp-tab-body').click();
+
+    await expect(page.getByTestId('wb-resp-subtab-json')).toHaveAttribute('aria-selected', 'true');
     const respViewer = page.getByTestId('wb-code-viewer-resp');
     await expect(respViewer.getByRole('textbox')).toBeVisible({ timeout: 15_000 });
-    await expect(respViewer).toContainText('qing-detail');
+    await expect(respViewer.getByRole('textbox')).toContainText('"service": "qing-detail"');
+    await expect(page.getByTestId('wb-cv-format-resp')).toHaveCount(0);
+    await expect(page.getByTestId('wb-cv-minify-resp')).toHaveCount(0);
+    await expect(page.getByTestId('wb-cv-reset-resp')).toHaveCount(0);
 
     const reqViewer = page.getByTestId('wb-code-viewer-req');
     await expect(reqViewer.getByRole('textbox')).toBeVisible({ timeout: 15_000 });
@@ -202,6 +222,16 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
     expect(requestedUrls.some((u) => /codemirror-core/i.test(u))).toBe(true);
     expect(requestedUrls.some((u) => /cm-lang-json/i.test(u))).toBe(true);
 
+    // 4-tab capsule: Tree -> Raw text -> Hex -> back to formatted JSON
+    await page.getByTestId('wb-resp-subtab-tree').click();
+    await expect(page.getByTestId('detail-json-tree-resp')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('wb-resp-subtab-text').click();
+    await expect(respViewer.getByRole('textbox')).toContainText('{"service":"qing-detail","ok":true,"count":42}');
+    await page.getByTestId('wb-resp-subtab-hex').click();
+    await expect(page.getByTestId('detail-hex-viewer-resp')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('wb-resp-subtab-json').click();
+    await expect(respViewer.getByRole('textbox')).toContainText('"service": "qing-detail"');
+
     // Word wrap toggle
     const wrapBtn = page.getByTestId('wb-cv-wrap-resp');
     await expect(wrapBtn).toHaveAttribute('aria-pressed', 'true');
@@ -209,17 +239,9 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
     await expect(wrapBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(respViewer).toHaveAttribute('data-wrap', '0');
 
-    // JSON format & minify & restore
-    await page.getByTestId('wb-cv-format-resp').click();
-    await expect(page.getByTestId('wb-cv-reset-resp')).toBeVisible();
-    await expect(respViewer.getByRole('textbox')).toContainText('"service": "qing-detail"');
-    await page.getByTestId('wb-cv-minify-resp').click();
-    await expect(respViewer.getByRole('textbox')).toContainText('{"service":"qing-detail","ok":true,"count":42}');
-    await page.getByTestId('wb-cv-reset-resp').click();
-
     // Inline find panel
     await page.getByTestId('wb-cv-find-resp').click();
-    await expect(respViewer.locator('input[name="search"]')).toBeVisible();
+    await expect(respViewer.getByRole('textbox', { name: 'Find' })).toBeVisible();
 
     // Code theme reactive syntax token color switch (Atom One -> Tokyo Night)
     await page.evaluate(() => {
@@ -262,32 +284,53 @@ test.describe('Split Detail Inspector & Lazy CodeMirror 6', () => {
     expect(saveResp.status()).toBe(501);
     await expect(page.locator('#toast')).toBeVisible({ timeout: 5_000 });
 
-    // 4. Raw
-    await page.getByTestId('wb-detail-tab-raw').click();
-    const rawPanel = page.getByTestId('wb-detail-panel-raw');
-    await expect(rawPanel).toBeVisible();
-    await expect(page.getByTestId('wb-code-viewer-req').getByRole('textbox')).toContainText(
-      `POST ${flowPath}`,
-    );
-    await expect(page.getByTestId('wb-code-viewer-resp').getByRole('textbox')).toContainText('200 OK');
+    // 4. Raw (no duplicate HTTP-RAW / TEXT language badge)
+    await page.getByTestId('wb-req-tab-raw').click();
+    await page.getByTestId('wb-resp-tab-raw').click();
+    const rawReqViewer = page.getByTestId('wb-code-viewer-req');
+    const rawRespViewer = page.getByTestId('wb-code-viewer-resp');
+    await expect(rawReqViewer.getByRole('textbox')).toContainText(`POST ${flowPath}`);
+    await expect(rawRespViewer.getByRole('textbox')).toContainText('200 OK');
+    await expect(rawReqViewer).not.toContainText('HTTP-RAW');
+    await expect(rawRespViewer).not.toContainText('HTTP-RAW');
+    await expect(rawRespViewer).not.toContainText(/\bTEXT\b/);
 
-    // 5. Cookies
-    await page.getByTestId('wb-detail-tab-cookies').click();
-    const ckPanel = page.getByTestId('wb-detail-panel-cookies');
-    await expect(ckPanel).toBeVisible();
-    await expect(ckPanel).toContainText('req_sid');
-    await expect(ckPanel).toContainText('xyz123');
-    await expect(ckPanel).toContainText('qing_e2e_ck');
-    await expect(ckPanel).toContainText('hello');
-    await expect(ckPanel).toContainText('Path=/api');
-    await expect(ckPanel).toContainText('HttpOnly');
-    await expect(ckPanel).toContainText('SameSite=Lax');
+    // 5. Cookies — Cookie(N) / Set-Cookie(N) without space, filter, copy, single-click KvOverlay
+    const reqCookieTab = page.getByTestId('wb-req-tab-cookies');
+    const respCookieTab = page.getByTestId('wb-resp-tab-cookies');
+    await expect(reqCookieTab).toHaveText('Cookie(1)');
+    await expect(respCookieTab).toHaveText('Set-Cookie(1)');
+    await reqCookieTab.click();
+    await respCookieTab.click();
+    const reqCookiesPane = page.getByTestId('detail-cookies-req');
+    const respCookiesPane = page.getByTestId('detail-cookies-resp');
+    await expect(reqCookiesPane).toContainText('req_sid');
+    await expect(reqCookiesPane).toContainText('xyz123');
+    await expect(respCookiesPane).toContainText('qing_e2e_ck');
+    await expect(respCookiesPane).toContainText('hello');
+    await expect(respCookiesPane).toContainText('Path=/api');
+    await expect(respCookiesPane).toContainText('HttpOnly');
+    await expect(respCookiesPane).toContainText('SameSite=Lax');
 
-    // 6. Timing
-    await page.getByTestId('wb-detail-tab-timing').click();
-    const timingPanel = page.getByTestId('wb-detail-panel-timing');
-    await expect(timingPanel).toBeVisible();
-    await expect(timingPanel).toContainText('ms');
+    // Cookie filter
+    const cookieFilter = page.getByTestId('wb-detail-cookies-filter-resp');
+    await cookieFilter.fill('nonexistent_ck');
+    await expect(respCookiesPane.getByRole('row')).toHaveCount(0);
+    await cookieFilter.fill('qing_e2e_ck');
+    await expect(respCookiesPane.getByRole('row')).toHaveCount(1);
+    await cookieFilter.fill('');
+
+    // Cookie copy button
+    await respCookiesPane.getByRole('button', { name: /复制当前视图|複製目前檢視|copy (current )?view/i }).click();
+    await expect(page.locator('#toast')).toBeVisible({ timeout: 5_000 });
+
+    // Single-click Cookie row opens KvOverlay
+    await respCookiesPane.getByRole('row').first().click();
+    const kvOverlay = page.getByTestId('kv-overlay');
+    await expect(kvOverlay).toBeVisible();
+    await expect(kvOverlay.getByTestId('kv-overlay-content')).toContainText('hello');
+    await page.keyboard.press('Escape');
+    await expect(kvOverlay).toHaveCount(0);
 
     // Draggable horizontal splitter persistence
     const splitter = page.getByTestId('wb-detail-splitter');

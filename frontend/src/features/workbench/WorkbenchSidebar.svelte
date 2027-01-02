@@ -61,7 +61,6 @@
     collapsed,
     appMetaRev = 0,
     onWidthChange,
-    onToggleCollapse,
     onToggleGroup,
     onToggleStructNode,
     onToggleSelection,
@@ -319,25 +318,7 @@
   }
 </script>
 
-{#if collapsed}
-  <aside
-    class="wb-sb-collapsed"
-    data-testid="wb-sidebar"
-    data-collapsed="1"
-    aria-label={t('tool.workbench')}
-  >
-    <button
-      type="button"
-      class="wb-sb-expand-btn"
-      data-testid="wb-sidebar-toggle"
-      aria-label={t('menu.view.expand_sidebar')}
-      data-tip={t('menu.view.expand_sidebar')}
-      onclick={onToggleCollapse}
-    >
-      <Icon name="ic_action_expand" />
-    </button>
-  </aside>
-{:else}
+{#if !collapsed}
   <div class="wb-sb-wrap" style:width={`${width}px`}>
     <aside
       class="wb-sb"
@@ -348,28 +329,16 @@
     >
       <div class="wb-sb-head">
         <span class="wb-sb-title">{t('tool.workbench')}</span>
-        <div class="wb-sb-head-actions">
-          {#if hasAnySelection()}
-            <button
-              type="button"
-              class="wb-sb-mini-btn"
-              data-testid="wb-sidebar-clear"
-              onclick={onClearSelection}
-            >
-              {t('ms.clear_filter')}
-            </button>
-          {/if}
-          <button
-            type="button"
-            class="wb-sb-icon-btn"
-            data-testid="wb-sidebar-toggle"
-            aria-label={t('menu.view.collapse_sidebar')}
-            data-tip={t('menu.view.collapse_sidebar')}
-            onclick={onToggleCollapse}
-          >
-            <Icon name="ic_action_folder_collapse" />
-          </button>
-        </div>
+        <button
+          type="button"
+          class="wb-sb-mini-btn"
+          class:wb-sb-mini-btn-dim={!hasAnySelection()}
+          data-testid="wb-sidebar-clear"
+          data-tip={t('workbench.clear_all_tip')}
+          onclick={onClearSelection}
+        >
+          {t('jank.clear_btn')}
+        </button>
       </div>
 
       <div class="wb-sb-scroll">
@@ -411,12 +380,15 @@
                     class:wb-ti-active={isSelected('favoriteIds', '__all__')}
                     data-testid="wb-tree-item-favorites-all"
                     aria-pressed={isSelected('favoriteIds', '__all__')}
-                    onclick={() => onToggleSelection('favoriteIds', '__all__')}
+                    onclick={() => {
+                      if (onOpenFavFolderTab) onOpenFavFolderTab(fo.id);
+                      else onToggleSelection('favoriteIds', '__all__');
+                    }}
                     ondblclick={() => onOpenFavFolderTab?.(fo.id)}
                     oncontextmenu={(e) => openFavFolderMenu(e, fo.id, t('fx.my_favorites'), true)}
                   >
                     <span class="wb-ti-label">
-                      <span class="wb-star-ico" aria-hidden="true"><Icon name="ui_star_fill" /></span>
+                      <span class="wb-star-ico" aria-hidden="true"><Icon name="ic_tab_favorite" /></span>
                       <span>{t('fx.my_favorites')}</span>
                     </span>
                     <span class="wb-ti-count wb-tabular">{fo.count}</span>
@@ -859,25 +831,9 @@
     overflow: hidden;
   }
 
-  .wb-sb-collapsed {
-    width: 34px;
-    flex-shrink: 0;
-    margin-right: var(--wb-space-xs);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding-top: var(--wb-space-xs);
-    border-radius: var(--wb-r-lg);
-    background: var(--wb-surface-container-lowest);
-    border: 1px solid var(--wb-outline-variant);
-    box-shadow: var(--wb-shadow-card, 0 1px 2px rgba(0, 0, 0, 0.18));
-  }
-
-  .wb-sb-expand-btn,
-  .wb-sb-icon-btn,
   .wb-tg-add-btn {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -886,15 +842,10 @@
     background: transparent;
     color: var(--wb-on-surface-variant);
     cursor: pointer;
+    opacity: 0;
     transition:
       background-color var(--wb-dur-state) var(--wb-ease-state),
       color var(--wb-dur-state) var(--wb-ease-state);
-  }
-
-  .wb-tg-add-btn {
-    width: 20px;
-    height: 20px;
-    opacity: 0;
   }
 
   .wb-tg-head-row:hover .wb-tg-add-btn,
@@ -902,14 +853,6 @@
     opacity: 1;
   }
 
-  .wb-sb-expand-btn :global(svg),
-  .wb-sb-icon-btn :global(svg) {
-    width: 14px;
-    height: 14px;
-  }
-
-  .wb-sb-expand-btn:hover,
-  .wb-sb-icon-btn:hover,
   .wb-tg-add-btn:hover {
     background: var(--wb-surface-container-high);
     color: var(--wb-on-surface);
@@ -933,24 +876,26 @@
     color: var(--wb-on-surface);
   }
 
-  .wb-sb-head-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
   .wb-sb-mini-btn {
-    height: 20px;
-    padding: 0 6px;
+    height: 22px;
+    padding: 0 8px;
     border-radius: var(--wb-r-xs);
     border: 1px solid var(--wb-outline-variant);
-    background: var(--wb-surface-container);
+    background: var(--wb-surface-container-lowest);
     color: var(--wb-on-surface-variant);
     font-size: var(--wb-fs-xs);
     cursor: pointer;
+    transition:
+      background-color var(--wb-dur-state) var(--wb-ease-state),
+      color var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-sb-mini-btn-dim {
+    opacity: 0.72;
   }
 
   .wb-sb-mini-btn:hover {
+    opacity: 1;
     color: var(--wb-on-surface);
     background: var(--wb-surface-container-high);
   }
@@ -959,16 +904,22 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px;
+    padding: 4px 6px 8px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
   }
 
   .wb-tg {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--wb-divider-subtle, var(--wb-outline-variant));
+  }
+
+  .wb-tg:last-child {
+    border-bottom: 0;
   }
 
   .wb-tg-head-row {
@@ -1162,11 +1113,16 @@
 
   .wb-star-ico {
     display: inline-flex;
-    color: var(--wb-warning);
+    color: var(--wb-on-surface-variant);
   }
 
   .wb-star-ico :global(svg) {
-    color: var(--wb-warning);
+    color: var(--wb-on-surface-variant);
+  }
+
+  .wb-ti:hover .wb-star-ico :global(svg),
+  .wb-ti-active .wb-star-ico :global(svg) {
+    color: var(--wb-primary);
   }
 
   .wb-ti-count {
@@ -1175,15 +1131,15 @@
     font-size: var(--wb-fs-xs);
     line-height: 1;
     color: var(--wb-on-surface-variant);
-    padding: 2px 5px;
-    border-radius: var(--wb-r-full);
-    background: var(--wb-surface-container);
+    opacity: 0.72;
+    padding: 0;
+    background: transparent;
     flex-shrink: 0;
   }
 
   .wb-ti-active .wb-ti-count {
     color: var(--wb-primary);
-    background: color-mix(in srgb, var(--wb-primary) 12%, transparent);
+    opacity: 1;
     font-weight: 600;
   }
 
@@ -1198,19 +1154,26 @@
     border-radius: var(--wb-r-xs);
     background: transparent;
     color: var(--wb-on-surface-variant);
-    opacity: 0.45;
+    opacity: 0;
     cursor: pointer;
+    transition: opacity var(--wb-dur-state) var(--wb-ease-state);
+  }
+
+  .wb-ti-row:hover .wb-ti-bm,
+  .wb-ti-row:focus-within .wb-ti-bm,
+  .wb-ti-bm:hover,
+  .wb-ti-bm-on {
+    opacity: 1;
+  }
+
+  .wb-ti-bm:hover,
+  .wb-ti-bm-on {
+    color: var(--wb-primary);
   }
 
   .wb-ti-bm :global(svg) {
     width: 12px;
     height: 12px;
-  }
-
-  .wb-ti-bm:hover,
-  .wb-ti-bm-on {
-    opacity: 1;
-    color: var(--wb-primary);
   }
 
   .wb-st-row {

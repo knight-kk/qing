@@ -4,11 +4,12 @@
   // - Sort: default / A->Z / Z->A
   // - Search with Regex + Case-Sensitive toggles & match stepping
   // - Copy row, Copy all text, Copy as JSON
-  // - Double-click or expand button opens KvOverlay
+  // - Single-click or expand button opens KvOverlay; inline smart decode chips
   import type { EarlyHint, HeaderPair } from '../../lib/flow-detail';
   import { t } from '../../lib/i18n.svelte';
   import { copyText } from '../../lib/ui/clipboard';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { detectSmartDecode } from './qjson-core';
 
   interface Props {
     rows: readonly HeaderPair[];
@@ -100,6 +101,13 @@
   let sortIcon = $derived<'ic_action_sort_up' | 'ic_action_sort_down' | 'ic_action_sort'>(
     sortMode === 'asc' ? 'ic_action_sort_up' : sortMode === 'desc' ? 'ic_action_sort_down' : 'ic_action_sort',
   );
+
+  function shouldSkipRowClick(e: MouseEvent): boolean {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, .dhp-smart')) return true;
+    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+    return Boolean(sel && sel.trim().length > 0);
+  }
 </script>
 
 <div class="dhp" data-testid={testId || `detail-headers-${side}`}>
@@ -232,12 +240,36 @@
         <tbody>
           {#each filteredRows as [k, v], i (`${side}-h-${i}-${k}`)}
             {@const isActive = matchCount > 0 && i === safeMatchIdx}
+            {@const smart = detectSmartDecode(v)}
             <tr
               class:dhp-row-active={isActive}
-              ondblclick={() => onInspectKv?.(k, v, false)}
+              class:dhp-row-clickable={Boolean(onInspectKv)}
+              onclick={(e) => {
+                if (!onInspectKv || shouldSkipRowClick(e)) return;
+                onInspectKv(k, v, false);
+              }}
             >
               <th class="wb-mono">{k}</th>
-              <td class="wb-mono wb-break">{v}</td>
+              <td class="wb-mono wb-break">
+                <span>{v}</span>
+                {#if smart}
+                  <button
+                    type="button"
+                    class="dhp-smart"
+                    data-tip={smart.decoded.slice(0, 160)}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      if (onInspectKv) {
+                        onInspectKv(`${k} (${smart.label})`, smart.decoded, false);
+                      } else {
+                        copyText(smart.decoded);
+                      }
+                    }}
+                  >
+                    {smart.label}
+                  </button>
+                {/if}
+              </td>
               <td class="dhp-act">
                 {#if onInspectKv}
                   <button
@@ -245,7 +277,10 @@
                     class="dhp-mini"
                     aria-label={t('df.kv_expand')}
                     data-tip={t('df.kv_expand')}
-                    onclick={() => onInspectKv?.(k, v, false)}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      onInspectKv?.(k, v, false);
+                    }}
                   >
                     <Icon name="ic_action_expand" />
                   </button>
@@ -255,7 +290,10 @@
                   class="dhp-mini"
                   aria-label={t('common.copy')}
                   data-tip={t('common.copy')}
-                  onclick={() => copyText(`${k}: ${v}`)}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    copyText(`${k}: ${v}`);
+                  }}
                 >
                   <Icon name="ic_action_copy" />
                 </button>
@@ -398,8 +436,27 @@
     background: var(--wb-surface-container-low);
   }
 
+  .dhp-row-clickable {
+    cursor: pointer;
+  }
+
   .dhp-row-active {
     background: var(--wb-primary-container) !important;
+  }
+
+  .dhp-smart {
+    margin-left: 6px;
+    height: 16px;
+    padding: 0 5px;
+    border: 1px solid color-mix(in srgb, var(--wb-primary) 35%, transparent);
+    border-radius: var(--wb-r-full);
+    background: var(--wb-primary-container);
+    color: var(--wb-on-primary-container);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    vertical-align: middle;
+    line-height: 1;
   }
 
   .dhp-table th {

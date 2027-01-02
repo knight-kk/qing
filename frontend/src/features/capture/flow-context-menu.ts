@@ -430,6 +430,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
       action: () => deps.onApplyHighlight(flows, ''),
     },
     {
+      testId: 'ctx-highlight-auto',
       label: t('fx.auto'),
       action: () => deps.onOpenAutoHighlight(),
     },
@@ -442,6 +443,7 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
       const inSet = new Set(fo.items.map((it) => it.id));
       const allIn = flows.every((f) => inSet.has(f.id));
       return {
+        testId: fo.builtin ? 'ctx-addto-fav-root' : undefined,
         label: folderName,
         checked: allIn,
         disabled: allIn,
@@ -630,14 +632,14 @@ export function buildFlowContextMenuItems(deps: FlowContextMenuDeps): ContextMen
       action: () => openAiForFlows(flows, batchId),
     },
     { kind: 'separator' },
-    { id: 'ctx-highlight', label: t('fl.find_highlight'), submenu: highlightSub },
+    { id: 'ctx-highlight', testId: 'ctx-highlight', label: t('fl.find_highlight'), submenu: highlightSub },
     {
       id: 'ctx-bookmark',
       label: allBookmarked ? t('fx.remove_bookmark') : t('fx.add_bookmark'),
       disabled: hosts.length === 0,
       action: () => deps.onToggleBookmark(hosts, !allBookmarked),
     },
-    { id: 'ctx-addto', label: t('fx.add_to'), submenu: addToSub },
+    { id: 'ctx-addto', testId: 'ctx-addto', label: t('fx.add_to'), submenu: addToSub },
     { kind: 'separator' },
     {
       id: 'ctx-del',

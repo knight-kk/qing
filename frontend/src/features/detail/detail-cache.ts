@@ -16,6 +16,7 @@ export const SWITCH_DEBOUNCE_MS = 120;
 export interface CachedBodyEntry {
   text: string;
   isPreview: boolean;
+  isTruncated?: boolean;
   totalBytes: number;
   contentType: string;
   byteSize: number;
@@ -112,7 +113,14 @@ export class DetailCache {
     flowId: string,
     side: 'req' | 'resp' | 'orig' | 'draft',
     variant: 'preview' | 'full',
-    data: { text: string; isPreview: boolean; totalBytes: number; contentType?: string; respRev?: number },
+    data: {
+      text: string;
+      isPreview: boolean;
+      isTruncated?: boolean;
+      totalBytes: number;
+      contentType?: string;
+      respRev?: number;
+    },
   ): boolean {
     const byteSize = estimateUtf8Bytes(data.text);
     // Single item larger than budget is never cached so it does not wipe the entire cache.
@@ -122,6 +130,7 @@ export class DetailCache {
     const entry: CachedBodyEntry = {
       text: data.text,
       isPreview: data.isPreview,
+      isTruncated: Boolean(data.isTruncated),
       totalBytes: data.totalBytes,
       contentType: data.contentType ?? '',
       byteSize,
